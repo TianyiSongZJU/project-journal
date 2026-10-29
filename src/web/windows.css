@@ -1,5 +1,21 @@
 @import url("./desktop.css");
 
+/* Keep the navigation visible over the same soft surface as the Mac header. */
+.native-windows .workspace-header{
+ position:sticky;
+ top:0;
+ z-index:120;
+ isolation:isolate;
+}
+.native-windows .workspace-header::before{
+ content:"";
+ position:absolute;
+ inset:-16px -20px -14px;
+ z-index:-1;
+ pointer-events:none;
+ background:linear-gradient(to bottom,var(--paper) 0%,var(--paper) calc(100% - 12px),transparent 100%);
+}
+
 /* Loaded only by the native Windows host. Keep macOS typography unchanged. */
 :root {
   --serif: "Noto Serif SC", "Source Han Serif SC", "Microsoft YaHei UI", serif;

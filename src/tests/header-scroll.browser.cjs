@@ -1,14 +1,14 @@
-const {chromium}=require(process.env.JOURNAL_PLAYWRIGHT_MODULE||'playwright');
+const {chromium}=require(process.env.JOURNAL_PLAYWRIGHT_MODULE||process.env.JOURNAL_PLAYWRIGHT||'playwright');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
 (async()=>{
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'journal-header-scroll-')),data=path.join(temp,'data'),local=path.join(temp,'local');fs.mkdirSync(data);fs.mkdirSync(local);
- const server=spawn(process.env.JOURNAL_CORE,['--ui-only','--no-open','--data-dir',data,'--auto-home',local],{stdio:'ignore'});let browser;
+ const server=spawn(process.env.JOURNAL_CORE,['--ui-only','--no-open','--data-dir',data,'--auto-home',local],{windowsHide:true,stdio:'ignore'});let browser;
  try{
   const file=path.join(os.tmpdir(),'project-journal-'+crypto.createHash('sha256').update(data).digest('hex').slice(0,24)+'.json');
   for(let i=0;!fs.existsSync(file)&&i<100;i++)await new Promise(r=>setTimeout(r,100));
   const session=JSON.parse(fs.readFileSync(file));browser=await chromium.launch({channel:'msedge',headless:true});
   const page=await browser.newPage({viewport:{width:1120,height:560}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.addInitScript(()=>{window.journalMacHost=true;addEventListener('DOMContentLoaded',()=>{document.documentElement.classList.add('native-mac');const style=document.createElement('link');style.rel='stylesheet';style.href='macos.css';document.head.append(style)})});
+  await page.addInitScript(platform=>{const mac=platform==='mac';window.journalMacHost=mac;window.journalWindowsHost=!mac;addEventListener('DOMContentLoaded',()=>{document.documentElement.classList.add(mac?'native-mac':'native-windows');const style=document.createElement('link');style.rel='stylesheet';style.href=mac?'macos.css':'windows.css';document.head.append(style)})},process.env.JOURNAL_PLATFORM||'mac');
   await page.goto(session.url+'/?token='+session.token);await page.waitForFunction(()=>window.journalViewReady);
   const before=await page.evaluate(async()=>(await(await fetch('/api/state')).json()).state);
   for(const name of ['review','projects','auto','settings']){
