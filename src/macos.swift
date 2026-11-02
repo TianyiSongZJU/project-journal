@@ -1,5 +1,6 @@
 import Cocoa
 import WebKit
+import JavaScriptCore
 import UniformTypeIdentifiers
 import CoreText
 import QuartzCore
@@ -340,6 +341,145 @@ final class JournalTitleText: NSView {
  }
 }
 
+// Menu views use semantic colors so the system material remains readable in either appearance.
+private let journalMenuGreen = NSColor(name:nil){appearance in
+ appearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua ? NSColor(srgbRed:0.64,green:0.79,blue:0.65,alpha:1) : NSColor(srgbRed:0.23,green:0.39,blue:0.29,alpha:1)
+}
+private let journalMenuMuted = NSColor(name:nil){appearance in
+ appearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua ? NSColor.white.withAlphaComponent(0.48):NSColor.black.withAlphaComponent(0.42)
+}
+private func journalMenuSymbol(_ name:String,_ size:CGFloat=14)->NSImage? {
+ NSImage(systemSymbolName:name,accessibilityDescription:nil)?.withSymbolConfiguration(.init(pointSize:size,weight:.semibold))
+}
+// All menu glyphs share geometric centering and a 1.4 pt stroke.
+private func journalMenuGlyphPath(_ name:String)->NSBezierPath {
+ let p=NSBezierPath()
+ switch name {
+ case "tray":
+  p.move(to:NSPoint(x:1,y:5));p.line(to:NSPoint(x:2.2,y:7.5));p.line(to:NSPoint(x:7.8,y:7.5));p.line(to:NSPoint(x:9,y:5));p.line(to:NSPoint(x:9,y:2.5));p.line(to:NSPoint(x:1,y:2.5));p.close()
+  p.move(to:NSPoint(x:1,y:5));p.line(to:NSPoint(x:3,y:5));p.line(to:NSPoint(x:3.8,y:3.8));p.line(to:NSPoint(x:6.2,y:3.8));p.line(to:NSPoint(x:7,y:5));p.line(to:NSPoint(x:9,y:5))
+ case "pause":
+  for x:CGFloat in [3.2,6.8]{p.move(to:NSPoint(x:x,y:2.1));p.line(to:NSPoint(x:x,y:7.9))}
+ case "play":
+  p.move(to:NSPoint(x:3,y:2));p.line(to:NSPoint(x:7,y:5));p.line(to:NSPoint(x:3,y:8));p.close()
+ case "exclamationmark":
+  p.move(to:NSPoint(x:5,y:4.2));p.line(to:NSPoint(x:5,y:8));p.move(to:NSPoint(x:5,y:2));p.line(to:NSPoint(x:5,y:2.01))
+ default:
+  p.appendOval(in:NSRect(x:1,y:1,width:8,height:8));p.move(to:NSPoint(x:5,y:7.5));p.line(to:NSPoint(x:5,y:5));p.line(to:NSPoint(x:3,y:5))
+ }
+ return p
+}
+private func journalMenuGlyph(_ name:String,_ size:CGFloat=10,_ color:NSColor = .labelColor)->NSImage {
+ NSImage(size:NSSize(width:size,height:size),flipped:false){rect in
+  let path=journalMenuGlyphPath(name)
+  path.transform(using:AffineTransform(scale:size/10))
+  path.transform(using:AffineTransform(translationByX:rect.midX-path.bounds.midX,byY:rect.midY-path.bounds.midY))
+  path.lineWidth=1.4;path.lineCapStyle = .round;path.lineJoinStyle = .round;color.setStroke();path.stroke();return true
+ }
+}
+final class JournalMenuDividerView:NSView {
+ override var allowsVibrancy:Bool{false}
+ override func draw(_ dirtyRect:NSRect){
+  let dark=effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
+  let color=dark ? NSColor(srgbRed:0.26,green:0.26,blue:0.25,alpha:1):NSColor(srgbRed:228.0/255,green:227.0/255,blue:224.0/255,alpha:1)
+  let scale=window?.backingScaleFactor ?? 2
+  color.setFill();NSRect(x:16,y:floor(bounds.midY*scale)/scale,width:bounds.width-32,height:1/scale).fill()
+ }
+}
+private func journalMenuDivider()->NSMenuItem {
+ let item=NSMenuItem();item.isEnabled=false;item.view=JournalMenuDividerView(frame:NSRect(x:0,y:0,width:260,height:8));return item
+}
+private func journalPendingMenuTitle(_ count:Int)->NSAttributedString {
+ let image=NSImage(size:NSSize(width:20,height:20),flipped:false){rect in
+  let circle=NSBezierPath(ovalIn:rect.insetBy(dx:0.7,dy:0.7));journalMenuGreen.withAlphaComponent(0.14).setFill();circle.fill();journalMenuGreen.withAlphaComponent(0.18).setStroke();circle.lineWidth=1.4;circle.stroke()
+  journalMenuGlyph("exclamationmark",10,journalMenuGreen).draw(in:NSRect(x:5,y:5,width:10,height:10));return true
+ }
+ let attachment=NSTextAttachment();attachment.image=image;attachment.bounds=NSRect(x:0,y:-5,width:20,height:20)
+ let text=NSMutableAttributedString(attachment:attachment)
+ text.append(NSAttributedString(string:"  待处理建议",attributes:[.font:NSFont.systemFont(ofSize:12,weight:.medium)]))
+ text.append(NSAttributedString(string:"\t\(count) 天",attributes:[.font:NSFont.systemFont(ofSize:10),.foregroundColor:journalMenuGreen]))
+ let paragraph=NSMutableParagraphStyle();paragraph.tabStops=[NSTextTab(textAlignment:.right,location:195)];paragraph.defaultTabInterval=195
+ text.addAttribute(.paragraphStyle,value:paragraph,range:NSRange(location:0,length:text.length));return text
+}
+final class JournalMenuSummaryView:NSView {
+ let timeLabel=NSTextField(labelWithString:"正在读取…")
+ let detailLabel=NSTextField(labelWithString:"")
+ let dateLabel=NSTextField(labelWithString:"")
+ let caption=NSTextField(labelWithString:"今日投入")
+ let icon=NSImageView()
+ override init(frame:NSRect){
+  super.init(frame:frame)
+  caption.font = .systemFont(ofSize:11,weight:.medium);caption.textColor = .secondaryLabelColor
+  icon.image=journalMenuGlyph("clock",14,.secondaryLabelColor);icon.contentTintColor = .secondaryLabelColor
+  dateLabel.font = .systemFont(ofSize:10,weight:.regular);dateLabel.textColor=journalMenuMuted;dateLabel.alignment = .right
+  timeLabel.font = .monospacedDigitSystemFont(ofSize:30,weight:.semibold);timeLabel.textColor=journalMenuGreen
+  detailLabel.font = .systemFont(ofSize:10);detailLabel.textColor = .secondaryLabelColor;detailLabel.isHidden=true
+  for view in [caption,icon,dateLabel,timeLabel,detailLabel] as [NSView]{addSubview(view)}
+  setAccessibilityElement(true);setAccessibilityRole(.staticText)
+ }
+ required init?(coder:NSCoder){fatalError("init(coder:) has not been implemented")}
+ override func layout(){
+  super.layout()
+  let textY=bounds.height-24
+  caption.frame=NSRect(x:40,y:textY,width:112,height:caption.fittingSize.height)
+  dateLabel.frame=NSRect(x:164,y:textY,width:78,height:dateLabel.fittingSize.height)
+  let baseline=caption.frame.minY+caption.lastBaselineOffsetFromBottom
+  dateLabel.frame.origin.y=baseline+(caption.font?.capHeight ?? 8)/2-(dateLabel.font?.capHeight ?? 7)/2-dateLabel.lastBaselineOffsetFromBottom
+  let opticalCenter=baseline+(caption.font?.capHeight ?? 8)/2
+  icon.frame=NSRect(x:18,y:opticalCenter-7,width:14,height:14)
+  timeLabel.frame=NSRect(x:16,y:detailLabel.isHidden ? 0:18,width:228,height:39)
+  detailLabel.frame=NSRect(x:18,y:3,width:224,height:14)
+ }
+ func setDetail(_ text:String){
+  detailLabel.stringValue=text;detailLabel.isHidden=text.isEmpty
+  setFrameSize(NSSize(width:260,height:text.isEmpty ? 72:90));needsLayout=true
+ }
+ func setTime(hours:Int,minutes:Int){
+  let text=NSMutableAttributedString(string:"")
+  func append(_ value:String,_ size:CGFloat,_ weight:NSFont.Weight,_ color:NSColor){let base=NSFont.systemFont(ofSize:size,weight:weight);let font=size>=30 ? NSFont(descriptor:base.fontDescriptor.withDesign(.rounded) ?? base.fontDescriptor,size:size) ?? base:base;text.append(NSAttributedString(string:value,attributes:[.font:font,.foregroundColor:color]))}
+  if hours>0{append("\(hours)",30,.semibold,journalMenuGreen);append(" 小时  ",12,.medium,.secondaryLabelColor)}
+  append("\(minutes)",30,.semibold,journalMenuGreen);append(" 分钟",12,.medium,.secondaryLabelColor)
+  timeLabel.attributedStringValue=text
+  let formatter=DateFormatter();formatter.locale=Locale(identifier:"zh_CN");formatter.dateFormat="M月d日";dateLabel.stringValue=formatter.string(from:Date())
+  setAccessibilityLabel("今日投入，\(hours)小时\(minutes)分钟。\(detailLabel.stringValue)")
+ }
+}
+final class JournalMenuInfoView:NSView {
+ let titleLabel=NSTextField(labelWithString:"")
+ let detailLabel=NSTextField(labelWithString:"")
+ let icon=NSImageView()
+ let control=NSButton()
+ var isEmphasized=false
+ var toggleSymbol="pause"
+ override init(frame:NSRect){
+  super.init(frame:frame)
+  titleLabel.font = .systemFont(ofSize:12,weight:.medium);titleLabel.textColor = .labelColor
+  detailLabel.font = .systemFont(ofSize:10);detailLabel.alignment = .right;detailLabel.textColor=journalMenuMuted;detailLabel.lineBreakMode = .byTruncatingTail
+  addSubview(titleLabel);addSubview(detailLabel);addSubview(icon)
+  control.isHidden=true;control.title="";control.isTransparent=true;control.isBordered=false;control.imagePosition = .imageOnly;control.contentTintColor=journalMenuGreen;addSubview(control)
+  setAccessibilityElement(true);setAccessibilityRole(.staticText)
+ }
+ required init?(coder:NSCoder){fatalError("init(coder:) has not been implemented")}
+ override func layout(){
+  super.layout()
+  let titleWidth=min(96,ceil(titleLabel.attributedStringValue.size().width)+2)
+  titleLabel.frame=NSRect(x:40,y:(bounds.height-titleLabel.fittingSize.height)/2,width:titleWidth,height:titleLabel.fittingSize.height)
+  let baseline=titleLabel.frame.minY+titleLabel.lastBaselineOffsetFromBottom
+  detailLabel.frame=NSRect(x:40+titleWidth+8,y:baseline-detailLabel.lastBaselineOffsetFromBottom,width:194-titleWidth,height:detailLabel.fittingSize.height)
+  icon.frame=NSRect(x:20,y:(bounds.height-10)/2,width:10,height:10)
+  control.frame=NSRect(x:15,y:(bounds.height-20)/2,width:20,height:20)
+ }
+ func makeToggle(target:AnyObject,action:Selector){control.target=target;control.action=action;control.isHidden=false;icon.isHidden=true;setAccessibilityElement(false)}
+ override func draw(_ dirtyRect:NSRect){
+  let color=isEmphasized ? journalMenuGreen:NSColor.labelColor
+  let circle=NSBezierPath(ovalIn:NSRect(x:15,y:(bounds.height-20)/2,width:20,height:20).insetBy(dx:0.7,dy:0.7))
+  color.withAlphaComponent(isEmphasized ? 0.14:0.07).setFill();circle.fill();color.withAlphaComponent(isEmphasized ? 0.18:0.06).setStroke();circle.lineWidth=1.4;circle.stroke()
+  if !control.isHidden{journalMenuGlyph(toggleSymbol,10,isEmphasized ? journalMenuGreen:journalMenuMuted).draw(in:NSRect(x:20,y:(bounds.height-10)/2,width:10,height:10))}
+ }
+ func update(title:String,detail:String,symbol:String,color:NSColor){titleLabel.stringValue=title;detailLabel.stringValue=detail;let inner=symbol=="tray" ? "tray":symbol=="exclamationmark.circle" ? "exclamationmark":"clock"
+  icon.image=journalMenuGlyph(inner,10,color);icon.contentTintColor=color;control.contentTintColor=color;needsDisplay=true;setAccessibilityLabel(title+"，"+detail);needsLayout=true}
+}
+
 final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler, NSMenuDelegate {
  var startupTiming:JournalStartupTiming?
  var openingTiming:JournalStartupTiming?
@@ -353,6 +493,19 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
  var launchURL:URL?
  var observer:JournalObserver?
  var statusItem:NSStatusItem?
+ var pendingCheckTimer:Timer?
+ var pendingCheckInFlight=false
+ var pendingHasResult=false
+ var pendingRefreshTask:DispatchWorkItem?
+ var reminderItem:NSMenuItem?
+ var reminderGeneration=0
+ var pendingReminderDate:String?
+ var pendingReminderRange:[String:Any]?
+ var dailySummaryTimer:Timer?
+ var dailySummaryLoading=false
+ var menuSummary:JournalMenuSummaryView?
+ var menuReminderInfo:JournalMenuInfoView?
+ var menuTrackingInfo:JournalMenuInfoView?
  var trackingStatusItem:NSMenuItem?
  var trackingToggleItem:NSMenuItem?
  var loaded = false
@@ -409,14 +562,117 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
   let titleLabel=JournalTitleText(frame:NSRect(x:24,y:9,width:80,height:24));titleLabel.setAccessibilityElement(true);titleLabel.setAccessibilityRole(.staticText);titleLabel.setAccessibilityLabel("项目手记");titleView.addSubview(titleLabel)
   titleAccessory.view=titleView;window.addTitlebarAccessoryViewController(titleAccessory)
   let surface=JournalLaunchSurface(frame:webView.bounds,cold:openingTiming == nil);launchSurface=surface;webView.addSubview(surface)
+  window.collectionBehavior=[.moveToActiveSpace,.fullScreenAuxiliary,.canJoinAllApplications]
   window.center();window.makeKeyAndOrderFront(nil);NSApp.activate(ignoringOtherApps:true);DispatchQueue.main.async { [weak self] in self?.alignTitlebar() }
   (openingTiming ?? startupTiming)?.mark("windowShown")
 
   if let url=launchURL{webView.load(URLRequest(url:url))}
  }
- func installStatusItem(){statusItem=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength);statusItem?.button?.image=NSImage(systemSymbolName:"square.grid.3x3.fill",accessibilityDescription:"项目手记");let menu=NSMenu();menu.delegate=self;let state=NSMenuItem(title:"正在读取记录状态…",action:nil,keyEquivalent:"");state.isEnabled=false;menu.addItem(state);trackingStatusItem=state;menu.addItem(.separator());menu.addItem(withTitle:"打开项目手记",action:#selector(openJournal),keyEquivalent:"");let toggle=menu.addItem(withTitle:"继续自动记录",action:#selector(toggleTracking),keyEquivalent:"");toggle.isEnabled=false;trackingToggleItem=toggle;menu.addItem(.separator());menu.addItem(withTitle:"退出项目手记",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"");statusItem?.menu=menu}
- func updateTrackingMenu(_ state:[String:Any]){let enabled=state["enabled"]as?Bool ?? false;let activity=state["activityEnabled"]as?Bool ?? false;let status=state["status"]as?String ?? "正在读取";let label=status=="监听中" ? "监听中 · \(activity ? "文件＋时长辅助":"仅文件活动")":status;trackingStatusItem?.title="● "+label;statusItem?.button?.toolTip="项目手记 · "+label;trackingToggleItem?.title=enabled ? "暂停自动记录":"继续自动记录";trackingToggleItem?.isEnabled = status != "待绑定资料夹";trackingToggleItem?.state = .off}
- func menuWillOpen(_ menu:NSMenu){observer?.reload()}
+ func installStatusItem(){
+  statusItem=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
+  if let button=statusItem?.button {
+   button.image=NSImage(systemSymbolName:"square.grid.3x3.fill",accessibilityDescription:"项目手记")
+   button.imagePosition = .imageOnly
+   button.toolTip="项目手记"
+   button.title=""
+  }
+  let menu=NSMenu();menu.delegate=self;menu.minimumWidth=260
+  menu.autoenablesItems=false
+  let heading=NSMenuItem();let summary=JournalMenuSummaryView(frame:NSRect(x:0,y:0,width:260,height:72));heading.view=summary;menuSummary=summary;menu.addItem(heading);menu.addItem(journalMenuDivider())
+  let reminder=NSMenuItem(title:"待处理建议",action:nil,keyEquivalent:"");let reminderInfo=JournalMenuInfoView(frame:NSRect(x:0,y:0,width:260,height:24));reminderInfo.update(title:"待处理建议",detail:"准备中…",symbol:"clock.arrow.circlepath",color:.secondaryLabelColor);reminder.view=reminderInfo;reminder.isEnabled=false;menuReminderInfo=reminderInfo;menu.addItem(reminder);reminderItem=reminder
+  let state=NSMenuItem();let trackingInfo=JournalMenuInfoView(frame:NSRect(x:0,y:0,width:260,height:24));trackingInfo.update(title:"自动记录",detail:"读取中…",symbol:"record.circle",color:.secondaryLabelColor);state.view=trackingInfo;state.isEnabled=false;menuTrackingInfo=trackingInfo;menu.addItem(state);trackingStatusItem=state
+  trackingInfo.makeToggle(target:self,action:#selector(toggleTracking));trackingInfo.control.isEnabled=false;trackingToggleItem=state
+
+  menu.addItem(journalMenuDivider())
+  let open=menu.addItem(withTitle:"打开项目手记",action:#selector(openJournal),keyEquivalent:"");open.target=self;open.image=journalMenuSymbol("macwindow")
+  let quit=menu.addItem(withTitle:"退出项目手记",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"");quit.target=NSApp;quit.image=journalMenuSymbol("power")
+  statusItem?.menu=menu
+  let timer=Timer(timeInterval:30,repeats:true){[weak self] _ in self?.refreshDaySummary()};RunLoop.main.add(timer,forMode:.common);dailySummaryTimer=timer
+  let pendingTimer=Timer(timeInterval:120,repeats:true){[weak self] _ in self?.refreshPendingSuggestions()};RunLoop.main.add(pendingTimer,forMode:.common);pendingCheckTimer=pendingTimer
+ }
+ func updatePendingDayCount(_ count:Int){
+  guard let item=statusItem,let button=item.button else{return}
+  let days=max(0,min(7,count));item.length=days>0 ? NSStatusItem.variableLength:NSStatusItem.squareLength
+  button.imagePosition=days>0 ? .imageLeft:.imageOnly;button.font = .monospacedDigitSystemFont(ofSize:12,weight:.medium);button.title=days>0 ? " \(days)":""
+  let label=days>0 ? "项目手记 · 近7天有\(days)天建议待划取":"项目手记"
+  button.toolTip=label;button.setAccessibilityLabel(label)
+ }
+ func refreshDaySummary(){
+  guard let observer=observer,!dailySummaryLoading else{return}
+  let formatter=DateFormatter();formatter.locale=Locale(identifier:"en_US_POSIX");formatter.dateFormat="yyyy-MM-dd";let day=formatter.string(from:Date())
+  var parts=URLComponents(url:observer.server.appendingPathComponent("api/auto/day-summary"),resolvingAgainstBaseURL:false)!;parts.queryItems=[URLQueryItem(name:"date",value:day)]
+  var request=URLRequest(url:parts.url!,cachePolicy:.reloadIgnoringLocalCacheData);request.setValue(observer.token,forHTTPHeaderField:"X-Journal-Token");request.timeoutInterval=10;dailySummaryLoading=true
+  URLSession.shared.dataTask(with:request){[weak self] data,response,error in
+   DispatchQueue.main.async{
+    guard let self=self else{return};self.dailySummaryLoading=false
+    guard error==nil,(response as? HTTPURLResponse)?.statusCode==200,let data=data,let value=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],let hours=value["hours"] as? Double,formatter.string(from:Date())==day else{
+     self.menuSummary?.timeLabel.font = .systemFont(ofSize:18,weight:.medium);self.menuSummary?.timeLabel.stringValue="暂时无法读取";self.menuSummary?.setDetail("请稍后重试");self.menuSummary?.setAccessibilityLabel("今日投入暂时无法读取，请稍后重试");self.statusItem?.button?.toolTip="项目手记 · 今日总投入读取失败";return
+    }
+    let minutes=Int((hours*60).rounded()),h=minutes/60,m=minutes%60,missing=value["missing"] as? Int ?? 0,estimated=value["estimatedHours"] as? Double ?? 0
+    self.menuSummary?.setDetail((estimated>0 ? "含估算投入":"")+(missing>0 ? (estimated>0 ? " · ":"")+"\(missing)条记录待配置":""))
+    self.menuSummary?.setTime(hours:h,minutes:m)
+   }
+  }.resume()
+ }
+ func schedulePendingSuggestions(){
+  pendingRefreshTask?.cancel();let task=DispatchWorkItem{[weak self] in self?.refreshPendingSuggestions()};pendingRefreshTask=task;DispatchQueue.main.asyncAfter(deadline:.now()+3,execute:task)
+ }
+ func refreshPendingSuggestions(){
+  guard let observer=observer,!pendingCheckInFlight else{return}
+  pendingCheckInFlight=true;reminderGeneration += 1;let generation=reminderGeneration
+  if !pendingHasResult{menuReminderInfo?.update(title:"待处理建议",detail:"准备中…",symbol:"clock.arrow.circlepath",color:.secondaryLabelColor);reminderItem?.isEnabled=false}
+
+  let formatter=DateFormatter();formatter.locale=Locale(identifier:"en_US_POSIX");formatter.dateFormat="yyyy-MM-dd"
+  var parts=URLComponents(url:observer.server.appendingPathComponent("api/auto/timeline"),resolvingAgainstBaseURL:false)!;parts.queryItems=[URLQueryItem(name:"reminders",value:formatter.string(from:Date()))]
+  var request=URLRequest(url:parts.url!,cachePolicy:.reloadIgnoringLocalCacheData);request.setValue(observer.token,forHTTPHeaderField:"X-Journal-Token");request.timeoutInterval=15
+  URLSession.shared.dataTask(with:request){[weak self] data,response,error in
+   var result:[[String:Any]]?;var incomplete=false
+   if error==nil,(response as?HTTPURLResponse)?.statusCode==200,let data=data,let payload=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],let engine=payload["engine"] as? String,let context=JSContext(){
+    context.evaluateScript(engine)
+    if context.exception == nil,let value=context.objectForKeyedSubscript("pendingSuggestionDays")?.call(withArguments:[payload]),context.exception == nil {result=value.toArray() as? [[String:Any]]}
+    incomplete = !(payload["warnings"] as? [String] ?? []).isEmpty
+   }
+   DispatchQueue.main.async{
+    guard let self=self,generation==self.reminderGeneration,let item=self.reminderItem else{return}
+    self.pendingCheckInFlight=false
+    guard let days=result else{if !self.pendingHasResult{self.menuReminderInfo?.update(title:"待处理建议",detail:"稍后重试",symbol:"exclamationmark.circle",color:.systemOrange);item.isEnabled=false};return}
+    self.pendingHasResult=true;self.updatePendingDayCount(days.count);item.submenu=nil
+    if days.isEmpty{item.attributedTitle=nil;item.setAccessibilityLabel(nil);item.view=self.menuReminderInfo;item.title="待处理建议";self.menuReminderInfo?.update(title:"待处理建议",detail:incomplete ? "部分线索待同步":"暂无",symbol:incomplete ? "arrow.triangle.2.circlepath":"tray",color:journalMenuMuted);item.isEnabled=false;return}
+    item.view=nil;item.title="待处理建议";item.image=nil;item.attributedTitle=journalPendingMenuTitle(days.count);item.setAccessibilityLabel("待处理建议，\(days.count)天");item.toolTip="过去7天（不含今天）有\(days.count)天建议待划取"+(incomplete ? "，部分线索待同步":"");item.isEnabled=true
+    let dates=NSMenu();dates.autoenablesItems=false
+    for day in days {
+     guard let date=day["date"] as? String else{continue};let count=day["count"] as? Int ?? 0,minutes=day["minutes"] as? Int ?? 0
+     let entry=dates.addItem(withTitle:"\(date.suffix(5).replacingOccurrences(of:"-",with:"/")) · \(count)段 · \(minutes)分钟",action:nil,keyEquivalent:"")
+     let ranges=NSMenu();ranges.autoenablesItems=false
+     for slot in day["slots"] as? [[String:Any]] ?? [] {
+      guard let start=slot["start"] as? Int,let end=slot["end"] as? Int,start>=0,end<=1440,start<end else{continue}
+      let stamp:(Int)->String={String(format:"%02d:%02d",$0/60,$0%60)}
+      let range=ranges.addItem(withTitle:"\(stamp(start))–\(stamp(end)) · \(end-start)分钟",action:#selector(self.openReminderDate(_:)),keyEquivalent:"")
+      range.target=self;range.representedObject=["date":date,"start":start,"end":end,"projectId":slot["projectId"] as? String ?? ""]
+     }
+     entry.submenu=ranges
+
+    }
+    item.submenu=dates;self.statusItem?.menu?.update()
+   }
+  }.resume()
+ }
+ @objc func openReminderDate(_ item:NSMenuItem){guard let range=item.representedObject as? [String:Any],let date=range["date"] as? String else{return};pendingReminderDate=date;pendingReminderRange=range;showJournal(source:"statusBar")}
+ func navigatePendingReminder(){
+  guard let date=pendingReminderDate else{return};let range=pendingReminderRange ?? [:];pendingReminderDate=nil;pendingReminderRange=nil
+  webView?.callAsyncJavaScript("return window.journalOpenTimelineDate ? await window.journalOpenTimelineDate(date,range) : false;",arguments:["date":date,"range":range],in:nil,in:.page,completionHandler:nil)
+ }
+ func updateTrackingMenu(_ state:[String:Any]){
+  let enabled=state["enabled"]as?Bool ?? false,activity=state["activityEnabled"]as?Bool ?? false,status=state["status"]as?String ?? "正在读取"
+  let listening=status=="监听中",paused=status=="已暂停",title="自动记录"
+  let detail=listening ? (activity ? "文件与时长":"仅文件"):paused ? "已暂停":status
+  menuTrackingInfo?.toolTip=listening ? (activity ? "记录文件活动，并辅助回忆投入时长":"仅记录文件活动"):status
+  menuTrackingInfo?.update(title:title,detail:detail,symbol:listening ? "record.circle":paused ? "pause.circle":"exclamationmark.circle",color:listening ? journalMenuGreen:paused ? .secondaryLabelColor:.systemOrange)
+  trackingToggleItem?.image=journalMenuSymbol(enabled ? "pause.circle":"play.circle");trackingToggleItem?.title=enabled ? "暂停自动记录":"继续自动记录";trackingToggleItem?.isEnabled = enabled || activity || status != "待绑定资料夹";trackingToggleItem?.state = .off
+  menuTrackingInfo?.toggleSymbol=enabled ? "pause":"play";menuTrackingInfo?.control.toolTip=(enabled ? "暂停自动记录":"继续自动记录")+(listening ? (activity ? " · 文件与时长":" · 仅文件"):"");menuTrackingInfo?.control.setAccessibilityLabel(enabled ? "暂停自动记录":"继续自动记录");menuTrackingInfo?.control.isEnabled=trackingToggleItem?.isEnabled ?? false;menuTrackingInfo?.isEmphasized=listening;menuTrackingInfo?.control.contentTintColor=listening ? journalMenuGreen:journalMenuMuted;menuTrackingInfo?.needsDisplay=true
+ }
+
+ func menuWillOpen(_ menu:NSMenu){observer?.reload();refreshDaySummary()}
 
  @objc func openJournal(){showJournal(source:"statusBar")}
  func showJournal(source:String){
@@ -424,7 +680,12 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
   let timing=JournalStartupTiming(source:source,windowMode:existing ? "existingWindow":"newWindow");openingTiming=timing
   NSApp.setActivationPolicy(.regular);if !existing{createWindow()}
   if window.isMiniaturized{window.deminiaturize(nil)}
-  window.makeKeyAndOrderFront(nil);NSApp.activate(ignoringOtherApps:true)
+  window.collectionBehavior.remove(.canJoinAllSpaces)
+  window.collectionBehavior.remove(.primary)
+  window.collectionBehavior.remove(.auxiliary)
+  window.collectionBehavior.remove(.fullScreenPrimary)
+  window.collectionBehavior.insert([.moveToActiveSpace,.fullScreenAuxiliary,.canJoinAllApplications])
+  NSApp.activate(ignoringOtherApps:true);window.makeKeyAndOrderFront(nil);window.orderFrontRegardless()
   timing.mark("windowShown")
   if existing{
    webView.evaluateJavaScript("""
@@ -444,15 +705,17 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
    let complete:()->Void={timing?.mark("pageReady",page:body["page"] as? String,pageMS:body["pageMs"] as? Double)}
    if let surface=launchSurface{launchSurface=nil;surface.finish(complete)}else{complete()}
    if openingTiming?.windowMode == "newWindow"{openingTiming=nil}
+   navigatePendingReminder()
   }
   else if action=="openReady",message.webView === webView,let timing=openingTiming,body["measurementID"] as? String == timing.launchID{
-   timing.mark("pageReady",page:body["page"] as? String);openingTiming=nil
+   timing.mark("pageReady",page:body["page"] as? String);openingTiming=nil;navigatePendingReminder()
   }
   else if action=="headerRegions" {
    if let rects=body["rects"] as? [[String:Double]] {headerControlRects=rects.compactMap{r in guard let x=r["x"],let y=r["y"],let w=r["width"],let h=r["height"],w>0,h>0 else{return nil};return NSRect(x:x,y:y,width:w,height:h)};alignTitlebar()}
   }
   else if action=="folders"{let panel=NSOpenPanel();panel.canChooseFiles=false;panel.canChooseDirectories=true;panel.allowsMultipleSelection = !(body["single"]as?Bool ?? false);panel.prompt=body["prompt"]as?String ?? "绑定资料夹";if let path=body["initial"]as?String,!path.isEmpty{panel.directoryURL=URL(fileURLWithPath:path)};panel.beginSheetModal(for:window){response in reply(["paths":response == .OK ? panel.urls.map{$0.path}:[]])}}
-  else if action=="refreshAuto"{if let observer=observer{observer.reload{reply(["ok":observer.networkError.isEmpty,"error":observer.networkError])}}else{reply(["ok":false,"error":"原生监听尚未就绪，请重新打开软件"])}}
+  else if action=="refreshDaySummary"{refreshDaySummary();schedulePendingSuggestions()}
+  else if action=="refreshAuto"{schedulePendingSuggestions();if let observer=observer{observer.reload{reply(["ok":observer.networkError.isEmpty,"error":observer.networkError])}}else{reply(["ok":false,"error":"原生监听尚未就绪，请重新打开软件"])}}
   else if action=="loadClientView"{reply(["ok":true,"hiddenClients":UserDefaults.standard.stringArray(forKey:"JournalHiddenClients") ?? []])}
   else if action=="saveClientView"{
    guard let hidden=body["hiddenClients"] as? [String],hidden.count<=128,hidden.allSatisfy({$0.count<=256}) else{reply(["ok":false,"error":"客户端选择无效，请重新选择"]);return}
@@ -496,13 +759,13 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
 
  func windowDidResize(_ notification:Notification){alignTitlebar()}
  func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){alignTitlebar();webView.evaluateJavaScript("window.journalSyncHeaderDragRegions && window.journalSyncHeaderDragRegions()",completionHandler:nil)}
- func handleOutput(_ text:String){outputBuffer+=text;guard !loaded else{return};for line in outputBuffer.components(separatedBy:.newlines){if line.hasPrefix("http://127.0.0.1:"),line.contains("?token="),let url=URL(string:line){loaded=true;startupTiming?.mark("backendReady");launchURL=url;startupTimer?.invalidate();webView?.load(URLRequest(url:url));if var components=URLComponents(url:url,resolvingAgainstBaseURL:false),let token=components.queryItems?.first(where:{$0.name=="token"})?.value{components.query=nil;components.path="/";if let base=components.url{observer=JournalObserver(server:base,token:token);observer?.onStatus={ [weak self] state in self?.updateTrackingMenu(state) };observer?.reload{ [weak self] in guard let self=self,self.backgroundLaunch,self.observer?.networkError.isEmpty==true else{return};self.startupTiming?.mark("monitorReady") }}};return}}}
+ func handleOutput(_ text:String){outputBuffer+=text;guard !loaded else{return};for line in outputBuffer.components(separatedBy:.newlines){if line.hasPrefix("http://127.0.0.1:"),line.contains("?token="),let url=URL(string:line){loaded=true;startupTiming?.mark("backendReady");launchURL=url;startupTimer?.invalidate();webView?.load(URLRequest(url:url));if var components=URLComponents(url:url,resolvingAgainstBaseURL:false),let token=components.queryItems?.first(where:{$0.name=="token"})?.value{components.query=nil;components.path="/";if let base=components.url{observer=JournalObserver(server:base,token:token);observer?.onStatus={ [weak self] state in self?.updateTrackingMenu(state) };refreshDaySummary();schedulePendingSuggestions();observer?.reload{ [weak self] in guard let self=self,self.backgroundLaunch,self.observer?.networkError.isEmpty==true else{return};self.startupTiming?.mark("monitorReady") }}};return}}}
  func showError(_ text:String){startupTimer?.invalidate();let alert=NSAlert();alert.messageText="项目手记暂时无法启动";alert.informativeText=String(text.prefix(1600));alert.runModal();terminating=true;if task?.isRunning==true{task?.terminate()};NSApp.terminate(nil)}
  func windowShouldClose(_ sender:NSWindow)->Bool{flushWindow{[weak self] ok in guard let self=self,ok else{return};self.webView?.configuration.userContentController.removeScriptMessageHandler(forName:"journalNative");self.webView?.navigationDelegate=nil;self.webView?.uiDelegate=nil;self.window?.delegate=nil;self.window?.contentView=nil;self.window?.close();self.window=nil;self.webView=nil;self.launchSurface=nil;self.titleDragArea=nil;self.headerControlRects=[];NSApp.setActivationPolicy(.accessory)};return false}
  func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{return false}
  func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply{if terminating || !loaded{return .terminateNow};flushWindow{[weak self] ok in guard let self=self else{return};if !ok{let alert=NSAlert();alert.messageText="自动保存尚未完成";alert.informativeText="内容仍保留在窗口中。请检查填写内容或同步提示，再退出。";alert.runModal();NSApp.reply(toApplicationShouldTerminate:false);return};self.terminating=true;if let observer=self.observer{observer.flush{NSApp.reply(toApplicationShouldTerminate:true)}}else{NSApp.reply(toApplicationShouldTerminate:true)}};return .terminateLater}
 
- func applicationWillTerminate(_ notification:Notification){terminating=true;startupTimer?.invalidate();if task?.isRunning==true{task?.terminate()}}
+ func applicationWillTerminate(_ notification:Notification){dailySummaryTimer?.invalidate();pendingCheckTimer?.invalidate();pendingRefreshTask?.cancel();terminating=true;startupTimer?.invalidate();if task?.isRunning==true{task?.terminate()}}
  func webViewDidClose(_ webView:WKWebView){NSApp.terminate(nil)}
  func webView(_ webView:WKWebView,decidePolicyFor navigationAction:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){guard let url=navigationAction.request.url else{decisionHandler(.cancel);return};if navigationAction.shouldPerformDownload{decisionHandler(.download);return};if url.host=="127.0.0.1"||url.scheme=="about"||url.scheme=="blob"{decisionHandler(.allow)}else{decisionHandler(.cancel)}}
  func webView(_ webView:WKWebView,navigationAction:WKNavigationAction,didBecome download:WKDownload){download.delegate=self}
