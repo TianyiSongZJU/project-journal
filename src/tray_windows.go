@@ -1,11 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"golang.org/x/sys/windows"
 	"os"
 	"os/exec"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -115,6 +117,20 @@ func runWindow(address string) {
 			if lp == 0x205 {
 				menu, _, _ := trayUser.NewProc("CreatePopupMenu").Call()
 				trayUser.NewProc("AppendMenuW").Call(menu, 0, 1, uintptr(unsafe.Pointer(winstr("打开项目手记"))))
+				currentAuto.store.mu.Lock()
+				dayState, _, dayErr := currentAuto.store.read()
+				currentAuto.store.mu.Unlock()
+				if dayErr == nil {
+					hours, estimated, missing := dailyMenuHours(dayState, time.Now().Format("2006-01-02"))
+					summary := fmt.Sprintf("今日累计 · %.2f 小时", hours)
+					if estimated > 0 {
+						summary += "（含估算）"
+					}
+					if missing > 0 {
+						summary += " · 有待补全"
+					}
+					trayUser.NewProc("AppendMenuW").Call(menu, 2, 0, uintptr(unsafe.Pointer(winstr(summary))))
+				}
 				c, _ := currentAuto.configSnapshot()
 				currentAuto.mu.Lock()
 				stats := currentAuto.stats
