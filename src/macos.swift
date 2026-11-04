@@ -96,7 +96,19 @@ final class JournalLaunchSurface:NSView {
   self.cold=cold;super.init(frame:frame)
   autoresizingMask=[.width,.height];wantsLayer=true;layer?.masksToBounds=true
   setAccessibilityElement(true);setAccessibilityRole(.progressIndicator);setAccessibilityLabel("正在打开")
-  func color(_ r:CGFloat,_ g:CGFloat,_ b:CGFloat,_ a:CGFloat=1)->CGColor{NSColor(calibratedRed:r,green:g,blue:b,alpha:a).cgColor}
+  func color(_ r:CGFloat,_ g:CGFloat,_ b:CGFloat,_ a:CGFloat=1)->CGColor{
+   let dark=NSApp.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
+   let target=journalAccentHue()
+   if !dark && target==148{return NSColor(calibratedRed:r,green:g,blue:b,alpha:a).cgColor}
+   let hue=dark ? target:journalRotatedHue(r,g,b,target:target)
+   let source=(max(r,g,b)+min(r,g,b))/2
+   let level=dark ? (source>0.65 ? 0.12+(1-source)*0.5:0.04):source
+   let spread=max(r,g,b)-min(r,g,b)
+   let referenceSaturation:CGFloat=dark ? 0.045:(spread==0 ? 0:spread/(1-abs(2*source-1)))
+   let preset = !["fern","custom"].contains(UserDefaults.standard.string(forKey:"JournalAccent") ?? "fern");let saturation:CGFloat = !dark && preset ? min(0.14,referenceSaturation*0.65):referenceSaturation
+   let brightness=level+saturation*min(level,1-level)
+   return NSColor(calibratedHue:hue/360,saturation:brightness>0 ? 2*(1-level/brightness):0,brightness:brightness,alpha:dark && a<1 ? a*0.15:a).cgColor
+  }
   backdrop.colors=[color(0.9833,0.9882,0.9804),color(0.9333,0.9529,0.9216),color(0.9263,0.9486,0.9125)];backdrop.startPoint=CGPoint(x:0.2,y:1);backdrop.endPoint=CGPoint(x:0.85,y:0)
   layer?.addSublayer(backdrop);layer?.addSublayer(artwork);artwork.addSublayer(tiles)
   artwork.opacity=1
@@ -332,7 +344,7 @@ final class JournalTitleText: NSView {
  override func draw(_ dirtyRect:NSRect){
   guard let context=NSGraphicsContext.current?.cgContext else{return}
   let font=NSFont(name:"Songti SC",size:17) ?? NSFont.systemFont(ofSize:16,weight:.regular)
-  let text=NSAttributedString(string:"项目手记",attributes:[.font:font,.foregroundColor:NSColor(calibratedRed:0.19,green:0.24,blue:0.20,alpha:1)])
+  let text=NSAttributedString(string:"项目手记",attributes:[.font:font,.foregroundColor:NSColor.labelColor])
   let line=CTLineCreateWithAttributedString(text)
   context.saveGState();context.textMatrix = .identity
   let ink=CTLineGetImageBounds(line,context)
@@ -342,8 +354,36 @@ final class JournalTitleText: NSView {
 }
 
 // Menu views use semantic colors so the system material remains readable in either appearance.
+private func journalAccentHue()->CGFloat {
+ let accent=UserDefaults.standard.string(forKey:"JournalAccent") ?? "fern"
+ if accent=="custom"{let value=UserDefaults.standard.object(forKey:"JournalCustomHue") as? Double ?? 148;return CGFloat(value.isFinite ? min(359,max(0,value.rounded())):148)}
+ return ["fern":148,"slate":218,"iris":286,"clay":14,"sand":34,"rose":340,"macaron":334][accent] ?? 148
+}
+private func journalRotatedHue(_ r:CGFloat,_ g:CGFloat,_ b:CGFloat,target:CGFloat)->CGFloat {
+ let upper=max(r,g,b),lower=min(r,g,b),spread=upper-lower
+ var hue:CGFloat=0
+ if spread>0{if upper==r{hue=((g-b)/spread).truncatingRemainder(dividingBy:6)*60}else if upper==g{hue=((b-r)/spread+2)*60}else{hue=((r-g)/spread+4)*60}}
+ let accent=UserDefaults.standard.string(forKey:"JournalAccent") ?? "fern"
+ if !["fern","custom"].contains(accent){return (target+((hue-110+540).truncatingRemainder(dividingBy:360)-180)*0.15+360).truncatingRemainder(dividingBy:360)}
+ return (hue+target-148+720).truncatingRemainder(dividingBy:360)
+}
+private func journalAccentColor()->NSColor {
+ if let hex=UserDefaults.standard.string(forKey:"JournalAccentSolid"),hex.range(of:"^#[0-9a-fA-F]{6}$",options:.regularExpression) != nil,let value=UInt32(hex.dropFirst(),radix:16){return NSColor(srgbRed:CGFloat((value>>16)&255)/255,green:CGFloat((value>>8)&255)/255,blue:CGFloat(value&255)/255,alpha:1)}
+ if journalAccentHue()==148{return NSColor(srgbRed:49/255,green:92/255,blue:70/255,alpha:1)}
+ let level:CGFloat=141/510,saturation:CGFloat=43/141,brightness=level+saturation*min(level,1-level)
+ return NSColor(calibratedHue:journalRotatedHue(49/255,92/255,70/255,target:journalAccentHue())/360,saturation:2*(1-level/brightness),brightness:brightness,alpha:1)
+}
+private let journalMenuAccentFill = NSColor(name:nil){_ in journalAccentColor()}
 private let journalMenuGreen = NSColor(name:nil){appearance in
- appearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua ? NSColor(srgbRed:0.64,green:0.79,blue:0.65,alpha:1) : NSColor(srgbRed:0.23,green:0.39,blue:0.29,alpha:1)
+ let color=journalAccentColor()
+ return appearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua ? color.blended(withFraction:0.48,of:.white) ?? color:color
+}
+private func journalApplyNativeAppearance(){
+ switch UserDefaults.standard.string(forKey:"JournalColorScheme") ?? "system" {
+ case "light":NSApp.appearance=NSAppearance(named:.aqua)
+ case "dark":NSApp.appearance=NSAppearance(named:.darkAqua)
+ default:NSApp.appearance=nil
+ }
 }
 private let journalMenuMuted = NSColor(name:nil){appearance in
  appearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua ? NSColor.white.withAlphaComponent(0.48):NSColor.black.withAlphaComponent(0.42)
@@ -373,6 +413,8 @@ private func journalMenuGlyphPath(_ name:String)->NSBezierPath {
  case "tray":
   p.move(to:NSPoint(x:1,y:5));p.line(to:NSPoint(x:2.2,y:7.5));p.line(to:NSPoint(x:7.8,y:7.5));p.line(to:NSPoint(x:9,y:5));p.line(to:NSPoint(x:9,y:2.5));p.line(to:NSPoint(x:1,y:2.5));p.close()
   p.move(to:NSPoint(x:1,y:5));p.line(to:NSPoint(x:3,y:5));p.line(to:NSPoint(x:3.8,y:3.8));p.line(to:NSPoint(x:6.2,y:3.8));p.line(to:NSPoint(x:7,y:5));p.line(to:NSPoint(x:9,y:5))
+ case "flag":
+  p.move(to:NSPoint(x:2,y:1));p.line(to:NSPoint(x:2,y:9));p.line(to:NSPoint(x:8,y:9));p.line(to:NSPoint(x:6.5,y:6));p.line(to:NSPoint(x:2,y:6))
  case "pause":
   for x:CGFloat in [3.2,6.8]{p.move(to:NSPoint(x:x,y:2.1));p.line(to:NSPoint(x:x,y:7.9))}
  case "play":
@@ -406,12 +448,12 @@ private func journalMenuDivider()->NSMenuItem {
 }
 private func journalPendingMenuTitle(_ count:Int)->NSAttributedString {
  let image=NSImage(size:NSSize(width:20,height:20),flipped:false){rect in
-  let circle=NSBezierPath(ovalIn:rect.insetBy(dx:0.7,dy:0.7));journalMenuGreen.withAlphaComponent(0.14).setFill();circle.fill();journalMenuGreen.withAlphaComponent(0.18).setStroke();circle.lineWidth=1.4;circle.stroke()
-  journalMenuGlyph("exclamationmark",10,journalMenuGreen).draw(in:NSRect(x:5,y:5,width:10,height:10));return true
+  let circle=NSBezierPath(ovalIn:rect.insetBy(dx:0.7,dy:0.7));journalMenuAccentFill.setFill();circle.fill()
+  journalMenuGlyph("exclamationmark",10,.white).draw(in:NSRect(x:5,y:5,width:10,height:10));return true
  }
  let attachment=NSTextAttachment();attachment.image=image;attachment.bounds=NSRect(x:0,y:-5,width:20,height:20)
  let text=NSMutableAttributedString(attachment:attachment)
- text.append(NSAttributedString(string:"  待处理建议",attributes:[.font:NSFont.systemFont(ofSize:12,weight:.medium)]))
+ text.append(NSAttributedString(string:"  待处理建议",attributes:[.font:NSFont.systemFont(ofSize:12,weight:.medium),.foregroundColor:NSColor.labelColor]))
  text.append(NSAttributedString(string:"\t\(count) 天",attributes:[.font:NSFont.systemFont(ofSize:10),.foregroundColor:journalMenuGreen]))
  let paragraph=NSMutableParagraphStyle();paragraph.tabStops=[NSTextTab(textAlignment:.right,location:195)];paragraph.defaultTabInterval=195
  text.addAttribute(.paragraphStyle,value:paragraph,range:NSRange(location:0,length:text.length));return text
@@ -488,10 +530,10 @@ final class JournalMenuInfoView:NSView {
  override func draw(_ dirtyRect:NSRect){
   let color=isEmphasized ? journalMenuGreen:NSColor.labelColor
   let circle=NSBezierPath(ovalIn:NSRect(x:15,y:(bounds.height-20)/2,width:20,height:20).insetBy(dx:0.7,dy:0.7))
-  color.withAlphaComponent(isEmphasized ? 0.14:0.07).setFill();circle.fill();color.withAlphaComponent(isEmphasized ? 0.18:0.06).setStroke();circle.lineWidth=1.4;circle.stroke()
-  if !control.isHidden{journalMenuGlyph(toggleSymbol,10,isEmphasized ? journalMenuGreen:journalMenuMuted).draw(in:NSRect(x:20,y:(bounds.height-10)/2,width:10,height:10))}
+  (isEmphasized ? journalMenuAccentFill:color.withAlphaComponent(0.07)).setFill();circle.fill()
+  if !control.isHidden{journalMenuGlyph(toggleSymbol,10,isEmphasized ? .white:journalMenuMuted).draw(in:NSRect(x:20,y:(bounds.height-10)/2,width:10,height:10))}
  }
- func update(title:String,detail:String,symbol:String,color:NSColor){titleLabel.stringValue=title;detailLabel.stringValue=detail;let inner=symbol=="tray" ? "tray":symbol=="exclamationmark.circle" ? "exclamationmark":"clock"
+ func update(title:String,detail:String,symbol:String,color:NSColor){titleLabel.stringValue=title;detailLabel.stringValue=detail;let inner=symbol=="flag" ? "flag":symbol=="tray" ? "tray":symbol=="exclamationmark.circle" ? "exclamationmark":"clock"
   icon.image=journalMenuGlyph(inner,10,color);icon.contentTintColor=color;control.contentTintColor=color;needsDisplay=true;setAccessibilityLabel(title+"，"+detail);needsLayout=true}
 }
 
@@ -518,6 +560,7 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
  var pendingReminderRange:[String:Any]?
  var dailySummaryTimer:Timer?
  var dailySummaryLoading=false
+ var menuDeadlineInfo:JournalMenuInfoView?
  var menuSummary:JournalMenuSummaryView?
  var menuReminderInfo:JournalMenuInfoView?
  var menuTrackingInfo:JournalMenuInfoView?
@@ -528,6 +571,7 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
  var outputBuffer = ""
  var startupTimer: Timer?
  func applicationDidFinishLaunching(_ notification: Notification) {
+  journalApplyNativeAppearance()
   startupTiming?.mark("appLaunched")
   let menu = NSMenu(); let appItem = NSMenuItem(); menu.addItem(appItem)
   let appMenu = NSMenu();appMenu.addItem(withTitle:"关于项目手记", action:#selector(NSApplication.orderFrontStandardAboutPanel(_:)),keyEquivalent:"");appMenu.addItem(.separator());appMenu.addItem(withTitle:"隐藏项目手记",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h");appMenu.addItem(withTitle:"退出项目手记",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q");appItem.submenu=appMenu
@@ -554,6 +598,8 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
   })();
   """,injectionTime:.atDocumentStart,forMainFrameOnly:true))
   config.userContentController.addUserScript(WKUserScript(source:"window.journalMacHost = true",injectionTime:.atDocumentStart,forMainFrameOnly:true))
+  let initialAppearance:[String:Any]=["scheme":UserDefaults.standard.string(forKey:"JournalColorScheme") ?? "system","accent":UserDefaults.standard.string(forKey:"JournalAccent") ?? "fern","hue":UserDefaults.standard.object(forKey:"JournalCustomHue") as? Double ?? 148]
+  if let data=try? JSONSerialization.data(withJSONObject:initialAppearance),let json=String(data:data,encoding:.utf8){config.userContentController.addUserScript(WKUserScript(source:"window.journalInitialAppearance = "+json,injectionTime:.atDocumentStart,forMainFrameOnly:true))}
   config.userContentController.addUserScript(WKUserScript(source:"""
   document.documentElement.classList.add('native-mac');
   const journalMacStyle = document.createElement('link');
@@ -570,7 +616,7 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
   """,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
   config.userContentController.add(self,name:"journalNative")
   webView=WKWebView(frame:.zero,configuration:config);webView.navigationDelegate=self;webView.uiDelegate=self
-  window=NSWindow(contentRect:NSRect(x:0,y:0,width:1120,height:720),styleMask:[.titled,.closable,.miniaturizable,.resizable,.fullSizeContentView],backing:.buffered,defer:false);window.isReleasedWhenClosed=false;window.title="项目手记";window.titleVisibility = .hidden;window.titlebarAppearsTransparent = true;window.backgroundColor=NSColor(calibratedRed:0.933333,green:0.929412,blue:0.913725,alpha:1);window.minSize=NSSize(width:740,height:560);window.isMovable=true;window.isMovableByWindowBackground=true;window.delegate=self;window.contentView=webView;
+  window=NSWindow(contentRect:NSRect(x:0,y:0,width:1120,height:720),styleMask:[.titled,.closable,.miniaturizable,.resizable,.fullSizeContentView],backing:.buffered,defer:false);window.isReleasedWhenClosed=false;window.title="项目手记";window.titleVisibility = .hidden;window.titlebarAppearsTransparent = true;window.backgroundColor = .windowBackgroundColor;webView.underPageBackgroundColor = .windowBackgroundColor;window.minSize=NSSize(width:740,height:560);window.isMovable=true;window.isMovableByWindowBackground=true;window.delegate=self;window.contentView=webView;
   let titleAccessory=NSTitlebarAccessoryViewController();titleAccessory.layoutAttribute = .left
   window.titlebarAppearsTransparent = true
   let titleView=JournalTitleContainer(frame:NSRect(x:0,y:0,width:165,height:38))
@@ -593,7 +639,8 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
   }
   let menu=NSMenu();menu.delegate=self;menu.minimumWidth=260
   menu.autoenablesItems=false
-  let heading=NSMenuItem();let summary=JournalMenuSummaryView(frame:NSRect(x:0,y:0,width:260,height:72));heading.view=summary;menuSummary=summary;menu.addItem(heading);menu.addItem(journalMenuDivider())
+  let heading=NSMenuItem();let summary=JournalMenuSummaryView(frame:NSRect(x:0,y:0,width:260,height:72));heading.view=summary;menuSummary=summary;menu.addItem(heading)
+  let deadlineItem=NSMenuItem();let deadlineInfo=JournalMenuInfoView(frame:NSRect(x:0,y:0,width:260,height:28));deadlineInfo.update(title:"今日截止",detail:"读取中…",symbol:"flag",color:journalMenuMuted);deadlineItem.view=deadlineInfo;deadlineItem.isEnabled=false;menuDeadlineInfo=deadlineInfo;menu.addItem(deadlineItem);menu.addItem(journalMenuDivider())
   let reminder=NSMenuItem(title:"待处理建议",action:nil,keyEquivalent:"");let reminderInfo=JournalMenuInfoView(frame:NSRect(x:0,y:0,width:260,height:24));reminderInfo.update(title:"待处理建议",detail:"准备中…",symbol:"clock.arrow.circlepath",color:.secondaryLabelColor);reminder.view=reminderInfo;reminder.isEnabled=false;menuReminderInfo=reminderInfo;menu.addItem(reminder);reminderItem=reminder
   let state=NSMenuItem();let trackingInfo=JournalMenuInfoView(frame:NSRect(x:0,y:0,width:260,height:24));trackingInfo.update(title:"自动记录",detail:"读取中…",symbol:"record.circle",color:.secondaryLabelColor);state.view=trackingInfo;state.isEnabled=false;menuTrackingInfo=trackingInfo;menu.addItem(state);trackingStatusItem=state
   trackingInfo.makeToggle(target:self,action:#selector(toggleTracking));trackingInfo.control.isEnabled=false;trackingToggleItem=state
@@ -621,11 +668,13 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
    DispatchQueue.main.async{
     guard let self=self else{return};self.dailySummaryLoading=false
     guard error==nil,(response as? HTTPURLResponse)?.statusCode==200,let data=data,let value=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],let hours=value["hours"] as? Double,formatter.string(from:Date())==day else{
-     self.menuSummary?.timeLabel.font = .systemFont(ofSize:18,weight:.medium);self.menuSummary?.timeLabel.stringValue="暂时无法读取";self.menuSummary?.setDetail("请稍后重试");self.menuSummary?.setAccessibilityLabel("今日投入暂时无法读取，请稍后重试");self.statusItem?.button?.toolTip="项目手记 · 今日总投入读取失败";return
+     self.menuDeadlineInfo?.update(title:"今日截止",detail:"暂时无法读取",symbol:"flag",color:journalMenuMuted);self.menuSummary?.timeLabel.font = .systemFont(ofSize:18,weight:.medium);self.menuSummary?.timeLabel.stringValue="暂时无法读取";self.menuSummary?.setDetail("请稍后重试");self.menuSummary?.setAccessibilityLabel("今日投入暂时无法读取，请稍后重试");self.statusItem?.button?.toolTip="项目手记 · 今日总投入读取失败";return
     }
     let minutes=Int((hours*60).rounded()),h=minutes/60,m=minutes%60,missing=value["missing"] as? Int ?? 0,estimated=value["estimatedHours"] as? Double ?? 0
     self.menuSummary?.setDetail((estimated>0 ? "含估算投入":"")+(missing>0 ? (estimated>0 ? " · ":"")+"\(missing)条记录待配置":""))
     self.menuSummary?.setTime(hours:h,minutes:m)
+    let due=max(0,value["dueToday"] as? Int ?? 0)
+    self.menuDeadlineInfo?.update(title:"今日截止",detail:due>0 ? "\(due) 个待完成":"暂无",symbol:"flag",color:due>0 ? journalMenuGreen:journalMenuMuted)
    }
   }.resume()
  }
@@ -651,7 +700,7 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
     guard let self=self,generation==self.reminderGeneration,let item=self.reminderItem else{return}
     self.pendingCheckInFlight=false
     guard let days=result else{if !self.pendingHasResult{self.menuReminderInfo?.update(title:"待处理建议",detail:"稍后重试",symbol:"exclamationmark.circle",color:.systemOrange);item.isEnabled=false};return}
-    self.pendingHasResult=true;self.updatePendingDayCount(days.count);item.submenu=nil
+    self.pendingHasResult=true;self.updatePendingDayCount(days.count);item.representedObject=days.count;item.submenu=nil
     if days.isEmpty{item.attributedTitle=nil;item.setAccessibilityLabel(nil);item.view=self.menuReminderInfo;item.title="待处理建议";self.menuReminderInfo?.update(title:"待处理建议",detail:incomplete ? "部分线索待同步":"暂无",symbol:incomplete ? "arrow.triangle.2.circlepath":"tray",color:journalMenuMuted);item.isEnabled=false;return}
     item.view=nil;item.title="待处理建议";item.image=nil;item.attributedTitle=journalPendingMenuTitle(days.count);item.setAccessibilityLabel("待处理建议，\(days.count)天");item.toolTip="过去7天（不含今天）有\(days.count)天建议待划取"+(incomplete ? "，部分线索待同步":"");item.isEnabled=true
     let dates=NSMenu();dates.autoenablesItems=false
@@ -724,6 +773,15 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
   }
   else if action=="openReady",message.webView === webView,let timing=openingTiming,body["measurementID"] as? String == timing.launchID{
    timing.mark("pageReady",page:body["page"] as? String);openingTiming=nil;navigatePendingReminder()
+  }
+  else if action=="appearance",message.webView === webView {
+   if let solid=body["solid"] as? String,solid.range(of:"^#[0-9a-fA-F]{6}$",options:.regularExpression) != nil{UserDefaults.standard.set(solid,forKey:"JournalAccentSolid")}
+   guard let scheme=body["scheme"] as? String,["system","light","dark"].contains(scheme),let accent=body["accent"] as? String,["fern","slate","iris","clay","sand","rose","macaron","custom"].contains(accent) else{return}
+   if let hue=body["hue"] as? Double,hue.isFinite{UserDefaults.standard.set(min(359,max(0,hue.rounded())),forKey:"JournalCustomHue")}
+   UserDefaults.standard.set(scheme,forKey:"JournalColorScheme");UserDefaults.standard.set(accent,forKey:"JournalAccent");journalApplyNativeAppearance()
+   menuTrackingInfo?.needsDisplay=true;menuReminderInfo?.needsDisplay=true;menuSummary?.needsDisplay=true;menuDeadlineInfo?.needsDisplay=true
+   // Refresh the cached title only; changing appearance must not rescan suggestions.
+   if let count=reminderItem?.representedObject as? Int,count>0{reminderItem?.attributedTitle=journalPendingMenuTitle(count)}
   }
   else if action=="headerRegions" {
    if let rects=body["rects"] as? [[String:Double]] {headerControlRects=rects.compactMap{r in guard let x=r["x"],let y=r["y"],let w=r["width"],let h=r["height"],w>0,h>0 else{return nil};return NSRect(x:x,y:y,width:w,height:h)};alignTitlebar()}

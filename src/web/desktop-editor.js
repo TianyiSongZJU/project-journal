@@ -1,3 +1,4 @@
+import {priorityMatches} from './deadline-priority.js';
 // Reorganize existing controls in the native desktop presentation.
 // Keep IDs, event handlers, editor contents and persisted data intact.
 import {desktopIcon,renderDesktopSaveStatus} from './desktop-icons.js';
@@ -20,23 +21,17 @@ export function refineDesktopProject(project) {
     summary.append(add);
     panel.querySelector('.section-heading')?.remove();
   }
-  const info=projectNodeOverview(project);
+  const priority=$('#project-deadline-priority')?.value||'all';
+  const info=projectNodeOverview({...project,deadlines:project.deadlines.filter(d=>priorityMatches(d,priority))});
   toggle.hidden=!info.done;
   toggle.textContent=(toggle.getAttribute('aria-pressed')==='true'?'收起已完成':'已完成')+' '+info.done;
   const meta=summary.querySelector('.fold-meta');
   meta.textContent=info.pending?info.pending+' 个待完成':'';
-  panel.querySelectorAll('.deadline-card').forEach(card=>{
-    const state=card.querySelector(':scope>.deadline-state');
-    const heading=card.querySelector('.deadline-card-heading'),check=heading.querySelector('input');
-    const priority=card.querySelector('.priority-badge');
-    if(priority)heading.insertBefore(priority,check);
-    if(state)heading.insertBefore(state,check);
-  });
   let empty=panel.querySelector('.win-deadline-empty');
   if(!empty){empty=document.createElement('p');empty.className='win-deadline-empty';panel.querySelector('.fold-content').append(empty);}
   panel.querySelector('.fold-content>.empty')?.remove();
   empty.hidden=!!panel.querySelector('.deadline-card:not([hidden])');
-  empty.textContent=project.deadlines.length?'暂无待完成节点':'还没有截止节点，为项目留一个重要日期。';
+  empty.textContent=project.deadlines.length?'当前筛选下暂无节点':'还没有截止节点，为项目留一个重要日期。';
 }
 
 export function refineDesktopNodes(project) {
@@ -48,13 +43,13 @@ export function refineDesktopNodes(project) {
     const heading=document.createElement('div');heading.className='win-node-heading';
     const title=document.createElement('span');title.className='win-node-title';title.textContent='\u9879\u76ee\u8282\u70b9';
     const count=document.createElement('small');count.className='win-node-count';
-    heading.append(title,count,$('#inspector-show-done-deadlines'),$('#inspector-add-deadline'));
+    heading.append(title,count,$('#inspector-deadline-priority-host'),$('#inspector-show-done-deadlines'),$('#inspector-add-deadline'));
     heading.querySelector('#inspector-add-deadline').classList.add('quiet','win-node-add');
     section.append(heading,panel);
     const fields=$('#inspector-daily-fields');fields.insertBefore(section,fields.querySelector('.editor-label'));
   }
   section.dataset.projectId=project.id;
-  const info=projectNodeOverview(project);
+  const info=projectNodeOverview({...project,deadlines:project.deadlines.filter(d=>d.priority!=='低'&&priorityMatches(d,$('#inspector-deadline-priority')?.value||'all'))});
   section.querySelector('.win-node-count').textContent=info.pending?info.pending+' \u4e2a\u5f85\u5b8c\u6210':info.done?'\u5168\u90e8\u5b8c\u6210':'\u672a\u8bbe\u7f6e';
   panel.hidden=!panel.querySelector('.inspector-project-node');
   const toggle=$('#inspector-show-done-deadlines');
@@ -108,7 +103,7 @@ function fitNotePane(){
 export function refineDesktopNotes(){
   if(!noteLayoutListening){window.addEventListener('resize',fitNotePane);noteLayoutListening=true;}
   requestAnimationFrame(fitNotePane);
-  for(const id of ['inspector-note','inspector-project-note','record-note']){
+  for(const id of ['inspector-note','inspector-project-note','record-note','weekly-note']){
     const input=$('#'+id),editor=input?.closest('.markdown-editor');
     if(!editor||editor.querySelector('.desktop-note-resize'))continue;
     const grip=document.createElement('div');grip.className='desktop-note-resize';grip.tabIndex=0;grip.setAttribute('role','separator');grip.setAttribute('aria-orientation','horizontal');grip.setAttribute('aria-label','调整笔记高度');grip.title='拖动调整高度，双击恢复填满';grip.innerHTML=desktopIcon('resize');editor.append(grip);

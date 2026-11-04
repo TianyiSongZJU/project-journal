@@ -1,0 +1,113 @@
+.markdown-live[hidden],.markdown-preview[hidden],.markdown-editor>textarea[hidden]{display:none!important}
+.markdown-live{flex:1;min-height:140px;overflow-wrap:anywhere;padding:10px;border:1px solid var(--line);border-radius:8px;background:linear-gradient(115deg,var(--tone-surface-e8eee3,#e8eee3) 0%,var(--tone-surface-f1f4ec,#f1f4ec) 45%,var(--panel) 100%);cursor:text;font:400 13px/1.8 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:var(--ink);outline:none}
+.markdown-live:focus-within{border-color:var(--tone-line-99ac91,#99ac91);box-shadow:0 0 0 2px var(--tone-shadow-315c4612,#315c4612)}
+/* Every note tool occupies the same box, including the save indicator. */
+.markdown-heading{column-gap:6px!important}
+.markdown-mode{gap:6px;align-items:center}
+html .markdown-heading>.markdown-mode{margin-left:0}
+html .markdown-mode>button{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:0 0 24px;width:24px;height:24px;min-height:24px;padding:0;border:0;border-radius:4px;background:transparent;box-shadow:none;line-height:1;color:var(--muted)}
+html .markdown-mode>button>svg{display:block;flex:none;width:16px;height:16px}
+.markdown-mode .markdown-source-toggle[aria-pressed=true]{background:var(--editor-bg);color:var(--green)}
+.markdown-mode button:hover{color:var(--green)}
+.md-upload-status{font-size:10px;color:var(--muted);padding:2px 0}.md-upload-status:empty{display:none}
+.markdown-editor.is-image-drop{outline:2px dashed var(--green);outline-offset:3px}
+.markdown-body .md-image{display:block;max-width:100%;max-height:560px;object-fit:contain;border-radius:6px;margin:8px 0}
+.markdown-body pre{overflow:auto;border-radius:6px;background:color-mix(in srgb,var(--ink) 5%,var(--panel));padding:10px 12px;white-space:pre;font:12px/1.6 ui-monospace,Menlo,monospace}
+.markdown-body code{font-family:ui-monospace,Menlo,monospace;font-size:.94em;background:color-mix(in srgb,var(--ink) 6%,transparent);padding:1px 3px;border-radius:3px}.markdown-body pre>code{background:transparent;padding:0}
+.markdown-body a{color:var(--green);text-underline-offset:3px}.markdown-body hr{border:0;border-top:1px solid var(--line);margin:12px 0}
+.md-math-display{overflow-x:auto;margin:10px 0}.markdown-body .katex{font-size:1.1em}.markdown-body .katex-display{margin:.5em 0}.markdown-body .katex .base{white-space:nowrap}
+.project-detail-section:has(#project-note) .markdown-live{background:transparent;border:0;padding:0;box-shadow:none;min-height:160px}
+.markdown-live .md-empty{color:var(--muted);opacity:.7;font:inherit}
+
+
+/* Source and paragraph modes share one note surface; suppress native textarea
+   fills and focus shadows so WebKit cannot add a separate white rectangle. */
+html[data-scheme] .markdown-editor.is-source>textarea{appearance:none;-webkit-appearance:none;box-sizing:border-box;flex:1;min-height:140px;margin:0;padding:10px!important;border:1px solid var(--line)!important;border-radius:8px!important;background:linear-gradient(115deg,var(--tone-surface-e8eee3,#e8eee3) 0%,var(--tone-surface-f1f4ec,#f1f4ec) 45%,var(--panel) 100%)!important;box-shadow:none!important;outline:none!important;resize:none;font:400 13px/1.5 ui-monospace,Menlo,monospace;color:var(--ink);scrollbar-color:var(--line) transparent}
+html[data-scheme] .markdown-editor.is-source>textarea:focus{border-color:var(--tone-line-99ac91,#99ac91)!important;box-shadow:0 0 0 2px var(--tone-shadow-315c4612,#315c4612)!important}
+html[data-scheme] .project-detail-section:has(#project-note) .markdown-editor.is-source>textarea{min-height:160px;background:transparent!important;border:0!important;padding:0!important;box-shadow:none!important}
+.markdown-editor.is-source>textarea::-webkit-scrollbar-track{background:transparent}
+
+
+/* Native rich text gives every line a glyph-sized caret; never stretch a
+   textarea to simulate the current paragraph. All colors follow the theme. */
+.markdown-live .milkdown{--crepe-font-default:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;--crepe-font-title:var(--crepe-font-default);--crepe-font-code:ui-monospace,Menlo,monospace;--crepe-base-font-size:13px;--crepe-color-background:transparent;--crepe-color-on-background:var(--ink);--crepe-color-surface:var(--panel);--crepe-color-surface-low:var(--editor-bg);--crepe-color-on-surface:var(--ink);--crepe-color-outline:var(--muted);--crepe-color-primary:var(--green);--crepe-color-on-primary:var(--panel);--crepe-color-selected:color-mix(in srgb,var(--green) 18%,transparent);--crepe-color-hover:color-mix(in srgb,var(--green) 8%,transparent);--crepe-shadow-1:0 3px 12px #0001;--crepe-shadow-2:0 5px 20px #0002;background:transparent;font-size:13px}
+html .markdown-live .milkdown>.ProseMirror{padding:0;min-height:120px;outline:0;font:400 13px/1.4 var(--crepe-font-default);white-space:pre-wrap;overflow-wrap:anywhere;caret-color:var(--ink)}
+.markdown-live .ProseMirror :is(p,li){font-size:13px;line-height:1.4;font-weight:400}
+.markdown-live .ProseMirror p{min-height:1.4em;margin:0 0 3px}
+.markdown-live .ProseMirror :is(h1,h2,h3,h4,h5,h6){font-family:var(--crepe-font-default);font-weight:600;line-height:1.3;margin:8px 0}
+.markdown-live .ProseMirror h1{font-size:24px}.markdown-live .ProseMirror h2{font-size:21px}.markdown-live .ProseMirror h3{font-size:18px}
+.markdown-live .ProseMirror :is(ul,ol){padding-left:22px;margin:4px 0;list-style:none}
+.markdown-live .ProseMirror blockquote{border-left:2px solid var(--line);padding-left:12px;color:var(--muted);margin:6px 0}
+.markdown-live .milkdown span[data-type=math_inline]{padding:0 2px;vertical-align:baseline}
+.markdown-live .milkdown .milkdown-latex-inline-edit .ProseMirror{font:13px/1.5 var(--crepe-font-code);min-height:20px;padding:2px}
+.markdown-live .milkdown .milkdown-image-block{margin:8px 0}
+.markdown-live .milkdown .milkdown-image-block img{max-width:100%;height:auto;border-radius:6px}
+.markdown-live .milkdown :is(button,input){font:inherit;color:var(--ink)}
+.markdown-live .milkdown .milkdown-code-block{font-size:12px;background:color-mix(in srgb,var(--ink) 4%,var(--panel));border-radius:6px}
+.markdown-live .milkdown .cm-editor{background:transparent;color:var(--ink)}
+.markdown-live .milkdown .cm-gutters{background:transparent;color:var(--muted);border:0}
+.markdown-live .milkdown .cm-cursor{border-left-width:1px;border-color:var(--ink)}
+.markdown-live .ProseMirror-focused{--prosemirror-virtual-cursor-color:var(--ink)}
+.markdown-live .ProseMirror .prosemirror-virtual-cursor{border-left-width:1px}
+.markdown-live .ProseMirror ul{list-style:disc}.markdown-live .ProseMirror ol{list-style:decimal}
+.markdown-live .ProseMirror li{padding-left:2px;margin:2px 0}
+.markdown-live .ProseMirror li>p{margin:0}
+.markdown-live .ProseMirror li[data-item-type=task]{list-style:none;position:relative;display:flex;gap:7px;align-items:flex-start}
+.markdown-live .ProseMirror li[data-item-type=task]>div{min-width:0;flex:1}
+.markdown-live .ProseMirror .journal-task-box{appearance:none;width:13px;height:13px;min-height:13px;flex:none;margin:3px 0 0;border:1.4px solid var(--muted);border-radius:3px;background:transparent}
+.markdown-live .ProseMirror .journal-task-box:checked{background:var(--green);border-color:var(--green)}
+
+/* Restore the journal's serif headings with compact, muted tonal hierarchy. */
+html .markdown-live .milkdown .ProseMirror :is(h1,h2,h3){font-family:var(--serif)!important;font-weight:600!important;line-height:1.35!important;margin:8px 0 4px!important;padding:0;letter-spacing:.015em;color:color-mix(in srgb,var(--green) 65%,var(--ink))!important}
+html .markdown-live .milkdown .ProseMirror h1{font-size:19px!important}
+html .markdown-live .milkdown .ProseMirror h2{font-size:16.5px!important;color:color-mix(in srgb,var(--green) 50%,var(--ink))!important}
+html .markdown-live .milkdown .ProseMirror h3{font-size:14.5px!important;color:color-mix(in srgb,var(--green) 35%,var(--ink))!important}
+html .markdown-live .milkdown .ProseMirror strong{font-weight:750}
+html .markdown-live .milkdown .ProseMirror em{font-style:italic}
+html .markdown-live .ProseMirror.virtual-cursor-enabled{caret-color:transparent}
+.markdown-live .ProseMirror :is(ul,ol){list-style:none!important;margin:3px 0;padding-left:20px}
+.markdown-live .ProseMirror li{position:relative;margin:1px 0}
+.markdown-live .journal-list-marker{position:absolute;left:-20px;top:0;width:17px;line-height:1.4;text-align:right;color:var(--muted);font-weight:500;user-select:none;-webkit-user-select:none}
+.markdown-live .journal-format-marker{color:var(--muted);font:400 12px/1.4 ui-monospace,Menlo,monospace;opacity:.8;user-select:none;-webkit-user-select:none}
+.markdown-live .journal-inline-math{display:inline-block;vertical-align:baseline;color:var(--green);cursor:text}
+html .markdown-live .milkdown .journal-inline-math-source{appearance:none;display:inline-block;box-sizing:content-box;width:auto;max-width:100%;min-width:3ch;min-height:0;height:18px;margin:0;padding:0 2px;border:0;border-radius:3px;background:color-mix(in srgb,var(--green) 6%,transparent);box-shadow:none;outline:none;font:400 13px/18px ui-monospace,Menlo,monospace;color:var(--ink);caret-color:var(--ink)}
+.markdown-live .ProseMirror:has(.journal-inline-math-source:focus)>.prosemirror-virtual-cursor{display:none}
+html .markdown-live .milkdown .ProseMirror p{padding:0;line-height:1.4;min-height:1.4em}
+
+/* WebKit sizes a textarea caret from its line box on blank lines. Normal
+   metrics keep every source line glyph-sized, including CJK fallback fonts.
+   Override the daily/weekly and platform-specific editor font shorthands. */
+html[data-scheme] .markdown-editor.is-source>textarea{font:400 13px/normal ui-monospace,Menlo,monospace!important;line-height:normal!important;letter-spacing:normal!important;caret-color:var(--ink)!important}
+
+/* One quote rule per nesting level; suppress Crepe's additional pseudo-rule. */
+html .markdown-live .milkdown .ProseMirror blockquote{border-left:2px solid color-mix(in srgb,var(--green) 25%,var(--line));padding:0 0 0 12px;margin:6px 0;color:var(--muted)}
+html .markdown-live .milkdown .ProseMirror blockquote::before{content:none;display:none}
+html .markdown-live .milkdown .ProseMirror :not(pre)>code{display:inline;font:400 12px/normal ui-monospace,Menlo,monospace;color:var(--ink);background:color-mix(in srgb,var(--green) 7%,transparent);padding:1px 3px;border-radius:3px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+html .markdown-live .milkdown .journal-inline-math-source{min-width:0;max-width:100%;padding:0 2px;letter-spacing:normal}
+/* Display equations follow the note surface instead of the code-block chrome. */
+html .markdown-live .milkdown .journal-block-math{position:relative;margin:8px 0;padding:8px 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--ink);outline:none;cursor:text}
+html .markdown-live .milkdown .journal-block-math:is(.is-editing,:focus-visible){border-color:var(--line);background:color-mix(in srgb,var(--green) 4%,transparent)}
+.markdown-live .journal-block-math-editor[hidden]{display:none!important}
+.markdown-live .journal-block-math-preview{overflow-x:auto;text-align:center}
+.markdown-live .journal-block-math-preview .katex-display{margin:4px 0}
+.markdown-live .journal-math-fence{display:block;color:var(--muted);font:400 11px/16px ui-monospace,Menlo,monospace;opacity:.7}
+html .markdown-live .milkdown .journal-block-math-source{display:block;box-sizing:border-box;appearance:none;-webkit-appearance:none;width:100%;flex:none;height:24px;min-height:24px;max-height:320px;margin:2px 0;padding:2px 0!important;border:0!important;border-radius:0;background:transparent!important;box-shadow:none!important;outline:none!important;resize:none;overflow-y:auto;font:400 13px/normal ui-monospace,Menlo,monospace!important;color:var(--ink);caret-color:var(--ink)}
+.markdown-live .journal-block-math.is-editing .journal-block-math-preview{margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}
+.markdown-live .journal-math-empty{font:400 12px/20px var(--crepe-font-default);color:var(--muted)}
+.markdown-live .ProseMirror:has(.journal-block-math-source:focus)>.prosemirror-virtual-cursor{display:none}
+
+/* Shared note heading: title/status on the left, actions on the right.
+   Baseline and ink metrics are supplied by note-header.js for all surfaces. */
+html .markdown-heading.note-header{display:flex;align-items:center;column-gap:6px!important}
+html .note-header .note-header-title{display:inline-flex;align-items:baseline;flex:none;gap:6px;font:400 10px/1.2 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;color:var(--muted)}
+html .note-header .note-header-title>.note-header-label{display:inline;margin:0!important;padding:0!important;font:inherit!important;line-height:inherit!important;color:inherit!important}
+html .note-header .note-header-title>.desktop-save-state{position:relative;top:var(--note-status-drop,0px);display:inline-flex;align-items:center;justify-content:center;flex:none;box-sizing:content-box;width:var(--note-status-size,10px);height:var(--note-status-size,10px);min-height:0;margin:0!important;padding:0!important;border:0;line-height:0;font:inherit;color:inherit;transform:none}
+html .note-header .note-header-title>.desktop-save-state>svg{display:block;flex:none;width:100%;height:100%}
+html .note-header>.markdown-mode{margin-left:auto!important;align-items:center;gap:6px}
+html .note-obsolete-action{display:none!important}
+html .note-header .markdown-mode>.markdown-source-toggle[aria-pressed=true]{background:var(--green);color:var(--panel);box-shadow:0 0 0 1px var(--green)}
+html .note-header .desktop-save-state[data-state=error]{color:var(--clay)}
+html .note-header .desktop-save-state[data-state=saving]>svg{animation:note-header-saving 1.5s linear infinite}
+@keyframes note-header-saving{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){html .note-header .desktop-save-state[data-state=saving]>svg{animation:none}}
+html .note-header .markdown-mode>button>svg{width:16px;height:16px}

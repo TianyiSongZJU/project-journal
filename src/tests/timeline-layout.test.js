@@ -37,3 +37,15 @@ test('disconnected large areas repeat application names, connected areas keep on
  assert.equal(applicationLabels([{at:0,left:0,width:5}],0,1).length,0);
  assert.equal(applicationLabels([{at:0,left:0,width:40}],0,.15).length,0);
 });
+
+test('application names use a wider later area instead of truncating in a narrow beginning',()=>{
+ const labels=applicationLabels([{at:0,left:0,width:15},{at:15,left:0,width:55},{at:30,left:0,width:50}],0,2);
+ assert.equal(labels.length,1);assert.equal(labels[0].at,15);assert.equal(labels[0].width,55);
+});
+
+test('labels stop at the first area that fits the text, falling back only when none fit',()=>{
+ const slots=[{at:0,left:0,width:15},{at:15,left:0,width:30},{at:30,left:0,width:60}];
+ assert.equal(applicationLabels(slots,0,2,25)[0].at,15);
+ assert.equal(applicationLabels(slots,0,2,10)[0].at,0);
+ assert.equal(applicationLabels(slots,0,2,70)[0].at,30);
+});
