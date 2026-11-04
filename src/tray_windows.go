@@ -121,7 +121,8 @@ func runWindow(address string) {
 				dayState, _, dayErr := currentAuto.store.read()
 				currentAuto.store.mu.Unlock()
 				if dayErr == nil {
-					hours, estimated, missing := dailyMenuHours(dayState, time.Now().Format("2006-01-02"))
+					today := time.Now().Format("2006-01-02")
+					hours, estimated, missing := dailyMenuHours(dayState, today)
 					summary := fmt.Sprintf("今日累计 · %.2f 小时", hours)
 					if estimated > 0 {
 						summary += "（含估算）"
@@ -130,6 +131,10 @@ func runWindow(address string) {
 						summary += " · 有待补全"
 					}
 					trayUser.NewProc("AppendMenuW").Call(menu, 2, 0, uintptr(unsafe.Pointer(winstr(summary))))
+					if due := dailyMenuDeadlineCount(dayState, today); due > 0 {
+						label := fmt.Sprintf("今日截止 · %d 项", due)
+						trayUser.NewProc("AppendMenuW").Call(menu, 2, 0, uintptr(unsafe.Pointer(winstr(label))))
+					}
 				}
 				c, _ := currentAuto.configSnapshot()
 				currentAuto.mu.Lock()
