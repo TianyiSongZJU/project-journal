@@ -13,6 +13,7 @@ type reliefTile struct {
 	x, y, start    float64
 	center, source reliefPoint
 	exit, opacity  float64
+	exitSweep      float64
 }
 type reliefPlan struct {
 	tile         reliefTile
@@ -20,15 +21,15 @@ type reliefPlan struct {
 	times, radii []float64
 }
 type nativeReliefScene struct {
-	w, h                                  int
-	a, b, c, d, det, scale                float64
-	period, cycle, fade, diffusion, outer float64
-	tiles                                 []reliefTile
+	w, h                           int
+	a, b, c, d, det, scale         float64
+	period, fade, diffusion, outer float64
+	tiles                          []reliefTile
 }
 type nativeReliefExit struct {
-	tiles      []reliefTile
-	plans      []reliefPlan
-	end, sweep float64
+	tiles []reliefTile
+	plans []reliefPlan
+	end   float64
 }
 
 func reliefClamp(v float64) float64  { return math.Max(0, math.Min(1, v)) }
@@ -56,13 +57,12 @@ func (s *nativeReliefScene) inverse(x, y float64) reliefPoint {
 	return reliefPoint{(s.d*x - s.c*y) / s.det, (s.a*y - s.b*x) / s.det}
 }
 func newNativeReliefScene(w, h int, warm bool) *nativeReliefScene {
-	s := &nativeReliefScene{w: w, h: h, period: 1600, fade: 440, diffusion: 620}
+	s := &nativeReliefScene{w: w, h: h, period: 1900, fade: 440, diffusion: 470}
 	gap, initial := .08, .48
 	if warm {
-		s.period, s.fade, s.diffusion = 1000, 330, 500
+		s.period, s.fade, s.diffusion = 1200, 330, 420
 		gap, initial = .13, 1
 	}
-	s.cycle = s.period * (1 + 8*gap)
 	s.scale = math.Max(float64(w)/1024, float64(h)/710) * 1.05
 	angle, tilt := 31*math.Pi/180, math.Cos(52*math.Pi/180)
 	s.a, s.b, s.c, s.d = math.Cos(angle)*s.scale, -math.Sin(angle)*tilt*s.scale, -math.Sin(angle)*s.scale, -math.Cos(angle)*tilt*s.scale
@@ -108,9 +108,9 @@ func newNativeReliefScene(w, h int, warm bool) *nativeReliefScene {
 }
 func (s *nativeReliefScene) wave(tile reliefTile, time, sweep float64) (float64, float64) {
 	if sweep < 0 {
-		sweep = math.Floor(math.Max(0, time-tile.start) / s.cycle)
+		sweep = s.waveSweep(tile, time)
 	}
-	t := reliefClamp((time - tile.start - sweep*s.cycle) / s.period)
+	t := reliefClamp((time - tile.start - sweep*s.period) / s.period)
 	lift := 11 * (1 - reliefEase((t-.5)*2, .37, .63))
 	if t < .5 {
 		lift = 11 * reliefEase(t*2, .37, .63)
@@ -123,25 +123,33 @@ func (s *nativeReliefScene) wave(tile reliefTile, time, sweep float64) (float64,
 	}
 	return lift, opacity
 }
+func (s *nativeReliefScene) waveSweep(tile reliefTile, time float64) float64 {
+	// Each diagonal repeats as soon as it settles, overlapping the trailing diagonals.
+	return math.Floor(math.Max(0, time-tile.start) / s.period)
+}
 func (s *nativeReliefScene) finish(time float64) *nativeReliefExit {
-	// The leading tile's start is independent of viewport clipping.
-	initial := .48
-	if s.period == 1000 {
-		initial = 1
+	e := &nativeReliefExit{tiles: append([]reliefTile(nil), s.tiles...)}
+	order := make([]int, len(e.tiles))
+	for i := range order {
+		order[i] = i
 	}
-	e := &nativeReliefExit{sweep: math.Floor(math.Max(0, time+initial*s.period) / s.cycle)}
-	first := 8
-	for _, tile := range s.tiles {
-		first = min(first, tile.row+tile.col)
+	// Rank visible positions from bottom left to top right. Preserve the original
+	// paint order since neighboring relief sprites can overlap.
+	position := func(i int) float64 {
+		source := e.tiles[i].source
+		p := s.project(source.x, source.y)
+		return p.x/float64(s.w) - p.y/float64(s.h)
 	}
-	for _, tile := range s.tiles {
-		age := time - tile.start - e.sweep*s.cycle
-		tile.exit = time + math.Max(0, math.Max(.805*s.period-age, float64(tile.row+tile.col-first)*80))
-		tile.opacity = .64
-		if age >= .805*s.period {
-			_, tile.opacity = s.wave(tile, time, e.sweep)
-		}
-		e.tiles = append(e.tiles, tile)
+	sort.SliceStable(order, func(i, j int) bool { return position(order[i]) < position(order[j]) })
+	// The page is ready. Start the reveal now, regardless of the wave phase.
+	nextExit := time
+	for _, i := range order {
+		tile := &e.tiles[i]
+		// Freeze the sweep each tile is actually in so readiness cannot reset its pose.
+		tile.exitSweep = s.waveSweep(*tile, time)
+		tile.exit = nextExit
+		_, tile.opacity = s.wave(*tile, tile.exit, tile.exitSweep)
+		nextExit = tile.exit + 18
 		e.end = math.Max(e.end, tile.exit+s.fade*.5+s.diffusion)
 	}
 	for _, tile := range e.tiles {

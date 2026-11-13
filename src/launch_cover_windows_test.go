@@ -9,6 +9,63 @@ import (
 	"time"
 )
 
+func TestNativeLaunchWaveContinuesBetweenSweeps(t *testing.T) {
+	for _, warm := range []bool{false, true} {
+		for _, size := range [][2]int{{720, 550}, {1120, 740}, {1920, 1080}} {
+			scene := newNativeReliefScene(size[0], size[1], warm)
+			for at := scene.period; at < 3*scene.period; at += 15 {
+				var highest float64
+				for _, tile := range scene.tiles {
+					lift, _ := scene.wave(tile, at, -1)
+					highest = math.Max(highest, lift)
+				}
+				if highest < 1 {
+					t.Fatalf("wave stalls at %.0fms (warm=%t, window=%v)", at, warm, size)
+				}
+			}
+			at := 1.25 * scene.period
+			for _, tile := range scene.finish(at).tiles {
+				lift, opacity := scene.wave(tile, at, -1)
+				exitLift, exitOpacity := scene.wave(tile, at, tile.exitSweep)
+				if lift != exitLift || opacity != exitOpacity {
+					t.Fatal("readiness changed a tile's position or opacity")
+				}
+			}
+		}
+	}
+}
+
+func TestNativeLaunchFadeStartsAtBottomLeft(t *testing.T) {
+	for _, warm := range []bool{false, true} {
+		for _, size := range [][2]int{{720, 550}, {1120, 740}, {1920, 1080}} {
+			scene := newNativeReliefScene(size[0], size[1], warm)
+			for _, phase := range []float64{0, .35, .8, 1.25, 2.5} {
+				exit := scene.finish(phase * scene.period)
+				first := exit.tiles[0]
+				for _, tile := range exit.tiles {
+					if tile.exit < first.exit {
+						first = tile
+					}
+				}
+				p := scene.project(first.source.x, first.source.y)
+				ready := phase * scene.period
+				if first.exit != ready || exit.end-ready > 1150 {
+					t.Fatalf("reveal waits for the wave: starts %.0fms and ends %.0fms after readiness", first.exit-ready, exit.end-ready)
+				}
+				if p.x >= float64(size[0])/2 || p.y <= float64(size[1])/2 {
+					t.Fatalf("fade starts outside lower-left quadrant at %v (warm=%t, window=%v, phase=%.2f)", p, warm, size, phase)
+				}
+				for _, tile := range exit.tiles {
+					q := scene.project(tile.source.x, tile.source.y)
+					if q.x > p.x && q.y < p.y && tile.exit <= first.exit {
+						t.Fatal("a tile to the upper right faded at or before the leading tile")
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestNativeLaunchRenderer(t *testing.T) {
 	for _, warm := range []bool{false, true} {
 		r, err := newNativeLaunchRenderer(1120, 740, warm)

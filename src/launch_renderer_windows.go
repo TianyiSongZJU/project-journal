@@ -226,9 +226,9 @@ func (r *nativeLaunchRenderer) render(time float64) uint8 {
 	if r.exit != nil {
 		r.updateMask(time)
 	}
-	tiles, sweep := s.tiles, -1.
+	tiles := s.tiles
 	if r.exit != nil {
-		tiles, sweep = r.exit.tiles, r.exit.sweep
+		tiles = r.exit.tiles
 	}
 	type positionedTile struct {
 		rect    image.Rectangle
@@ -236,6 +236,10 @@ func (r *nativeLaunchRenderer) render(time float64) uint8 {
 	}
 	positioned := make([]positionedTile, 0, len(tiles))
 	for _, tile := range tiles {
+		sweep := -1.
+		if r.exit != nil {
+			sweep = tile.exitSweep
+		}
 		lift, opacity := s.wave(tile, time, sweep)
 		if r.exit != nil && time >= tile.exit {
 			opacity = tile.opacity * (1 - reliefEase((time-tile.exit)/s.fade, .42, .58))
