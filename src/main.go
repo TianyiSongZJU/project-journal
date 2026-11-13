@@ -306,6 +306,9 @@ func (s *Store) saveLocked(st State, base string) (string, error) {
 	return s.saveWithHistoryLocked(st, base, nil)
 }
 func (s *Store) saveWithHistoryLocked(st State, base string, history *ChangeHistory) (string, error) {
+	return s.saveStateLocked(st, base, history, nil)
+}
+func (s *Store) saveStateLocked(st State, base string, history *ChangeHistory, saved func(State)) (string, error) {
 	if e := validate(st); e != nil {
 		return "", e
 	}
@@ -338,6 +341,9 @@ func (s *Store) saveWithHistoryLocked(st State, base string, history *ChangeHist
 		for _, p := range backups[:len(backups)-60] {
 			os.Remove(p)
 		}
+	}
+	if saved != nil {
+		saved(previous)
 	}
 	return nextRev, nil
 }
@@ -534,7 +540,10 @@ func main() {
 				}
 				jsonOut(w, Envelope{Revision: rev, State: st, DataPath: store.dir, SyncCopies: store.syncCopies()})
 			case "PUT":
-				var req Envelope
+				var req struct {
+					Envelope
+					NoteEdit *NoteEdit `json:"noteEdit,omitempty"`
+				}
 				dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<20))
 				dec.DisallowUnknownFields()
 				if e := dec.Decode(&req); e != nil {
@@ -546,7 +555,14 @@ func main() {
 					fail(w, "提交包含多余数据", 400)
 					return
 				}
-				rev, e := store.save(req.State, req.Revision)
+				var rev string
+				var changed bool
+				var e error
+				if req.NoteEdit == nil {
+					rev, e = store.save(req.State, req.Revision)
+				} else {
+					rev, changed, e = store.saveNoteEdit(req.State, req.Revision, *req.NoteEdit)
+				}
 				if e != nil {
 					code := 400
 					if errors.Is(e, errConflict) {
@@ -554,6 +570,9 @@ func main() {
 					}
 					fail(w, e.Error(), code)
 					return
+				}
+				if changed {
+					collector.ingestNoteEdit(*req.NoteEdit, time.Now())
 				}
 				store.mu.Lock()
 				saved, _, _ := store.read()
@@ -633,6 +652,46 @@ func main() {
 			}
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.Write(b)
+		case "/api/sync-merge":
+			switch r.Method {
+			case http.MethodGet:
+				preview, e := store.previewMerge(r.URL.Query().Get("name"))
+				if e != nil {
+					fail(w, e.Error(), 400)
+					return
+				}
+				w.Header().Set("Cache-Control", "no-store")
+				raw, e := json.Marshal(preview)
+				if e != nil || len(raw) > 16<<20 {
+					fail(w, "对比内容过大，请先导出副本", 400)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.Write(raw)
+			case http.MethodPost:
+				var req struct {
+					Name           string   `json:"name"`
+					Revision       string   `json:"revision"`
+					SourceRevision string   `json:"sourceRevision"`
+					Items          []string `json:"items"`
+				}
+				if e := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512<<10)).Decode(&req); e != nil || len(req.Items) > 5000 {
+					fail(w, "合并请求无效或选中项过多", 400)
+					return
+				}
+				rev, e := store.mergeCopy(req.Name, req.Revision, req.SourceRevision, req.Items)
+				if e != nil {
+					code := 400
+					if errors.Is(e, errConflict) {
+						code = 409
+					}
+					fail(w, e.Error(), code)
+					return
+				}
+				jsonOut(w, map[string]string{"revision": rev})
+			default:
+				w.WriteHeader(405)
+			}
 		case "/api/resolve-copy":
 			if r.Method != "POST" {
 				w.WriteHeader(405)
