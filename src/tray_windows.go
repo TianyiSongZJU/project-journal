@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"golang.org/x/sys/windows"
+	"math"
 	"os"
 	"os/exec"
 	"sync"
@@ -107,7 +108,12 @@ func runWindow(address string) {
 	notify := trayNotify{ID: 1, Flags: 7, Message: 0x8001}
 	notify.Size = uint32(unsafe.Sizeof(notify))
 	copy(notify.Tip[:], syscall.StringToUTF16("项目手记 · 后台记录"))
-	notify.Icon, _, _ = trayUser.NewProc("LoadIconW").Call(instance, windowsAppIconID)
+	if icon := newWindowsTrayIcon(); icon != 0 {
+		defer trayUser.NewProc("DestroyIcon").Call(icon)
+		notify.Icon = icon
+	} else {
+		notify.Icon, _, _ = trayUser.NewProc("LoadIconW").Call(instance, windowsAppIconID)
+	}
 	quit := func() {
 		mu.Lock()
 		running := child != nil
@@ -119,32 +125,50 @@ func runWindow(address string) {
 		}
 		trayUser.NewProc("PostMessageW").Call(hwnd, 0x10, 0, 0)
 	}
+	var popup *trayMenu
 	proc := syscall.NewCallback(func(h uintptr, msg uint32, wp, lp uintptr) uintptr {
 		switch msg {
+		case 0x2c: // WM_MEASUREITEM
+			if popup != nil && popup.measure((*trayMenuMeasure)(unsafe.Pointer(lp))) {
+				return 1
+			}
+		case 0x2b: // WM_DRAWITEM
+			if popup != nil && popup.draw((*trayMenuDraw)(unsafe.Pointer(lp))) {
+				return 1
+			}
 		case 0x8001:
 			if lp == 0x203 || lp == 0x202 {
 				open(false)
 			}
 			if lp == 0x205 {
-				menu, _, _ := trayUser.NewProc("CreatePopupMenu").Call()
-				trayUser.NewProc("AppendMenuW").Call(menu, 0, 1, uintptr(unsafe.Pointer(winstr("打开项目手记"))))
+				if popup != nil {
+					return 0
+				}
+				summary := trayMenuRow{label: "今日投入", detail: "暂时无法读取", icon: "clock", heading: true}
+				deadline := trayMenuRow{label: "今日截止", detail: "暂时无法读取", icon: "flag"}
 				currentAuto.store.mu.Lock()
 				dayState, _, dayErr := currentAuto.store.read()
 				currentAuto.store.mu.Unlock()
 				if dayErr == nil {
 					today := time.Now().Format("2006-01-02")
 					hours, estimated, missing := dailyMenuHours(dayState, today)
-					summary := fmt.Sprintf("今日累计 · %.2f 小时", hours)
+					minutes := int(math.Round(hours * 60))
+					summary.detail = fmt.Sprintf("%d 小时 %02d 分钟", minutes/60, minutes%60)
+					var note string
 					if estimated > 0 {
-						summary += "（含估算）"
+						note = "含估算投入"
 					}
 					if missing > 0 {
-						summary += " · 有待补全"
+						if note != "" {
+							note += " · "
+						}
+						note += fmt.Sprintf("%d 条记录待配置", missing)
 					}
-					trayUser.NewProc("AppendMenuW").Call(menu, 2, 0, uintptr(unsafe.Pointer(winstr(summary))))
+					summary.detail += "\n" + note
+					deadline.detail = "暂无"
 					if due := dailyMenuDeadlineCount(dayState, today); due > 0 {
-						label := fmt.Sprintf("今日截止 · %d 项", due)
-						trayUser.NewProc("AppendMenuW").Call(menu, 0, 4, uintptr(unsafe.Pointer(winstr(label))))
+						deadline.detail = fmt.Sprintf("%d 项待完成", due)
+						deadline.action = 4
 					}
 				}
 				c, _ := currentAuto.configSnapshot()
@@ -152,26 +176,28 @@ func runWindow(address string) {
 				stats := currentAuto.stats
 				currentAuto.mu.Unlock()
 				stats = effectiveAutoStats(c, stats)
-				status := "● " + stats.Status
+				status := stats.Status
 				if stats.Status == "监听中" {
 					if c.Activity {
-						status += " · 文件＋时长辅助"
+						status = "文件与时长辅助"
 					} else {
-						status += " · 仅文件活动"
+						status = "仅文件活动"
 					}
 				}
-				trayUser.NewProc("AppendMenuW").Call(menu, 2, 0, uintptr(unsafe.Pointer(winstr(status))))
 				label := "继续自动记录"
+				toggleIcon := "play"
 				if c.Enabled {
 					label = "暂停自动记录"
+					toggleIcon = "pause"
 				}
-				trayUser.NewProc("AppendMenuW").Call(menu, 0, 2, uintptr(unsafe.Pointer(winstr(label))))
-				trayUser.NewProc("AppendMenuW").Call(menu, 0, 3, uintptr(unsafe.Pointer(winstr("退出项目手记"))))
-				var pt struct{ X, Y int32 }
-				trayUser.NewProc("GetCursorPos").Call(uintptr(unsafe.Pointer(&pt)))
-				trayUser.NewProc("SetForegroundWindow").Call(h)
-				action, _, _ := trayUser.NewProc("TrackPopupMenu").Call(menu, 0x100, uintptr(pt.X), uintptr(pt.Y), 0, h, 0)
-				trayUser.NewProc("DestroyMenu").Call(menu)
+				popup = &trayMenu{rows: []trayMenuRow{
+					summary, {}, deadline, {label: "自动记录", detail: status, icon: "clock"},
+					{label: label, icon: toggleIcon, action: 2}, {},
+					{label: "打开项目手记", icon: "window", action: 1},
+					{label: "退出项目手记", icon: "power", action: 3},
+				}}
+				action := popup.show(h)
+				popup = nil
 				switch action {
 				case 1:
 					open(false)

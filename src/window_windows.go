@@ -54,16 +54,17 @@ func runWindowUI(address string) {
 	if nativeLaunchAppearance.Scheme == "dark" {
 		nativeLaunchAppearance.Dark = true
 	} else if nativeLaunchAppearance.Scheme != "light" {
-		var light uint32 = 1
-		size := uint32(4)
-		key, _ := syscall.UTF16PtrFromString(`Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`)
-		name, _ := syscall.UTF16PtrFromString("AppsUseLightTheme")
-		syscall.NewLazyDLL("advapi32.dll").NewProc("RegGetValueW").Call(0x80000001, uintptr(unsafe.Pointer(key)), uintptr(unsafe.Pointer(name)), 0x10, 0, uintptr(unsafe.Pointer(&light)), uintptr(unsafe.Pointer(&size)))
-		nativeLaunchAppearance.Dark = light == 0
+		nativeLaunchAppearance.Dark = windowsAppsUseDarkTheme()
 	}
 	cache, _ := os.UserCacheDir()
 	var launchCover *windowsLaunchCover
-	w := webview2.NewWithOptions(webview2.WebViewOptions{DataPath: filepath.Join(cache, "ProjectJournal", "WebView2"), AutoFocus: true, WindowOptions: webview2.WindowOptions{Title: "项目手记", IconId: windowsAppIconID, Width: 1120, Height: 740, Center: true, OnCreated: func(hwnd uintptr) { launchCover = newWindowsLaunchCover(hwnd, windowsWarmOpen) }}})
+	w := webview2.NewWithOptions(webview2.WebViewOptions{DataPath: filepath.Join(cache, "ProjectJournal", "WebView2"), AutoFocus: true, WindowOptions: webview2.WindowOptions{Title: "项目手记", IconId: windowsAppIconID, Width: 1120, Height: 740, Center: true, OnCreated: func(hwnd uintptr) {
+		style, _, _ := trayUser.NewProc("GetWindowLongW").Call(hwnd, ^uintptr(15))     // GWL_STYLE
+		trayUser.NewProc("SetWindowLongW").Call(hwnd, ^uintptr(15), style&^0x00C00000) // WS_CAPTION
+		installWindowsTopFrame(hwnd)
+		trayUser.NewProc("SetWindowPos").Call(hwnd, 0, 0, 0, 0, 0, 0x37) // Recalculate the frame.
+		launchCover = newWindowsLaunchCover(hwnd, windowsWarmOpen)
+	}}})
 	if w == nil {
 		windowsMessage("项目手记", "无法创建窗口，请确认 WebView2 Runtime 已安装。")
 		return
@@ -126,6 +127,24 @@ func runWindowUI(address string) {
 		return atomicWrite(viewPath, b)
 	})
 	w.SetSize(720, 550, webview2.HintMin)
+	hwnd := uintptr(w.Window())
+	w.Bind("journalWindowAction", func(action string) {
+		switch action {
+		case "minimize":
+			trayUser.NewProc("PostMessageW").Call(hwnd, 0x112, 0xf020, 0)
+		case "maximize":
+			command := uintptr(0xf030)
+			if maximized, _, _ := trayUser.NewProc("IsZoomed").Call(hwnd); maximized != 0 {
+				command = 0xf120
+			}
+			trayUser.NewProc("PostMessageW").Call(hwnd, 0x112, command, 0)
+		case "close":
+			trayUser.NewProc("PostMessageW").Call(hwnd, 0x10, 0, 0)
+		case "drag":
+			trayUser.NewProc("ReleaseCapture").Call()
+			trayUser.NewProc("PostMessageW").Call(hwnd, 0x112, 0xf012, 0)
+		}
+	})
 	// Keep native Windows presentation separate from the shared macOS styles.
 	started := int64(0)
 	if launchCover != nil {
@@ -138,6 +157,7 @@ func runWindowUI(address string) {
 		style.rel = "stylesheet";
 		style.href = "windows.css";
 		document.head.appendChild(style);
+		void import('./windows-titlebar.js');
 	}, { once: true });`)
 	nativeClose = func() { w.Dispatch(w.Terminate) }
 	// Wait for the renderer to finish saving before accepting native window close.
@@ -174,6 +194,7 @@ func runWindowUI(address string) {
 	w.Bind("journalChooseFolder", func() []string { return windowsChooseFolder(uintptr(w.Window())) })
 	w.Bind("journalSetAppearance", func(dark bool) {
 		w.Dispatch(func() {
+			setWindowsFrameBorder(hwnd, dark)
 			var value int32
 			if dark {
 				value = 1
@@ -194,4 +215,51 @@ func runWindowUI(address string) {
 	}
 	w.Navigate(address)
 	w.Run()
+}
+
+// Extend the themed client area into the leftover top resize border. Keep the
+// standard insets when maximized so the title bar stays inside the work area.
+func installWindowsTopFrame(hwnd uintptr) {
+	var previous uintptr
+	call := trayUser.NewProc("CallWindowProcW")
+	callback := syscall.NewCallback(func(h uintptr, msg uint32, wp, lp uintptr) uintptr {
+		if msg == 0x83 && lp != 0 { // WM_NCCALCSIZE
+			rect := (*launchRect)(unsafe.Pointer(lp))
+			top := rect.Top
+			result, _, _ := call.Call(previous, h, uintptr(msg), wp, lp)
+			if maximized, _, _ := trayUser.NewProc("IsZoomed").Call(h); maximized == 0 {
+				rect.Top = top
+			}
+			return result
+		}
+		result, _, _ := call.Call(previous, h, uintptr(msg), wp, lp)
+		if msg == 0x84 && result == 1 { // WM_NCHITTEST, HTCLIENT
+			var rect launchRect
+			trayUser.NewProc("GetWindowRect").Call(h, uintptr(unsafe.Pointer(&rect)))
+			y := int32(int16(lp >> 16))
+			if maximized, _, _ := trayUser.NewProc("IsZoomed").Call(h); maximized == 0 && y >= rect.Top && y < rect.Top+4 {
+				return 12 // HTTOP
+			}
+		}
+		return result
+	})
+	previous, _, _ = trayUser.NewProc("SetWindowLongPtrW").Call(hwnd, ^uintptr(3), callback)
+	setWindowsFrameBorder(hwnd, nativeLaunchAppearance.Dark)
+}
+
+func setWindowsFrameBorder(hwnd uintptr, dark bool) {
+	color := uint32(0x00a7afa8) // COLORREF: subdued gray-green on a light surface.
+	if dark {
+		color = 0x00525a53
+	}
+	syscall.NewLazyDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute").Call(hwnd, 34, uintptr(unsafe.Pointer(&color)), 4)
+}
+
+func windowsAppsUseDarkTheme() bool {
+	var light uint32 = 1
+	size := uint32(4)
+	key := winstr(`Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`)
+	name := winstr("AppsUseLightTheme")
+	syscall.NewLazyDLL("advapi32.dll").NewProc("RegGetValueW").Call(0x80000001, uintptr(unsafe.Pointer(key)), uintptr(unsafe.Pointer(name)), 0x10, 0, uintptr(unsafe.Pointer(&light)), uintptr(unsafe.Pointer(&size)))
+	return light == 0
 }

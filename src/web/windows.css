@@ -61,3 +61,35 @@ dialog h2 { font-family:inherit; }
 .native-windows .shared-project-picker>summary:has(.project-completed-badge) .project-dot::before{content:"";position:absolute;inset:-2px;border:1.2px solid var(--project-color);border-radius:50%;box-sizing:border-box}
 .native-windows .shared-project-picker>summary:has(.project-completed-badge) .project-dot::after{content:"";position:absolute;left:1px;top:0;width:3px;height:5px;border:solid var(--project-color);border-width:0 1.2px 1.2px 0;transform:rotate(45deg)}
 .native-windows .shared-project-picker>summary .project-completed-badge{display:none}
+
+.native-windows main:has(>.windows-titlebar){padding-top:0}
+.native-windows .workspace-header.windows-titlebar{
+  top:0;
+  justify-content:flex-start;
+  gap:10px;
+  height:40px;
+  min-height:40px;
+  margin:0 -20px 6px;
+  padding:8px 0 0 14px;
+  background:var(--paper);
+  user-select:none;
+}
+.native-windows .windows-titlebar::before{display:none}
+.windows-title-identity{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:500;white-space:nowrap}
+.windows-title-identity img{width:24px;height:24px}
+.windows-titlebar .workspace-nav{height:28px;padding:2px}
+.windows-titlebar .workspace-nav button{font-size:12px;height:24px;min-height:24px;padding:2px 9px}
+.windows-titlebar .workspace-actions{gap:2px;height:26px}
+.windows-titlebar .workspace-actions :is(.history-icon,.sidebar-more>summary){height:26px;min-height:26px}
+.windows-titlebar .sidebar-menu{left:0;right:auto}
+.windows-title-drag{align-self:stretch;flex:1}
+.windows-title-controls{display:flex;align-self:stretch}
+.windows-title-controls button{
+  display:grid;place-items:center;width:44px;padding:0;border:0;border-radius:0;
+  background:transparent;box-shadow:none;color:var(--ink);
+}
+.windows-title-controls button:hover{background:var(--line)}
+.windows-title-controls [data-window-action="close"]:hover{background:#c42b36;color:white}
+@media(max-width:900px){
+ .native-windows .workspace-header.windows-titlebar{margin-inline:-14px}
+}

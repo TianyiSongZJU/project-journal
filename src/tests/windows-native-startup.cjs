@@ -26,6 +26,23 @@ const {spawn,execFileSync}=require('node:child_process'),fs=require('node:fs'),o
   assert(await page.evaluate(()=>window.journalLaunchNativeFrames>1),'native artwork animates before the page is ready');
   assert(await page.evaluate(()=>window.journalLaunchStarted>0),'native launch has its own start clock');
   await page.locator('#windows-launch-surface').waitFor({state:'detached'});assert(await page.locator('#page-review').isVisible());
+  await page.locator('.windows-titlebar').waitFor();
+  assert(await page.locator('.windows-titlebar').evaluate(el=>{
+   const rect=el.getBoundingClientRect();
+   const nav=el.querySelector('.workspace-nav').getBoundingClientRect();
+   return rect.top===0&&rect.height===40&&nav.top-rect.top>=10&&nav.height===28&&getComputedStyle(el).borderBottomWidth==='0px';
+  }),'the compact title bar sits flush at the top without a divider');
+  assert(await page.locator('.windows-titlebar .workspace-actions').evaluate(el=>el.getBoundingClientRect().right<innerWidth/2));
+  await page.locator('.windows-titlebar .sidebar-more summary').click();
+  await page.locator('.windows-titlebar [data-page="settings"]').waitFor();
+  await page.keyboard.press('Escape');
+  if(mode==='cold'){
+   const width=await page.evaluate(()=>innerWidth);
+   await page.locator('[data-window-action="maximize"]').click();
+   await page.waitForFunction(width=>innerWidth!==width,width);
+   await page.locator('[data-window-action="maximize"]').click();
+   await page.waitForFunction(width=>innerWidth===width,width);
+  }
   if(mode==='warm')await page.locator('#month-calendar').waitFor({state:'visible'});
   console.log(mode+' startup timings:',{nativeFrames:await page.evaluate(()=>window.journalLaunchFramesBeforeWebview),nativeMetrics:await page.evaluate(()=>window.journalLaunchNativeMetrics),readyMs,interactiveMs:Math.round(performance.now()-started),navigation:await page.evaluate(()=>{const n=performance.getEntriesByType('navigation')[0];return {response:Math.round(n.responseEnd),domReady:Math.round(n.domContentLoadedEventEnd)};})});
   await page.locator('#auto-entry').click();await page.locator('#dt-date').waitFor();assert(await page.locator('#page-auto').isVisible());

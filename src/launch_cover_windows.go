@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"syscall"
 	"time"
 	"unsafe"
@@ -26,6 +27,7 @@ type windowsLaunchCover struct {
 	exitClock              time.Time
 	mode                   string
 	warm, reduced          bool
+	roundedCorners         bool
 	paintedFrames          int
 	dc, bitmap, oldBitmap  uintptr
 	dib                    []byte
@@ -51,6 +53,9 @@ func newWindowsLaunchCover(parent uintptr, warm bool) *windowsLaunchCover {
 		mode = "warm"
 	}
 	c := &windowsLaunchCover{parent: parent, mode: mode, warm: warm, started: time.Now()}
+	var cornerPreference uint32
+	result, _, _ := syscall.NewLazyDLL("dwmapi.dll").NewProc("DwmGetWindowAttribute").Call(parent, 33, uintptr(unsafe.Pointer(&cornerPreference)), 4)
+	c.roundedCorners = int32(result) >= 0 && cornerPreference != 1 // DWMWCP_DONOTROUND
 	var enabled int32 = 1
 	coverUser.NewProc("SystemParametersInfoW").Call(0x1042, 0, uintptr(unsafe.Pointer(&enabled)), 0)
 	c.reduced = enabled == 0
@@ -191,6 +196,16 @@ func (c *windowsLaunchCover) render() {
 	for i := 0; i < len(pixels); i += 4 {
 		c.dib[i], c.dib[i+1], c.dib[i+2], c.dib[i+3] = pixels[i+2], pixels[i+1], pixels[i], pixels[i+3]
 	}
+	if maximized, _, _ := coverUser.NewProc("IsZoomed").Call(c.parent); c.roundedCorners && maximized == 0 {
+		dpi := uintptr(96)
+		getDPI := coverUser.NewProc("GetDpiForWindow")
+		if getDPI.Find() == nil {
+			if value, _, _ := getDPI.Call(c.parent); value > 0 {
+				dpi = value
+			}
+		}
+		clipLaunchCorners(c.dib, w, h, float64(dpi)*9/96)
+	}
 	destination := struct{ X, Y int32 }{rect.Left, rect.Top}
 	size := struct{ X, Y int32 }{int32(w), int32(h)}
 	source := struct{ X, Y int32 }{}
@@ -210,12 +225,44 @@ func (c *windowsLaunchCover) render() {
 		c.maxFrame = duration
 	}
 }
+
+// The overlay is a separate HWND and does not inherit its owner's rounded
+// outline. Clip its alpha inside that outline while preserving the dissolve.
+func clipLaunchCorners(pixels []byte, width, height int, radius float64) {
+	limit := min(int(math.Ceil(radius)), width/2, height/2)
+	for y := 0; y < limit; y++ {
+		for x := 0; x < limit; x++ {
+			distance := math.Hypot(float64(x)+.5-radius, float64(y)+.5-radius)
+			coverage := reliefClamp(radius + .5 - distance)
+			if coverage == 1 {
+				continue
+			}
+			for _, row := range [2]int{y, height - 1 - y} {
+				for _, col := range [2]int{x, width - 1 - x} {
+					start := 4 * (row*width + col)
+					for channel := range pixels[start : start+4] {
+						pixels[start+channel] = byte(float64(pixels[start+channel]) * coverage)
+					}
+				}
+			}
+		}
+	}
+}
 func (c *windowsLaunchCover) bounds() launchRect {
 	var rect launchRect
 	coverUser.NewProc("GetClientRect").Call(c.parent, uintptr(unsafe.Pointer(&rect)))
 	var point struct{ X, Y int32 }
 	coverUser.NewProc("ClientToScreen").Call(c.parent, uintptr(unsafe.Pointer(&point)))
-	return launchRect{point.X, point.Y, point.X + rect.Right, point.Y + rect.Bottom}
+	bounds := launchRect{point.X, point.Y, point.X + rect.Right, point.Y + rect.Bottom}
+	// The extended client area reaches the DWM outline at the top. Keep the
+	// owned artwork inside that outline so it stays visible during the reveal.
+	if maximized, _, _ := coverUser.NewProc("IsZoomed").Call(c.parent); maximized == 0 && rect.Right > 2 && rect.Bottom > 2 {
+		bounds.Left++
+		bounds.Top++
+		bounds.Right--
+		bounds.Bottom--
+	}
+	return bounds
 }
 func (c *windowsLaunchCover) position() {
 	if c.hwnd != 0 {
