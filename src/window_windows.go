@@ -20,11 +20,15 @@ import (
 const windowsAppIconID = 2
 
 var windowsWarmOpen bool
+var windowsOpenTodayDeadlines bool
+
+const windowsTodayDeadlinesMessage = 0x8002 // WM_APP + 2
 
 func init() {
 	runtime.LockOSThread()
 	flag.BoolVar(&backgroundOnly, "background", false, "登录后仅在后台运行")
 	flag.BoolVar(&windowsWarmOpen, "warm-open", false, "从托盘重新打开窗口")
+	flag.BoolVar(&windowsOpenTodayDeadlines, "today-deadlines", false, "打开今日截止节点")
 	showLaunchError = func(message string) { windowsMessage("项目手记 · 无法启动", message) }
 }
 func windowsMessage(title, message string) {
@@ -152,6 +156,10 @@ func runWindowUI(address string) {
 	callProc := user32.NewProc("CallWindowProcW")
 	var previous uintptr
 	hook := syscall.NewCallback(func(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
+		if msg == windowsTodayDeadlinesMessage {
+			w.Eval("if (window.journalOpenTodayDeadlines) void window.journalOpenTodayDeadlines(); else window.journalPendingTodayDeadlines = true;")
+			return 0
+		}
 		if msg == 0x0010 && !closeApproved {
 			if !closing {
 				closing = true
@@ -180,6 +188,9 @@ func runWindowUI(address string) {
 	})
 	if initial, err := json.Marshal(nativeLaunchAppearance); err == nil {
 		w.Init("window.journalInitialAppearance = " + string(initial))
+	}
+	if windowsOpenTodayDeadlines {
+		w.Init("window.journalPendingTodayDeadlines = true;")
 	}
 	w.Navigate(address)
 	w.Run()

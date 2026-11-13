@@ -54,7 +54,7 @@ func runWindow(address string) {
 	var child *exec.Cmd
 	var mu sync.Mutex
 	warmOpen := backgroundOnly
-	open := func() {
+	open := func(todayDeadlines bool) {
 		mu.Lock()
 		defer mu.Unlock()
 		if child != nil && child.Process != nil {
@@ -63,6 +63,14 @@ func runWindow(address string) {
 				var wp uint32
 				trayUser.NewProc("GetWindowThreadProcessId").Call(h, uintptr(unsafe.Pointer(&wp)))
 				if wp == pid {
+					if todayDeadlines {
+						var class [32]uint16
+						trayUser.NewProc("GetClassNameW").Call(h, uintptr(unsafe.Pointer(&class[0])), uintptr(len(class)))
+						if syscall.UTF16ToString(class[:]) != "webview" {
+							return 1
+						}
+						trayUser.NewProc("PostMessageW").Call(h, windowsTodayDeadlinesMessage, 0, 0)
+					}
 					trayUser.NewProc("ShowWindow").Call(h, 9)
 					trayUser.NewProc("SetForegroundWindow").Call(h)
 				}
@@ -75,6 +83,9 @@ func runWindow(address string) {
 		args := []string{"--ui-only", "--data-dir", currentAuto.store.dir, "--auto-home", currentAuto.home}
 		if warmOpen {
 			args = append(args, "--warm-open")
+		}
+		if todayDeadlines {
+			args = append(args, "--today-deadlines")
 		}
 		cmd := exec.Command(exe, args...)
 		if cmd.Start() == nil {
@@ -102,7 +113,7 @@ func runWindow(address string) {
 		running := child != nil
 		mu.Unlock()
 		if running {
-			open()
+			open(false)
 			windowsMessage("项目手记", "请在主窗口的更多菜单中选择“退出软件”，以便保存当前编辑。")
 			return
 		}
@@ -112,7 +123,7 @@ func runWindow(address string) {
 		switch msg {
 		case 0x8001:
 			if lp == 0x203 || lp == 0x202 {
-				open()
+				open(false)
 			}
 			if lp == 0x205 {
 				menu, _, _ := trayUser.NewProc("CreatePopupMenu").Call()
@@ -133,7 +144,7 @@ func runWindow(address string) {
 					trayUser.NewProc("AppendMenuW").Call(menu, 2, 0, uintptr(unsafe.Pointer(winstr(summary))))
 					if due := dailyMenuDeadlineCount(dayState, today); due > 0 {
 						label := fmt.Sprintf("今日截止 · %d 项", due)
-						trayUser.NewProc("AppendMenuW").Call(menu, 2, 0, uintptr(unsafe.Pointer(winstr(label))))
+						trayUser.NewProc("AppendMenuW").Call(menu, 0, 4, uintptr(unsafe.Pointer(winstr(label))))
 					}
 				}
 				c, _ := currentAuto.configSnapshot()
@@ -163,13 +174,15 @@ func runWindow(address string) {
 				trayUser.NewProc("DestroyMenu").Call(menu)
 				switch action {
 				case 1:
-					open()
+					open(false)
 				case 2:
 					c, r := currentAuto.configSnapshot()
 					c.Enabled = !c.Enabled
 					currentAuto.saveConfig(c, r)
 				case 3:
 					quit()
+				case 4:
+					open(true)
 				}
 			}
 			return 0
@@ -215,7 +228,7 @@ func runWindow(address string) {
 		trayUser.NewProc("PostMessageW").Call(hwnd, 0x10, 0, 0)
 	}
 	if !backgroundOnly {
-		open()
+		open(false)
 	}
 	var msg trayMessage
 	for {

@@ -5,7 +5,7 @@ const fs=require('fs'),os=require('os'),path=require('path'),crypto=require('cry
  const server=spawn(process.env.JOURNAL_CORE,['--ui-only','--no-open','--data-dir',data,'--auto-home',local],{stdio:'ignore'});let browser;
  try{
   const sf=path.join(os.tmpdir(),'project-journal-'+crypto.createHash('sha256').update(data).digest('hex').slice(0,24)+'.json');for(let i=0;!fs.existsSync(sf)&&i<100;i++)await new Promise(r=>setTimeout(r,100));const session=JSON.parse(fs.readFileSync(sf));
-  browser=await (process.env.JOURNAL_BROWSER==='webkit'?webkit.launch({headless:true}):chromium.launch({channel:'msedge',headless:true}));const page=await browser.newPage({viewport:{width:1320,height:960}}),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='warning')console.log('BROWSER',m.text())});
+  browser=await (process.env.JOURNAL_BROWSER==='webkit'?webkit.launch({headless:true}):chromium.launch({channel:'msedge',headless:true}));const page=await browser.newPage({viewport:{width:1320,height:960},colorScheme:process.env.JOURNAL_COLOR_SCHEME||'light'}),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='warning')console.log('BROWSER',m.text())});
   await page.addInitScript(platform=>{window.journalMacHost=platform==='mac';window.journalWindowsHost=platform!=='mac';addEventListener('DOMContentLoaded',()=>{document.documentElement.classList.add(platform==='mac'?'native-mac':'native-windows');const link=document.createElement('link');link.rel='stylesheet';link.href=platform==='mac'?'macos.css':'windows.css';document.head.append(link)})},process.env.JOURNAL_PLATFORM||'mac');
   await page.goto(session.url+'/?token='+session.token);await page.waitForFunction(()=>window.journalViewReady);
   const original='# 研究手记\n\n第一段 **重点**。\n\n第二段 $E=mc^2$。\n\n$$\n\\sum_{i=1}^n i=\\frac{n(n+1)}2\n$$\n\n- [ ] 整理实验\n- [x] 阅读论文';
@@ -366,7 +366,14 @@ const fs=require('fs'),os=require('os'),path=require('path'),crypto=require('cry
   const unaffected=editor.getByText('左侧对齐参照',{exact:true}).locator('..');
   const listAnchor=()=>unaffected.evaluate(el=>[el.getBoundingClientRect().left,el.querySelector('.journal-list-marker').getBoundingClientRect().left,el.closest('.markdown-live').scrollLeft]);
   const listBefore=await listAnchor();
-  await editor.locator('li p').nth(1).click();
+  // Place the caret in the long item explicitly. Its center can hit blank space
+  // at the end of a wrapped line with Windows font metrics.
+  await editor.locator('li p').nth(1).evaluate(p=>{
+   const view=document.querySelector('#project-note')._markdownLive.view;
+   const pos=view.posAtDOM(p.firstChild,1);
+   const selection=view.state.selection.constructor.near(view.state.doc.resolve(pos));
+   view.dispatch(view.state.tr.setSelection(selection));view.focus();
+  });
   await page.keyboard.press('Tab');
   assert.equal(await editor.locator('li li').count(),1);
   assert.deepEqual(await listAnchor(),listBefore);
