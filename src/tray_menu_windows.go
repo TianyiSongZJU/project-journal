@@ -1,7 +1,9 @@
 package main
 
 import (
+	"math"
 	"strings"
+	"syscall"
 	"unsafe"
 )
 
@@ -36,6 +38,7 @@ type trayMenu struct {
 	rows                        []trayMenuRow
 	font, largeFont, detailFont uintptr
 	dpi                         int32
+	frameWidth, frameHeight     int32
 	dark, highContrast          bool
 }
 
@@ -63,11 +66,14 @@ func (m *trayMenu) show(owner uintptr) uintptr {
 	trayUser.NewProc("SystemParametersInfoW").Call(0x42, uintptr(contrast.size), uintptr(unsafe.Pointer(&contrast)), 0)
 	m.highContrast = contrast.flags&1 != 0
 	makeFont := func(size, weight int32, family string) uintptr {
-		font, _, _ := coverGDI.NewProc("CreateFontW").Call(uintptr(-m.px(size)), 0, 0, 0, uintptr(weight), 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(winstr(family))))
+		// Grayscale smoothing avoids ClearType color fringes on popup surfaces.
+		const antialiasedQuality = 4
+		const trueTypeOnly = 7
+		font, _, _ := coverGDI.NewProc("CreateFontW").Call(uintptr(-m.px(size)), 0, 0, 0, uintptr(weight), 0, 0, 0, 1, trueTypeOnly, 0, antialiasedQuality, 0, uintptr(unsafe.Pointer(winstr(family))))
 		return font
 	}
-	m.font, m.largeFont = makeFont(12, 400, "Segoe UI"), makeFont(19, 600, "Segoe UI")
-	m.detailFont = makeFont(11, 400, "Segoe UI")
+	m.font, m.largeFont = makeFont(13, 400, "Microsoft YaHei UI"), makeFont(20, 600, "Microsoft YaHei UI")
+	m.detailFont = makeFont(12, 400, "Microsoft YaHei UI")
 	defer coverGDI.NewProc("DeleteObject").Call(m.font)
 	defer coverGDI.NewProc("DeleteObject").Call(m.largeFont)
 	defer coverGDI.NewProc("DeleteObject").Call(m.detailFont)
@@ -84,17 +90,125 @@ func (m *trayMenu) show(owner uintptr) uintptr {
 	}
 	var pt struct{ X, Y int32 }
 	trayUser.NewProc("GetCursorPos").Call(uintptr(unsafe.Pointer(&pt)))
+	const returnCommand, alignRight, alignBottom = 0x100, 0x8, 0x20
+	flags := uintptr(returnCommand | alignBottom)
+	inset := m.px(12)
+	x, y := pt.X-inset, pt.Y-inset
+	cursor := launchRect{Left: pt.X, Top: pt.Y, Right: pt.X + 1, Bottom: pt.Y + 1}
+	monitor, _, _ := trayUser.NewProc("MonitorFromRect").Call(uintptr(unsafe.Pointer(&cursor)), 2)
+	info := struct {
+		size          uint32
+		monitor, work launchRect
+		flags         uint32
+	}{}
+	info.size = uint32(unsafe.Sizeof(info))
+	if ok, _, _ := trayUser.NewProc("GetMonitorInfoW").Call(monitor, uintptr(unsafe.Pointer(&info))); ok != 0 {
+		x = max(x, info.work.Left+inset)
+		y = min(y, info.work.Bottom-inset)
+		// Leave room for the system's popup frame in addition to the row width.
+		if x+m.px(trayMenuWidth+24) > info.work.Right-inset {
+			x = info.work.Right - inset
+			flags |= alignRight
+		}
+	}
 	trayUser.NewProc("SetForegroundWindow").Call(owner)
-	action, _, _ := trayUser.NewProc("TrackPopupMenu").Call(menu, 0x100, uintptr(pt.X), uintptr(pt.Y), 0, owner, 0)
+	unhook := m.installPopupFrame()
+	defer unhook()
+	action, _, _ := trayUser.NewProc("TrackPopupMenu").Call(menu, flags, uintptr(x), uintptr(y), 0, owner, 0)
 	trayUser.NewProc("PostMessageW").Call(owner, 0, 0, 0)
 	return action
 }
+
+var trayPopupFrameTick func()
+var trayPopupFrameTimer = syscall.NewCallback(func(_ uintptr, _ uint32, _ uintptr, _ uint32) uintptr {
+	if trayPopupFrameTick != nil {
+		trayPopupFrameTick()
+	}
+	return 0
+})
+
+// Skin only the popup window created by TrackPopupMenu. The system still
+// handles placement, selection, keyboard navigation and dismissal.
+func (m *trayMenu) installPopupFrame() func() {
+	var popup uintptr
+	var width, height int32
+	process, _, _ := syscall.NewLazyDLL("kernel32.dll").NewProc("GetCurrentProcessId").Call()
+	trayPopupFrameTick = func() {
+		if popup == 0 {
+			class := winstr("#32768")
+			for after := uintptr(0); ; {
+				window, _, _ := trayUser.NewProc("FindWindowExW").Call(0, after, uintptr(unsafe.Pointer(class)), 0)
+				if window == 0 {
+					return
+				}
+				var pid uint32
+				trayUser.NewProc("GetWindowThreadProcessId").Call(window, uintptr(unsafe.Pointer(&pid)))
+				visible, _, _ := trayUser.NewProc("IsWindowVisible").Call(window)
+				if uintptr(pid) == process && visible != 0 {
+					popup = window
+					break
+				}
+				after = window
+			}
+		}
+		var rect launchRect
+		trayUser.NewProc("GetWindowRect").Call(popup, uintptr(unsafe.Pointer(&rect)))
+		w, h := rect.Right-rect.Left, rect.Bottom-rect.Top
+		if w <= 0 || h <= 0 {
+			return
+		}
+		diameter := uintptr(m.px(18))
+		if w == width && h == height {
+			m.repaintPopupFrame(popup)
+			return
+		}
+		var client launchRect
+		trayUser.NewProc("GetClientRect").Call(popup, uintptr(unsafe.Pointer(&client)))
+		var origin struct{ X, Y int32 }
+		trayUser.NewProc("ClientToScreen").Call(popup, uintptr(unsafe.Pointer(&origin)))
+		x, y := origin.X-rect.Left, origin.Y-rect.Top
+		if client.Right <= 0 || client.Bottom <= 0 {
+			return
+		}
+		region, _, _ := coverGDI.NewProc("CreateRoundRectRgn").Call(uintptr(x), uintptr(y), uintptr(x+client.Right), uintptr(y+client.Bottom), diameter, diameter)
+		if region == 0 {
+			return
+		}
+		m.frameWidth, m.frameHeight = client.Right, client.Bottom
+		if ok, _, _ := trayUser.NewProc("SetWindowRgn").Call(popup, region, 1); ok == 0 {
+			m.frameWidth, m.frameHeight = 0, 0
+			coverGDI.NewProc("DeleteObject").Call(region)
+			return
+		}
+		width, height = w, h
+		trayUser.NewProc("InvalidateRect").Call(popup, 0, 0)
+		m.repaintPopupFrame(popup)
+	}
+	timer, _, _ := trayUser.NewProc("SetTimer").Call(0, 0, 16, trayPopupFrameTimer)
+	return func() {
+		trayPopupFrameTick = nil
+		if timer != 0 {
+			trayUser.NewProc("KillTimer").Call(0, timer)
+		}
+	}
+}
+
+func (m *trayMenu) repaintPopupFrame(popup uintptr) {
+	dc, _, _ := trayUser.NewProc("GetDC").Call(popup)
+	if dc == 0 {
+		return
+	}
+	defer trayUser.NewProc("ReleaseDC").Call(popup, dc)
+	m.drawFrame(dc, launchRect{Right: m.frameWidth, Bottom: m.frameHeight})
+}
+
+const trayMenuWidth = 250
 
 func (m *trayMenu) measure(item *trayMenuMeasure) bool {
 	if item.control != 1 || item.data == 0 || item.data > uintptr(len(m.rows)) {
 		return false
 	}
-	item.width, item.height = uint32(m.px(250)), uint32(m.px(26))
+	item.width, item.height = uint32(m.px(trayMenuWidth)), uint32(m.px(26))
 	row := m.rows[item.data-1]
 	if row.heading {
 		item.height = uint32(m.px(54))
@@ -136,6 +250,8 @@ func (m *trayMenu) draw(item *trayMenuDraw) bool {
 		coverGDI.NewProc("DeleteObject").Call(brush)
 	}
 	fill(item.rect, bg)
+	defer m.drawFrame(item.dc, item.rect)
+	glyphBackground := bg
 	if selected {
 		highlight := item.rect
 		highlight.Left += m.px(5)
@@ -143,6 +259,7 @@ func (m *trayMenu) draw(item *trayMenuDraw) bool {
 		highlight.Top++
 		highlight.Bottom--
 		fill(highlight, hover)
+		glyphBackground = hover
 	}
 	coverGDI.NewProc("SetBkMode").Call(item.dc, 1)
 	draw := func(label string, rect launchRect, font, color, flags uintptr) {
@@ -170,7 +287,7 @@ func (m *trayMenu) draw(item *trayMenuDraw) bool {
 		label.Top += m.px(5)
 		label.Bottom = label.Top + m.px(20)
 		icon.Top, icon.Bottom = label.Top, label.Bottom
-		m.drawGlyph(item.dc, icon, row.icon, accent, 13)
+		m.drawGlyph(item.dc, icon, row.icon, accent, glyphBackground, 13)
 		label.Left += m.px(21)
 		draw(row.label, label, m.detailFont, subtle, 0)
 		value, note, _ := strings.Cut(row.detail, "\n")
@@ -184,7 +301,7 @@ func (m *trayMenu) draw(item *trayMenuDraw) bool {
 		}
 		return true
 	}
-	m.drawGlyph(item.dc, icon, row.icon, accent, 11)
+	m.drawGlyph(item.dc, icon, row.icon, accent, glyphBackground, 11)
 	r.Left += m.px(21)
 	draw(row.label, r, m.font, foreground, 0)
 	if row.detail != "" {
@@ -194,44 +311,92 @@ func (m *trayMenu) draw(item *trayMenuDraw) bool {
 	return true
 }
 
+func (m *trayMenu) drawFrame(dc uintptr, row launchRect) {
+	w, h := m.frameWidth, m.frameHeight
+	if w <= 0 || h <= 0 {
+		return
+	}
+	radius := float64(m.px(18)) / 2
+	color := uintptr(0xaab6a7)
+	if m.dark {
+		color = 0x505c51
+	}
+	if m.highContrast {
+		color, _, _ = trayUser.NewProc("GetSysColor").Call(7)
+	}
+	setPixel := coverGDI.NewProc("SetPixelV")
+	for y := max(0, row.Top); y < min(h, row.Bottom); y++ {
+		for x := max(0, row.Left); x < min(w, row.Right); x++ {
+			dx := float64(min(x, w-1-x)) + .5
+			dy := float64(min(y, h-1-y)) + .5
+			if dx > radius+1 && dy > 1 {
+				x = max(x, w-int32(radius)-2)
+				continue
+			}
+			distance := radius - math.Hypot(math.Max(0, radius-dx), math.Max(0, radius-dy))
+			if distance < 1.7 {
+				setPixel.Call(dc, uintptr(x), uintptr(y), color)
+			}
+		}
+	}
+}
+
 // Match the small line glyphs in JournalMenuGlyphPath on macOS. The window
 // and power actions use the same silhouettes as their system symbols.
-func (m *trayMenu) drawGlyph(dc uintptr, rect launchRect, name string, color uintptr, size int32) {
-	type point struct{ x, y int32 }
+func (m *trayMenu) drawGlyph(dc uintptr, rect launchRect, name string, ink, background uintptr, size int32) {
+	type point struct{ x, y float64 }
 	pixels := m.px(size)
 	left, top := (rect.Left+rect.Right-pixels)/2, (rect.Top+rect.Bottom-pixels)/2
-	at := func(x, y int32) point { return point{left + (pixels*x+5)/10, top + (pixels*y+5)/10} }
-	pen, _, _ := coverGDI.NewProc("CreatePen").Call(0, uintptr(max(1, m.px(1))), color)
-	old, _, _ := coverGDI.NewProc("SelectObject").Call(dc, pen)
-	defer coverGDI.NewProc("DeleteObject").Call(pen)
-	defer coverGDI.NewProc("SelectObject").Call(dc, old)
-	line := func(coords ...int32) {
-		points := make([]point, len(coords)/2)
-		for i := range points {
-			points[i] = at(coords[i*2], coords[i*2+1])
-		}
-		coverGDI.NewProc("Polyline").Call(dc, uintptr(unsafe.Pointer(&points[0])), uintptr(len(points)))
-	}
-	arc := func(x1, y1, x2, y2 int32) {
-		a, b, c, d := at(1, 1), at(10, 10), at(x1, y1), at(x2, y2)
-		coverGDI.NewProc("Arc").Call(dc, uintptr(a.x), uintptr(a.y), uintptr(b.x), uintptr(b.y), uintptr(c.x), uintptr(c.y), uintptr(d.x), uintptr(d.y))
-	}
+	var paths [][]point
+	var circle bool
 	switch name {
 	case "clock":
-		arc(5, 1, 5, 1)
-		line(5, 3, 5, 5, 3, 5)
+		circle = true
+		paths = [][]point{{{5, 2.5}, {5, 5}, {3, 5}}}
 	case "flag":
-		line(4, 9, 2, 1, 8, 1, 7, 4, 3, 4)
+		paths = [][]point{{{4, 9}, {2, 1}, {8, 1}, {6.5, 4}, {2.75, 4}}}
 	case "pause":
-		line(3, 2, 3, 8)
-		line(7, 2, 7, 8)
+		paths = [][]point{{{3.2, 2.1}, {3.2, 7.9}}, {{6.8, 2.1}, {6.8, 7.9}}}
 	case "play":
-		line(3, 2, 7, 5, 3, 8, 3, 2)
+		paths = [][]point{{{3, 2}, {7, 5}, {3, 8}, {3, 2}}}
 	case "window":
-		line(0, 1, 10, 1, 10, 9, 0, 9, 0, 1)
-		line(0, 4, 10, 4)
+		paths = [][]point{{{.75, 1.5}, {9.25, 1.5}, {9.25, 8.5}, {.75, 8.5}, {.75, 1.5}}, {{.75, 4}, {9.25, 4}}}
 	case "power":
-		arc(3, 1, 7, 1)
-		line(5, 0, 5, 5)
+		circle = true
+		paths = [][]point{{{5, .75}, {5, 5}}}
+	default:
+		return
+	}
+
+	// Blend each pixel by stroke coverage, keeping diagonals and arcs smooth
+	// even at the menu's 11 px icon size.
+	setPixel := coverGDI.NewProc("SetPixelV")
+	scale := float64(pixels) / 10
+	for y := int32(0); y < pixels; y++ {
+		for x := int32(0); x < pixels; x++ {
+			px, py := (float64(x)+.5)/scale, (float64(y)+.5)/scale
+			distance := math.Inf(1)
+			if circle && !(name == "power" && py < 3 && math.Abs(px-5) < 2) {
+				distance = math.Abs(math.Hypot(px-5, py-5) - 3.8)
+			}
+			for _, path := range paths {
+				for i := 1; i < len(path); i++ {
+					a, b := path[i-1], path[i]
+					dx, dy := b.x-a.x, b.y-a.y
+					t := reliefClamp(((px-a.x)*dx + (py-a.y)*dy) / (dx*dx + dy*dy))
+					distance = math.Min(distance, math.Hypot(px-a.x-t*dx, py-a.y-t*dy))
+				}
+			}
+			coverage := reliefClamp(.5 + (.5-distance)*scale)
+			if coverage == 0 {
+				continue
+			}
+			var color uintptr
+			for shift := uint(0); shift < 24; shift += 8 {
+				channel := coverage*float64(ink>>shift&255) + (1-coverage)*float64(background>>shift&255)
+				color |= uintptr(math.Round(channel)) << shift
+			}
+			setPixel.Call(dc, uintptr(left+x), uintptr(top+y), color)
+		}
 	}
 }

@@ -23,6 +23,8 @@ var windowsWarmOpen bool
 var windowsOpenTodayDeadlines bool
 
 const windowsTodayDeadlinesMessage = 0x8002 // WM_APP + 2
+const windowsTrayQuitMessage = 0x8003
+const windowsTrayQuitReadyProperty = "ProjectJournal.TrayQuitReady"
 
 func init() {
 	runtime.LockOSThread()
@@ -162,12 +164,17 @@ func runWindowUI(address string) {
 	nativeClose = func() { w.Dispatch(w.Terminate) }
 	// Wait for the renderer to finish saving before accepting native window close.
 	closing, closeApproved := false, false
+	var quitTray uintptr
 	w.Bind("journalNativeCloseReady", func(ok bool) {
 		w.Dispatch(func() {
 			closing = false
 			if ok {
 				closeApproved = true
 				w.Destroy()
+			} else if quitTray != 0 {
+				quitTray = 0
+				trayUser.NewProc("ShowWindow").Call(hwnd, 9)
+				trayUser.NewProc("SetForegroundWindow").Call(hwnd)
 			}
 		})
 	})
@@ -176,6 +183,10 @@ func runWindowUI(address string) {
 	callProc := user32.NewProc("CallWindowProcW")
 	var previous uintptr
 	hook := syscall.NewCallback(func(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
+		if msg == windowsTrayQuitMessage {
+			quitTray = wp
+			msg = 0x0010 // Reuse the normal save-before-close path.
+		}
 		if msg == windowsTodayDeadlinesMessage {
 			w.Eval("if (window.journalOpenTodayDeadlines) void window.journalOpenTodayDeadlines(); else window.journalPendingTodayDeadlines = true;")
 			return 0
@@ -183,7 +194,15 @@ func runWindowUI(address string) {
 		if msg == 0x0010 && !closeApproved {
 			if !closing {
 				closing = true
-				w.Eval("Promise.resolve(window.journalFlush ? window.journalFlush() : true).then(ok => window.journalNativeCloseReady(!!ok)).catch(() => window.journalNativeCloseReady(false));")
+				requireCollector := !uiOnly || quitTray != 0
+				w.Eval(fmt.Sprintf(`(async()=>{try {
+					const ok = await (window.journalFlush?.({requireCollector:%t,requireView:false}) ?? true);
+					if (!ok) window.journalReportCloseFailure?.();
+					await window.journalNativeCloseReady(!!ok);
+				} catch {
+					window.journalReportCloseFailure?.();
+					await window.journalNativeCloseReady(false);
+				}})();`, requireCollector))
 			}
 			return 0
 		}
@@ -191,6 +210,10 @@ func runWindowUI(address string) {
 		return value
 	})
 	previous, _, _ = setProc.Call(uintptr(w.Window()), ^uintptr(3), hook)
+	// The tray can request a save only after the page has installed its flush hook.
+	w.Bind("journalTrayQuitReady", func() {
+		user32.NewProc("SetPropW").Call(hwnd, uintptr(unsafe.Pointer(winstr(windowsTrayQuitReadyProperty))), 1)
+	})
 	w.Bind("journalChooseFolder", func() []string { return windowsChooseFolder(uintptr(w.Window())) })
 	w.Bind("journalSetAppearance", func(dark bool) {
 		w.Dispatch(func() {
@@ -215,6 +238,9 @@ func runWindowUI(address string) {
 	}
 	w.Navigate(address)
 	w.Run()
+	if closeApproved && quitTray != 0 {
+		trayUser.NewProc("PostMessageW").Call(quitTray, 0x0010, 0, 0)
+	}
 }
 
 // Extend the themed client area into the leftover top resize border. Keep the

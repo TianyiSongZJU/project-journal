@@ -63,13 +63,15 @@ dialog h2 { font-family:inherit; }
 .native-windows .shared-project-picker>summary .project-completed-badge{display:none}
 
 .native-windows main:has(>.windows-titlebar){padding-top:0}
+.native-windows :is(#month-inspector,#weekly-workspace){scrollbar-width:none;scrollbar-gutter:auto}
+.native-windows :is(#month-inspector,#weekly-workspace)::-webkit-scrollbar{display:none}
 .native-windows .workspace-header.windows-titlebar{
   top:0;
   justify-content:flex-start;
   gap:10px;
   height:40px;
   min-height:40px;
-  margin:0 -20px 6px;
+  margin:0 -20px 11px;
   padding:8px 0 0 14px;
   background:var(--paper);
   user-select:none;

@@ -324,7 +324,7 @@ window.journalCheckDay=dayClock.check;
 document.addEventListener('click',rememberView);document.addEventListener('change',rememberView);document.addEventListener('scroll',rememberView,{capture:true,passive:true});
 window.addEventListener('pagehide',()=>{if(!window.journalQuitting)void viewMemory.flush(true)});
 const appAliasSettings=setupAppAliasSettings({getState:()=>state,commit,toast,esc});
-$('#estimate-form').onsubmit=async e=>{e.preventDefault();const next=clone(state);['tiny','short','medium','long','extended'].forEach((name,i)=>{const v=e.target.elements[name].value;next.settings.estimates[KINDS[i]]=v===''?null:Number(v)});if(await commit(next))toast('估算设置已保存，历史颜色和估算已更新')};$('#export-data').onclick=exportData;$('#import-data').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const value=JSON.parse(await f.text());let next=value.state||value;if(next.storageVersion){const res=await fetch('/api/storage/expand',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(next)});next=await res.json();if(!res.ok)throw Error(next.error||'备份内容尚未同步完整')};if(!Array.isArray(next.projects)||!Array.isArray(next.entries)||!next.settings)throw Error('不是项目手记数据文件');if(await confirmAction('恢复全部数据',`将用文件中的 ${next.projects.length} 个项目、${next.entries.length} 条记录替换当前数据。当前数据会自动备份。`)){if(await commit(next)){currentProject=state.projects[0]?.id||null;toast('数据已恢复')}}}catch(err){toast(err.message,true)}finally{e.target.value=''}};$('#reload-data').onclick=async()=>{if(await confirmAction('重新载入','重新读取同步文件夹中的最新数据。未保存的编辑将丢弃。')){try{await load();$('#conflict-banner')?.remove()}catch(e){toast(e.message,true)}}};$('#quit').onclick=async()=>{if(!await leaveInspector()||!await leaveDirtyNote())return;if(!await window.journalFlush())return;if(await confirmAction('退出项目手记','数据已保存。退出后请等待坚果云完成同步，再在另一台电脑上打开。')){window.journalQuitting=true;await fetch('/api/quit',{method:'POST'});$('main').innerHTML='<section class="paper-panel"><h1>已退出</h1><p class="hint">数据已保存在本地，可以关闭窗口。</p></section>';$('#save-status').textContent='已退出';window.close()}};
+$('#estimate-form').onsubmit=async e=>{e.preventDefault();const next=clone(state);['tiny','short','medium','long','extended'].forEach((name,i)=>{const v=e.target.elements[name].value;next.settings.estimates[KINDS[i]]=v===''?null:Number(v)});if(await commit(next))toast('估算设置已保存，历史颜色和估算已更新')};$('#export-data').onclick=exportData;$('#import-data').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const value=JSON.parse(await f.text());let next=value.state||value;if(next.storageVersion){const res=await fetch('/api/storage/expand',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(next)});next=await res.json();if(!res.ok)throw Error(next.error||'备份内容尚未同步完整')};if(!Array.isArray(next.projects)||!Array.isArray(next.entries)||!next.settings)throw Error('不是项目手记数据文件');if(await confirmAction('恢复全部数据',`将用文件中的 ${next.projects.length} 个项目、${next.entries.length} 条记录替换当前数据。当前数据会自动备份。`)){if(await commit(next)){currentProject=state.projects[0]?.id||null;toast('数据已恢复')}}}catch(err){toast(err.message,true)}finally{e.target.value=''}};$('#reload-data').onclick=async()=>{if(await confirmAction('重新载入','重新读取同步文件夹中的最新数据。未保存的编辑将丢弃。')){try{await load();$('#conflict-banner')?.remove()}catch(e){toast(e.message,true)}}};$('#quit').onclick=async()=>{if(!await leaveInspector()||!await leaveDirtyNote())return;if(!await window.journalFlush())return;if(await confirmAction('退出项目手记','数据已保存。退出后请等待坚果云完成同步，再在另一台电脑上打开。')){window.journalQuitting=true;try{const response=await fetch('/api/quit',{method:'POST'});if(!response.ok)throw Error('退出请求失败，请重试')}catch(e){window.journalQuitting=false;toast(e.message,true);return}if(window.journalWindowsHost)return;$('main').innerHTML='<section class="paper-panel"><h1>已退出</h1><p class="hint">数据已保存在本地，可以关闭窗口。</p></section>';$('#save-status').textContent='已退出';window.close()}};
 window.addEventListener('beforeunload',e=>{for(const input of document.querySelectorAll('textarea'))input._markdownLive?.commit();if(weeklyUI.isDirty()||noteDirty||recordDirty||inspectorDirty||saving||conflict){e.preventDefault();e.returnValue=''}});window.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault();const input=document.activeElement?.closest('.markdown-editor')?.querySelector('textarea');if(input)window.journalSaveNote(input);else if($('#deadline-dialog').open)saveDeadline(false);else if($('#record-dialog').open)$('#record-form').requestSubmit();else flushDrafts()}});let syncTimer=null;function heartbeat(){clearTimeout(syncTimer);if(document.hidden)return;automationUI?.refreshBadge();fetch('/api/ping').catch(()=>{$('#save-status').textContent='连接已断开，请重新启动'});fetch('/api/sync-copies').then(r=>r.ok?r.json():syncCopies).then(copies=>{if(JSON.stringify(copies)!==JSON.stringify(syncCopies)){syncCopies=copies;renderSyncCopies()}}).catch(()=>{});syncTimer=setTimeout(heartbeat,60000)}document.addEventListener('visibilitychange',()=>{clearTimeout(syncTimer);if(!document.hidden)heartbeat()});syncTimer=setTimeout(heartbeat,60000);
 async function leaveInspector(){return flushDrafts()}
 function writeDaily(next,projectId,date,kind,hours,note){writeOtherEntry(next,projectId,date,kind,hours,note)}
@@ -413,8 +413,24 @@ if(state){
  $('main').scrollTop=restoredView.scroll?.main||0;
  viewMemory.enable();rememberView();
 }
-window.journalFlush=async()=>{if(!state)return true;const ok=window.journalQuitting||await flushDrafts()&&await automationUI.flush()&&await fetch('/api/auto/flush',{method:'POST'}).then(r=>r.ok);const viewSaved=await viewMemory.flush();if(!viewSaved){toast('界面偏好尚未保存，请重试关闭',true);return false}return ok};
+window.journalFlush=async({requireCollector=true,requireView=true}={})=>{
+ if(window.journalQuitting||!state)return true;
+ if(!await flushDrafts()||!await automationUI.flush())return false;
+ if(requireCollector){
+  try{
+   const response=await fetch('/api/auto/flush',{method:'POST'});
+   if(!response.ok)throw Error((await response.json().catch(()=>({}))).error||'自动记录保存失败');
+  }catch(error){toast(error.message||'自动记录保存失败',true);return false}
+ }
+ const viewSaved=await viewMemory.flush();
+ if(!viewSaved&&requireView){toast('界面偏好尚未保存，请重试关闭',true);return false}
+ return true;
+};
 window.journalOpenTimelineDate=async (date,range=null)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return false;await setPage('auto');if(page!=='auto')return false;if(range&&(!Number.isInteger(range.start)||!Number.isInteger(range.end)||range.start<0||range.end>1440||range.start>=range.end))return false;return (await automationUI.openDate(date,range?{range}:{}))!==false};
+if(window.journalWindowsHost){
+ window.journalReportCloseFailure=()=>toast('保存未完成，窗口已保留。请检查后再退出。',true);
+ void window.journalTrayQuitReady?.();
+}
 window.journalViewReady=true;document.documentElement.classList.remove('app-starting');await notifyWindowsLaunchPainted();await finishWindowsLaunch();
 
 

@@ -114,20 +114,60 @@ func runWindow(address string) {
 	} else {
 		notify.Icon, _, _ = trayUser.NewProc("LoadIconW").Call(instance, windowsAppIconID)
 	}
+	const quitRetryTimer = 0x4a45
+	var quitRequestedAt time.Time
+	var quitTargetPID uint32
 	quit := func() {
 		mu.Lock()
-		running := child != nil
+		var pid uint32
+		if child != nil && child.Process != nil {
+			pid = uint32(child.Process.Pid)
+		}
 		mu.Unlock()
-		if running {
-			open(false)
-			windowsMessage("项目手记", "请在主窗口的更多菜单中选择“退出软件”，以便保存当前编辑。")
+		if pid == 0 {
+			trayUser.NewProc("PostMessageW").Call(hwnd, 0x10, 0, 0)
 			return
 		}
-		trayUser.NewProc("PostMessageW").Call(hwnd, 0x10, 0, 0)
+		quitTargetPID = pid
+		quitRequestedAt = time.Now()
+		trayUser.NewProc("SetTimer").Call(hwnd, quitRetryTimer, 40, 0)
 	}
+	// Keep one callback for the life of the tray, including retries while the
+	// child is still starting and has not installed its save handler.
+	sendQuit := syscall.NewCallback(func(window, _ uintptr) uintptr {
+		var pid uint32
+		trayUser.NewProc("GetWindowThreadProcessId").Call(window, uintptr(unsafe.Pointer(&pid)))
+		if pid != quitTargetPID {
+			return 1
+		}
+		ready, _, _ := trayUser.NewProc("GetPropW").Call(window, uintptr(unsafe.Pointer(winstr(windowsTrayQuitReadyProperty))))
+		if ready == 0 {
+			return 1
+		}
+		if ok, _, _ := trayUser.NewProc("PostMessageW").Call(window, windowsTrayQuitMessage, hwnd, 0); ok != 0 {
+			quitTargetPID = 0
+			return 0
+		}
+		return 1
+	})
 	var popup *trayMenu
 	proc := syscall.NewCallback(func(h uintptr, msg uint32, wp, lp uintptr) uintptr {
 		switch msg {
+		case 0x113: // WM_TIMER
+			if wp == quitRetryTimer {
+				mu.Lock()
+				running := child != nil
+				mu.Unlock()
+				if !running {
+					trayUser.NewProc("PostMessageW").Call(h, 0x10, 0, 0)
+				} else if quitTargetPID != 0 {
+					trayUser.NewProc("EnumWindows").Call(sendQuit, 0)
+				}
+				if !running || quitTargetPID == 0 || time.Since(quitRequestedAt) > 15*time.Second {
+					trayUser.NewProc("KillTimer").Call(h, quitRetryTimer)
+				}
+				return 0
+			}
 		case 0x2c: // WM_MEASUREITEM
 			if popup != nil && popup.measure((*trayMenuMeasure)(unsafe.Pointer(lp))) {
 				return 1

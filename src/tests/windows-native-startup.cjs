@@ -30,7 +30,9 @@ const {spawn,execFileSync}=require('node:child_process'),fs=require('node:fs'),o
   assert(await page.locator('.windows-titlebar').evaluate(el=>{
    const rect=el.getBoundingClientRect();
    const nav=el.querySelector('.workspace-nav').getBoundingClientRect();
-   return rect.top===0&&rect.height===40&&nav.top-rect.top>=10&&nav.height===28&&getComputedStyle(el).borderBottomWidth==='0px';
+   const style=getComputedStyle(el);
+   const above=nav.top-rect.top,below=rect.bottom-nav.bottom+parseFloat(style.marginBottom);
+   return rect.top===0&&rect.height===40&&above>=10&&below>above&&nav.height===28&&style.borderBottomWidth==='0px';
   }),'the compact title bar sits flush at the top without a divider');
   assert(await page.locator('.windows-titlebar .workspace-actions').evaluate(el=>el.getBoundingClientRect().right<innerWidth/2));
   await page.locator('.windows-titlebar .sidebar-more summary').click();
