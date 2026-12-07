@@ -2,6 +2,19 @@ export const KINDS=['很短','短','中','长','很长'];
 export function dateKey(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
 export function parseDate(s){const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d,12)}
 export function addDays(s,n){const d=parseDate(s);d.setDate(d.getDate()+n);return dateKey(d)}
+export function relativeDateLabel(date,reference){
+ if(!date||!reference)return '';
+ const target=parseDate(date),base=parseDate(reference);
+ if(!Number.isFinite(target.getTime())||!Number.isFinite(base.getTime())||dateKey(target)!==date||dateKey(base)!==reference)return '';
+ const days=Math.round((target-base)/86400000);
+ if(days>=-1&&days<=3)return ['昨天','今天','明天','后天','大后天'][days+1];
+ if(days<0)return '';
+ const nextMonday=addDays(reference,7-(base.getDay()+6)%7);
+ const weekday='日一二三四五六'[target.getDay()];
+ if(date<nextMonday)return '这周'+weekday;
+ if(date<addDays(nextMonday,7))return '下周'+weekday;
+ return '';
+}
 export function monthKey(d){return dateKey(d).slice(0,7)}
 export function fmt(n){return Number(n.toFixed(2)).toLocaleString('zh-CN',{maximumFractionDigits:2})}
 export function entryHours(e,estimates){return e.kind==='none'?0:e.kind==='hours'?e.hours:(estimates[e.kind]??null)}
@@ -29,4 +42,4 @@ export function timelineDays(firstYear,lastYear){
 export function monthWeeks(firstMonth,lastMonth){const [fy,fm]=firstMonth.split('-').map(Number),[ly,lm]=lastMonth.split('-').map(Number);const cursor=new Date(fy,fm-1,1,12),last=new Date(ly,lm,0,12);cursor.setDate(cursor.getDate()-(cursor.getDay()+6)%7);const weeks=[];while(cursor<=last){const days=[];for(let i=0;i<7;i++){days.push(dateKey(cursor));cursor.setDate(cursor.getDate()+1)}weeks.push(days)}return weeks}
 export function reorderProjects(projects,id,targetId,after=false){if(id===targetId)return [...projects];const item=projects.find(p=>p.id===id);if(!item||!projects.some(p=>p.id===targetId))throw Error('找不到要排序的项目');const result=projects.filter(p=>p.id!==id),index=result.findIndex(p=>p.id===targetId);result.splice(index+(after?1:0),0,item);return result}
 
-export function sortProjects(projects,mode='manual',entries=[]){const result=[...projects],deadline=p=>(p.deadlines||[]).filter(d=>!d.done).map(d=>d.date).sort()[0]||'9999';if(mode==='deadline')result.sort((a,b)=>deadline(a).localeCompare(deadline(b)));if(mode==='created')result.sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));if(mode==='updated'){const latest=new Map();for(const e of entries)if(e.date>(latest.get(e.projectId)||''))latest.set(e.projectId,e.date);result.sort((a,b)=>(latest.get(b.id)||'').localeCompare(latest.get(a.id)||''));}return result}
+export function sortProjects(projects,mode='manual',entries=[]){const result=[...projects],deadline=p=>(p.deadlines||[]).filter(d=>!d.done&&!d.cancelled).map(d=>d.date).sort()[0]||'9999';if(mode==='deadline')result.sort((a,b)=>deadline(a).localeCompare(deadline(b)));if(mode==='created')result.sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));if(mode==='updated'){const latest=new Map();for(const e of entries)if(e.date>(latest.get(e.projectId)||''))latest.set(e.projectId,e.date);result.sort((a,b)=>(latest.get(b.id)||'').localeCompare(latest.get(a.id)||''));}return result}

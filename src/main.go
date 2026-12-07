@@ -44,12 +44,15 @@ type Project struct {
 	Deadlines []Deadline `json:"deadlines"`
 }
 type Deadline struct {
-	Note     string `json:"note,omitempty"`
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Date     string `json:"date"`
-	Priority string `json:"priority"`
-	Done     bool   `json:"done"`
+	Note          string `json:"note,omitempty"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Date          string `json:"date"`
+	Priority      string `json:"priority"`
+	Done          bool   `json:"done"`
+	CompletedDate string `json:"completedDate,omitempty"`
+	Cancelled     bool   `json:"cancelled,omitempty"`
+	CancelReason  string `json:"cancelReason,omitempty"`
 }
 type Entry struct {
 	OtherKind  string  `json:"otherKind,omitempty"`
@@ -208,6 +211,9 @@ func validate(s State) error {
 		for _, d := range p.Deadlines {
 			if !validID.MatchString(d.ID) || ds[d.ID] || strings.TrimSpace(d.Name) == "" || !validDate(d.Date) || (d.Priority != "高" && d.Priority != "中" && d.Priority != "低") {
 				return errors.New("截止节点的名称、日期、编号或优先级无效")
+			}
+			if (d.CompletedDate != "" && (!d.Done || !validDate(d.CompletedDate))) || (d.Cancelled && (d.Done || d.CompletedDate != "")) || len(d.CancelReason) > 2000 {
+				return errors.New("任务状态、实际完成日期或取消原因无效")
 			}
 			ds[d.ID] = true
 		}

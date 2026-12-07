@@ -112,7 +112,7 @@ html[data-scheme=dark] .month-week.week-inspected::after{box-shadow:0 0 0 2px #f
 .daily-task input:focus-visible{outline:2px solid var(--green);outline-offset:3px}
 .daily-task .daily-task-copy{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;min-height:26px;padding:0;border:0;background:transparent;box-shadow:none;text-align:left;color:var(--ink);font:400 11px/24px system-ui;white-space:normal;overflow-wrap:anywhere}
 .daily-task-copy small{font:400 9px/1.5 system-ui;color:var(--muted)}
-.daily-task.is-done .daily-task-copy>span{text-decoration:line-through;color:var(--muted)}
+.daily-task.is-done .daily-task-copy .task-name{text-decoration:line-through;color:var(--muted)}
 .daily-task-project{max-width:95px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font:400 9px/1.5 system-ui}
 .deadline-priority-filter{width:auto;max-width:105px;min-height:22px;height:22px;margin:0;padding:0 16px 0 5px;border:0;border-radius:4px;background-color:transparent;color:var(--muted);font:400 9px/22px system-ui;box-shadow:none}
 #inspector-deadline-priority-host{display:flex;align-items:center;margin-left:auto}
