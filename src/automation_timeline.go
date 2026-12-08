@@ -174,6 +174,13 @@ func (a *AutoCollector) handleTimeline(w http.ResponseWriter, r *http.Request) {
 		// Include confirmed evidence too: it remains useful when adjusting the evening allocation.
 		logs, warnings := a.logsChecked()
 		c, _ := a.configSnapshot()
+		originalPaths := map[string]string{}
+		for _, log := range logs {
+			for id, e := range log.Evidence {
+				originalPaths[id] = e.Path
+			}
+		}
+		logs = currentBindingLogs(logs, c, a.log.DeviceID)
 		merged := map[string]AutoEvidence{}
 		devices := map[string]string{}
 		deviceIDs := map[string]string{}
@@ -205,7 +212,12 @@ func (a *AutoCollector) handleTimeline(w http.ResponseWriter, r *http.Request) {
 		stamps := map[string]string{}
 		grouped := map[string][]AutoEvidence{}
 		for _, e := range list {
-			grouped[e.Date] = append(grouped[e.Date], e.AutoEvidence)
+			stable := e.AutoEvidence
+			// A moved path is presentation metadata, not a new observation to review.
+			if path, ok := originalPaths[e.ID]; ok {
+				stable.Path = path
+			}
+			grouped[e.Date] = append(grouped[e.Date], stable)
 		}
 		for date, items := range grouped {
 			raw, _ := json.Marshal(items)

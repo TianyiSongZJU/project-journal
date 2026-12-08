@@ -1,6 +1,5 @@
 /* Device lanes use the same quiet green text, paper surfaces and compact rhythm. */
-:is(.native-windows,.native-mac) .dt-scroll { scrollbar-width:none; scrollbar-gutter:auto; }
-:is(.native-windows,.native-mac) .dt-scroll::-webkit-scrollbar { display:none; width:0; height:0; }
+:is(.native-windows,.native-mac) .dt-scroll {  scrollbar-gutter:auto; }
 :is(.native-windows,.native-mac) .dt-axis-caption { position:relative; z-index:15; height:34px; box-sizing:border-box; padding-top:0; padding-bottom:0; align-items:center; }
 :is(.native-windows,.native-mac) .dt-axis-caption>span,:is(.native-windows,.native-mac) .dt-axis-caption>div { display:flex; flex-direction:row; align-items:center; align-self:center; min-height:24px; line-height:20px; }
 :is(.native-windows,.native-mac) .dt-axis-caption strong { line-height:20px; }
@@ -20,7 +19,7 @@
 .dt-client-menu-heading button.quiet { min-height:24px; height:24px; padding:0 4px; font-size:10px; line-height:24px; color:var(--tone-ink-748768,#748768); border:0; background:transparent; box-shadow:none; }
 .dt-client-menu-heading button:hover { color:var(--green); background:var(--tone-surface-edf1e5,#edf1e5); }
 .dt-client-menu p { margin:3px 0 11px; font-size:9px; line-height:16px; color:var(--tone-ink-939c88,#939c88); }
-.dt-client-options { max-height:234px; overflow-y:auto; scrollbar-width:thin; }
+.dt-client-options { max-height:234px; overflow-y:auto;  }
 .dt-client-options label { display:flex; align-items:center; gap:8px; margin:0; padding:8px 6px; border-radius:5px; cursor:pointer; min-width:0; }
 .dt-client-options label:hover { background:var(--tone-surface-edf1e5,#edf1e5); }
 .dt-client-options input { flex:none; width:13px; height:13px; min-height:0; margin:0; padding:0; accent-color:var(--tone-ink-617d50,#617d50); box-shadow:none; }
@@ -170,8 +169,7 @@
 :is(.native-windows,.native-mac) .inspector-node-copy { flex-direction:row; align-items:baseline; gap:8px; }
 :is(.native-windows,.native-mac) .inspector-node-copy>strong,:is(.native-windows,.native-mac) .inspector-node-copy>span { max-width:100%; font-family:inherit; }
 :is(.native-windows,.native-mac) #inspector-daily-fields>.editor-label { min-height:120px; }
-:is(.native-windows,.native-mac) .month-inspector { overflow-y:auto; scrollbar-width:none; }
-:is(.native-windows,.native-mac) .month-inspector::-webkit-scrollbar { display:none; }
+:is(.native-windows,.native-mac) .month-inspector { overflow-y:auto;  }
 :is(.native-windows,.native-mac) #inspector-daily-fields>.editor-label>span,:is(.native-windows,.native-mac) #inspector-project-fields>.editor-label>span { padding:0 10px; }
 :is(.native-windows,.native-mac) .month-inspector .editor-clear-actions { padding-left:10px; padding-right:10px; }
 :is(.native-windows,.native-mac) .month-inspector textarea,:is(.native-windows,.native-mac) .month-inspector .markdown-preview { padding:10px; border-color:var(--tone-line-e5e8df,#e5e8df); background:var(--tone-surface-f7f8f3,#f7f8f3); border-radius:7px; }

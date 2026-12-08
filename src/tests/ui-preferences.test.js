@@ -53,3 +53,12 @@ test('note heights stay separate by project and surface and survive view-state r
  assert.deepEqual(restored.snapshot().noteHeights,{'project-note:a':320,'inspector-project-note:a':400,'weekly-note':240});
  assert.equal(first.noteHeight('project-note:b'),270);
 });
+
+test('project status partition is on by default and saved independently for each list',()=>{
+ const ui=createUIPreferences();assert.equal(ui.list('filter-project-list').byCompletion,true);
+ ui.saveList('filter-project-list',{...ui.list('filter-project-list'),byCompletion:false});
+ const restored=createUIPreferences();restored.restore(ui.snapshot());
+ assert.equal(restored.list('filter-project-list').byCompletion,false);
+ assert.equal(restored.list('project-list').byCompletion,true);
+ assert.equal(restored.list('filter-project-list').grouped,true);
+});

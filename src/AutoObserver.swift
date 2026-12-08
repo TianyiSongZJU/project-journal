@@ -39,7 +39,10 @@ final class JournalObserver {
  }
 
  func configure(_ config:[String:Any]){
-  let roots=(config["bindings"]as?[[String:Any]] ?? []).compactMap{$0["path"]as?String}
+  let roots=(config["bindings"]as?[[String:Any]] ?? []).compactMap{$0["path"]as?String}.filter{path in
+   var isDirectory:ObjCBool=false
+   return FileManager.default.fileExists(atPath:path,isDirectory:&isDirectory) && isDirectory.boolValue
+  }
   let signature=(try? JSONSerialization.data(withJSONObject:["enabled":config["enabled"] ?? false,"activity":config["activity"] ?? false,"roots":roots,"trusted":AXIsProcessTrusted()],options:.sortedKeys));if signature==lastConfig{onStatus?(lastStatus);post(lastStatus);return};lastConfig=signature
   stop();enabled=config["enabled"]as?Bool ?? false;activityEnabled=config["activity"]as?Bool ?? false
   guard enabled else{let status:[String:Any]=["status":"已暂停","watching":0,"enabled":false,"activityEnabled":activityEnabled];lastStatus=status;onStatus?(status);post(status);return}
