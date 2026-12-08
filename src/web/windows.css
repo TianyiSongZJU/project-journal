@@ -65,6 +65,20 @@ dialog h2 { font-family:inherit; }
 .native-windows main:has(>.windows-titlebar){padding-top:0}
 .native-windows :is(#month-inspector,#weekly-workspace){scrollbar-width:none;scrollbar-gutter:auto}
 .native-windows :is(#month-inspector,#weekly-workspace)::-webkit-scrollbar{display:none}
+/* Let the annual page scroll when a nested panel has reached its boundary. */
+.native-windows :is(#weekly-workspace,#weekly-overview-list){overscroll-behavior-y:auto}
+/* Keep the resize grip inside the content edge, away from the scroll track. */
+.native-windows .markdown-editor.has-note-height{--note-scroll-inset:0px!important}
+.native-windows .note-height-grip{inset-inline-end:3px}
+.native-windows .markdown-editor.has-note-height>:is(.markdown-live,textarea)::-webkit-scrollbar-track{margin-bottom:23px}
+.native-windows .windows-image-viewer{
+ position:fixed;inset:0;margin:0;width:100vw;height:100dvh;
+ max-width:none;max-height:none;padding:36px;border:0;border-radius:0;
+ background:color-mix(in srgb,var(--panel) 96%,transparent);box-sizing:border-box;
+}
+.native-windows .windows-image-viewer[open]{display:grid;place-items:center}
+.windows-image-viewer>img{display:block;max-width:100%;max-height:calc(100dvh - 72px);object-fit:contain}
+.windows-image-viewer>button{position:absolute;right:12px;top:10px;width:30px;height:30px;padding:0;font:24px/1 system-ui;color:var(--ink);background:var(--panel)}
 .native-windows .workspace-header.windows-titlebar{
   top:0;
   justify-content:flex-start;

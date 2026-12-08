@@ -33,3 +33,4 @@ for(const [action,label,path] of [
 }
 header.append(controls);
 header.classList.add('windows-titlebar');
+import './windows-notes.js';
