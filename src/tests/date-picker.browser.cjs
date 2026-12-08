@@ -12,7 +12,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.addInitScript(platform=>{const mac=platform==='mac';window.journalMacHost=mac;window.journalWindowsHost=!mac;addEventListener('DOMContentLoaded',()=>{
    document.documentElement.classList.add(mac?'native-mac':'native-windows');
    const css=document.createElement('link');css.rel='stylesheet';css.href=mac?'macos.css':'windows.css';document.head.append(css);
-  })});
+  })},process.env.JOURNAL_PLATFORM||'mac');
   await page.goto(session.url+'/?token='+session.token);await page.waitForFunction(()=>window.journalViewReady);
   await page.evaluate(async()=>{
    const envelope=await(await fetch('/api/state')).json();

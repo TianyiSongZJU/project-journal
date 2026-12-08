@@ -12,7 +12,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.addInitScript(platform=>{const mac=platform==='mac';window.journalMacHost=mac;window.journalWindowsHost=!mac;addEventListener('DOMContentLoaded',()=>{
    document.documentElement.classList.add(mac?'native-mac':'native-windows');
    const css=document.createElement('link');css.rel='stylesheet';css.href=mac?'macos.css':'windows.css';document.head.append(css);
-  })});
+  })},process.env.JOURNAL_PLATFORM||'mac');
   await page.goto(session.url+'/?token='+session.token);await page.waitForFunction(()=>window.journalViewReady);
   await page.evaluate(async()=>{
    const envelope=await(await fetch('/api/state')).json();
@@ -29,6 +29,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
    if(!response.ok)throw Error(await response.text());
   });
   await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.locator('#windows-launch-surface').waitFor({state:'detached'});
   const year=page.locator('#year-calendar'),band=year.locator('.year-week-range'),panel=page.locator('#distribution-panel');
   const cell=date=>year.locator('.heat-day[data-date="'+date+'"]');
   await cell('2026-11-30').scrollIntoViewIfNeeded();
