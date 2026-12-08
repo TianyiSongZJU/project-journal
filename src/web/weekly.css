@@ -12,8 +12,9 @@
 .weekly-stepper svg,.weekly-add-goal svg,.weekly-goal button svg{display:block;flex:none;width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 html[data-highlights="on"] #weekly-workspace{box-shadow:inset 0 1px 0 var(--surface-sheen)}
 .weekly-note-section{display:flex;flex:1;flex-direction:column}.weekly-note-section>.editor-label{display:flex;flex:1;flex-direction:column;gap:0}
-/* Weekly writing shares the monthly inspector; the calendar keeps its seven columns. */
-.month-rail{position:relative;min-height:100%;padding-bottom:30px;box-sizing:border-box}
+/* Stretch the rail to the week without a cyclic percentage minimum.
+   WebKit otherwise retains the wider week height after the split narrows. */
+.month-rail{position:relative;min-height:0;padding-bottom:30px;box-sizing:border-box}
 .week-journal-trigger{display:grid;place-items:center;position:absolute;bottom:5px;left:0;width:27px;height:27px;min-height:27px;padding:5px;border:0;border-radius:7px;background:transparent;color:var(--muted);box-shadow:none;opacity:0;transition:opacity .15s,background .15s}
 .week-journal-trigger svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .month-week:hover .week-journal-trigger,.month-week:focus-within .week-journal-trigger,.week-journal-trigger.has-content,.week-journal-trigger[aria-pressed=true]{opacity:1}
