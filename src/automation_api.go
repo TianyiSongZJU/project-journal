@@ -72,7 +72,7 @@ func (a *AutoCollector) handle(w http.ResponseWriter, r *http.Request) bool {
 		a.mu.Lock()
 		stats := a.stats
 		a.mu.Unlock()
-		autoJSON(w, map[string]any{"config": c, "configRevision": cr, "bindingIssues": autoBindingIssues(c), "drafts": autoDrafts(st, a.logs(), c), "stats": effectiveAutoStats(c, stats), "revision": rev, "deviceId": a.log.DeviceID, "platform": runtime.GOOS})
+		autoJSON(w, map[string]any{"config": c, "configRevision": cr, "bindingIssues": autoBindingIssues(c), "drafts": autoDrafts(st, currentBindingLogs(a.logs(), c, a.log.DeviceID), c), "stats": effectiveAutoStats(c, stats), "revision": rev, "deviceId": a.log.DeviceID, "platform": runtime.GOOS})
 	case "/api/auto/config":
 		if r.Method != "PUT" {
 			w.WriteHeader(405)
@@ -106,8 +106,43 @@ func (a *AutoCollector) handle(w http.ResponseWriter, r *http.Request) bool {
 			autoFail(w, errors.New("先给项目绑定资料文件夹"), 400)
 			return true
 		}
+		var request struct {
+			ProjectID      string   `json:"projectId"`
+			ProjectIDs     []string `json:"projectIds"`
+			ReplaceRunning bool     `json:"replaceRunning"`
+		}
+		if r.ContentLength != 0 {
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&request); err != nil {
+				autoFail(w, err, 400)
+				return true
+			}
+		}
+		projects := map[string]bool{}
+		if len(request.ProjectIDs) > 100 {
+			autoFail(w, errors.New("每次最多核对100个项目"), 400)
+			return true
+		}
+		for _, id := range request.ProjectIDs {
+			projects[id] = true
+		}
+		if request.ProjectID != "" {
+			projects[request.ProjectID] = true
+		}
+		for id := range projects {
+			found := false
+			for _, binding := range c.Bindings {
+				if binding.ProjectID == id {
+					found = true
+					break
+				}
+			}
+			if !found {
+				autoFail(w, errors.New("所选项目尚未绑定资料夹"), 400)
+				return true
+			}
+		}
 		a.mu.Lock()
-		if strings.HasPrefix(a.stats.Status, "正在") {
+		if strings.HasPrefix(a.stats.Status, "正在") && len(projects) == 0 && !request.ReplaceRunning {
 			a.mu.Unlock()
 			autoFail(w, errors.New("正在核对文件，请稍候"), 409)
 			return true
@@ -119,7 +154,7 @@ func (a *AutoCollector) handle(w http.ResponseWriter, r *http.Request) bool {
 		a.scanCancel = cancel
 		a.stats.Status = "正在核对文件日期"
 		a.mu.Unlock()
-		go a.scan(true, cancel)
+		go a.scanSelectedProjects(true, cancel, projects)
 		autoJSON(w, map[string]bool{"ok": true})
 	case "/api/auto/edit":
 		if r.Method != "POST" {
@@ -260,7 +295,7 @@ func (a *AutoCollector) review(req AutoReviewRequest) (State, string, error) {
 		return State{}, "", errConflict
 	}
 	config, _ := a.configSnapshot()
-	drafts := autoDrafts(st, logs, config)
+	drafts := autoDrafts(st, currentBindingLogs(logs, config, a.log.DeviceID), config)
 	lookup := map[string]AutoDraft{}
 	for _, d := range drafts {
 		lookup[d.ID] = d

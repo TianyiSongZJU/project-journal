@@ -1,8 +1,8 @@
 import './manual-colors.js';
 // Device-local presentation preferences. Never store editor contents or open menus here.
 const listKeys=new Set(['project-list','filter-project-list','record-project','inspector-project','dt-default-project','timeline-project','project-picker']);
-const flagKeys=new Set(['deadlineCancelled','deadlineGrouped','reviewDone','reviewCompletedProjects','projectDone','projectEmptyRecords','inspectorDone','foldersGrouped','foldersCompleted','highlights','dayTasksDone','weeklyGoalsDone','monthDetails','monthDeadlines','monthProjects','monthWide']);
-const panelKeys=new Set(['year.distribution','year.deadlines','year.weekly','project.deadlines','project.records','auto.advanced','auto.history']);
+const flagKeys=new Set(['reviewPending','projectPending','inspectorPending','dayTasksPending','weeklyGoalsPending','rangeGrouped','deadlineCancelled','deadlineGrouped','reviewDone','reviewCompletedProjects','projectDone','projectEmptyRecords','inspectorDone','foldersGrouped','foldersCompleted','highlights','dayTasksDone','weeklyGoalsDone','monthDetails','monthDeadlines','monthProjects','monthWide']);
+const panelKeys=new Set(['year.distribution','year.rangeDeadlines','year.rangeWeekly','year.deadlines','year.weekly','project.deadlines','project.records','auto.advanced','auto.history']);
 const object=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:{};
 export const noteHeightRange={min:160,max:1200};
 function validNoteHeight(key,height,ids){
@@ -15,7 +15,7 @@ export function sanitizeUIPreferences(raw={},ids){
  raw=object(raw);const out={lists:{},flags:{},panels:{}};
  for(const [key,value] of Object.entries(object(raw.lists))){
   if(!listKeys.has(key))continue;const v=object(value),item={};
-  for(const field of ['grouped','completed'])if(typeof v[field]==='boolean')item[field]=v[field];
+  for(const field of ['grouped','completed','byCompletion'])if(typeof v[field]==='boolean')item[field]=v[field];
   if(Array.isArray(v.folded))item.folded=[...new Set(v.folded.filter(x=>typeof x==='string'&&x.length<=160))].slice(0,32);
   out.lists[key]=item;
  }
@@ -38,8 +38,8 @@ export function createUIPreferences(){
   noteHeight(key){return value.noteHeights?.[key]},setNoteHeight(key,height){if(validNoteHeight(key,height)){value.noteHeights??={};write('noteHeights',key,height)}},
   flag(key,fallback=false){return value.flags[key]??fallback},setFlag(key,next){if(flagKeys.has(key))write('flags',key,!!next)},
   panel(key,fallback=false){return value.panels[key]??fallback},setPanel(key,next){if(panelKeys.has(key)||key.startsWith('folder.'))write('panels',key,!!next)},
-  list(key){const v=value.lists[key]||{};return {grouped:v.grouped??true,completed:v.completed??false,folded:new Set(v.folded||[])}},
-  saveList(key,ui){if(!listKeys.has(key))return;const item=sanitizeUIPreferences({lists:{[key]:{grouped:ui.grouped,completed:ui.completed,folded:[...ui.folded]}}}).lists[key];write('lists',key,item)}
+  list(key){const v=value.lists[key]||{};return {grouped:v.grouped??true,byCompletion:v.byCompletion??true,completed:v.completed??false,folded:new Set(v.folded||[])}},
+  saveList(key,ui){if(!listKeys.has(key))return;const item=sanitizeUIPreferences({lists:{[key]:{grouped:ui.grouped,byCompletion:ui.byCompletion,completed:ui.completed,folded:[...ui.folded]}}}).lists[key];write('lists',key,item)}
  };
 }
 export const uiPreferences=createUIPreferences();

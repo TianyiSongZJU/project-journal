@@ -40,14 +40,15 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   };
   await drag('2026-11-30','2026-12-14');
   assert.equal(await panel.getAttribute('data-range'),'2026-11-30/2026-12-20');
-  assert(await panel.evaluate(el=>el.open));
+  assert(await panel.evaluate(el=>el.open));assert(await page.locator('#year-range-summary').isVisible());assert(!(await page.locator('#month-inspector').isVisible()));assert.equal(await page.locator('.year-range-bar').count(),3);assert.match(await page.locator('#year-range-summary').textContent(),/9/);
   assert(await year.locator('.heat-grid').evaluate(el=>el.classList.contains('has-range-highlight')));
   assert.equal(await page.locator('#distribution .distribution-row').count(),2);
   assert.match(await page.locator('#distribution').textContent(),/5h/);
   assert.match(await page.locator('#distribution').textContent(),/4h/);
+  if(process.env.JOURNAL_UI_SHOTS){fs.mkdirSync(process.env.JOURNAL_UI_SHOTS,{recursive:true});await page.screenshot({path:path.join(process.env.JOURNAL_UI_SHOTS,'year-range.png')});await page.emulateMedia({colorScheme:'dark'});await page.screenshot({path:path.join(process.env.JOURNAL_UI_SHOTS,'year-range-dark.png')});await page.emulateMedia({colorScheme:'light'})}
   assert(!(await page.locator('#weekly-workspace').isVisible()));
   assert(!(await page.locator('#batch-bar').isVisible()));
-  await page.locator('#distribution-by-group').click();
+  assert(!(await panel.isVisible()));
   await page.waitForTimeout(500);
   assert.equal(await panel.getAttribute('data-range'),'2026-11-30/2026-12-20');
   await cell('2026-12-28').scrollIntoViewIfNeeded();
@@ -59,16 +60,17 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.equal(await panel.getAttribute('data-range'),'2026-12-21/2026-12-27');
   await band.press('Shift+ArrowRight');
   assert.equal(await panel.getAttribute('data-range'),'2026-12-21/2027-01-03');
-  await page.locator('#clear-week-range').click();
+  await band.press('Escape');
   assert.equal(await panel.getAttribute('data-range'),'');
   assert(!(await year.locator('.heat-grid').evaluate(el=>el.classList.contains('has-range-highlight'))));
   await cell('2026-11-30').scrollIntoViewIfNeeded();
   await drag('2026-11-30','2026-12-14');
   await cell('2026-12-07').click();
-  assert.equal(await panel.getAttribute('data-range'),'');
+  assert.equal(await panel.getAttribute('data-range'),'');assert(await page.locator('#month-inspector').isVisible());
+  await page.locator('#inspector-day-total').hover();await page.locator('#tooltip .tooltip-entry').first().waitFor();assert.equal(await page.locator('#tooltip .tooltip-ddl').count(),0);
   await drag('2026-11-30','2026-12-14');
   await band.press('Escape');
-  assert.equal(await panel.getAttribute('data-range'),'');
+  assert.equal(await panel.getAttribute('data-range'),'');assert.match(await page.locator('#inspector-date-title').getAttribute('aria-label'),/^2026-12-07/);
   await drag('2026-11-30','2026-12-14');
   const prior=await panel.getAttribute('data-range'),box=await year.boundingBox(),header=await band.boundingBox();
   const at=await cell('2026-12-07').boundingBox();

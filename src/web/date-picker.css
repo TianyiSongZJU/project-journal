@@ -54,3 +54,10 @@
 .shared-calendar .calendar-day-grid>.is-today{display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:15px}
 .shared-calendar .calendar-day-grid>.is-today::after{display:none}
 .calendar-today-label{color:inherit;font-size:8px;font-weight:600;line-height:10px;letter-spacing:.05em}
+
+/* Navigation controls size the text and calendar icon as one typographic unit. */
+#month-label>.shared-date-control,.dt-navigation>.shared-date-control,.tr-date-fields .tr-date-input .shared-date-control{font:500 13px/28px var(--sans,-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif);width:calc(10ch + 30px)}
+#month-label>.shared-date-control{width:calc(7ch + 30px)}
+.tr-date-fields:has(.shared-date-control){grid-template-columns:20px max-content 8px max-content 20px;gap:2px}
+#month-label .shared-date-input,.dt-navigation .shared-date-control>.shared-date-input,.tr-date-fields .tr-date-input .shared-date-input{box-sizing:border-box;font:inherit!important;letter-spacing:0!important;padding-left:4px!important;padding-right:26px!important;text-align:left!important}
+#month-label .date-picker-trigger,.dt-navigation .date-picker-trigger,.tr-date-fields .date-picker-trigger{right:1px}

@@ -524,12 +524,30 @@ func (a *AutoCollector) restartWithScan(scan bool) {
 	}
 }
 func (a *AutoCollector) scan(history bool, cancel <-chan struct{}) {
+	a.scanProjects(history, cancel, "")
+}
+func (a *AutoCollector) scanProjects(history bool, cancel <-chan struct{}, projectID string) {
+	var projects map[string]bool
+	if projectID != "" {
+		projects = map[string]bool{projectID: true}
+	}
+	a.scanSelectedProjects(history, cancel, projects)
+}
+func (a *AutoCollector) scanSelectedProjects(history bool, cancel <-chan struct{}, projects map[string]bool) {
 	c, _ := a.configSnapshot()
 	a.mu.Lock()
 	a.stats.Scans++
 	a.stats.Status = "正在核对文件日期"
 	a.mu.Unlock()
 	for _, root := range c.Bindings {
+		if len(projects) > 0 && !projects[root.ProjectID] {
+			continue
+		}
+		select {
+		case <-cancel:
+			return
+		default:
+		}
 		if !availableBindingFolder(root.Path) {
 			continue
 		}
@@ -558,7 +576,16 @@ func (a *AutoCollector) scan(history bool, cancel <-chan struct{}) {
 			return nil
 		})
 	}
+	select {
+	case <-cancel:
+		return
+	default:
+	}
 	a.mu.Lock()
+	if a.scanCancel != nil && a.scanCancel != cancel {
+		a.mu.Unlock()
+		return
+	}
 	if a.config.Enabled {
 		a.stats.Status = "监听中"
 	} else {
@@ -621,6 +648,9 @@ func (a *AutoCollector) inspectFile(path string, history, scan bool) {
 		}
 		id := a.log.DeviceID + "/" + date + "/" + shortHash(identityKey)
 		previous := a.log.Evidence[id]
+		if history && previous.ID != "" && previous.Stamp == stamp {
+			continue
+		}
 		item := AutoEvidence{RelativePath: filepath.ToSlash(relative), ID: id, Date: date, ProjectID: binding.ProjectID, Kind: "file", Name: info.Name(), Path: path, Stamp: stamp, At: when.UTC().Format(time.RFC3339Nano), Source: source}
 		item.Touches = previous.Touches
 		observed := time.Now()
@@ -733,7 +763,10 @@ func (a *AutoCollector) matchActivityEvidence(v AutoActivity, c AutoConfig) (str
 		}
 		for _, b := range c.Bindings {
 			if strings.HasPrefix(key, b.ProjectID+"/") && under(strings.TrimPrefix(key, b.ProjectID+"/"), b.Path) {
-				matched[b.ProjectID] = true
+				file := strings.TrimPrefix(key, b.ProjectID+"/")
+				if info, err := os.Stat(file); err == nil && info.Mode().IsRegular() {
+					matched[b.ProjectID] = true
+				}
 			}
 		}
 	}
@@ -1180,7 +1213,7 @@ func (a *AutoCollector) saveEdit(edit AutoEdit) error {
 	}
 	found := false
 	config, _ := a.configSnapshot()
-	for _, d := range autoDrafts(st, a.logs(), config) {
+	for _, d := range autoDrafts(st, currentBindingLogs(a.logs(), config, a.log.DeviceID), config) {
 		if d.ID == edit.ID {
 			found = true
 			break

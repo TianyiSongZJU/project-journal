@@ -1,0 +1,16 @@
+/* Shared scrollbar component. Geometry/layout stays with each scroll container. */
+:root{--scrollbar-size:6px;--scrollbar-thumb:color-mix(in srgb,var(--muted) 36%,transparent);--scrollbar-thumb-hover:color-mix(in srgb,var(--muted) 58%,transparent)}
+html,html *{scrollbar-width:thin!important;scrollbar-color:var(--scrollbar-thumb) transparent!important}
+@supports selector(::-webkit-scrollbar){
+ html,html *{scrollbar-width:auto!important;scrollbar-color:auto!important}
+ html::-webkit-scrollbar,html *::-webkit-scrollbar{display:block;width:calc(var(--scrollbar-size) + var(--scrollbar-inline-inset,0px));height:var(--scrollbar-size);background:transparent}
+ html::-webkit-scrollbar-track,html *::-webkit-scrollbar-track,html *::-webkit-scrollbar-track-piece,html::-webkit-scrollbar-corner,html *::-webkit-scrollbar-corner{background:transparent!important;background-image:none!important;border:0!important;box-shadow:none!important}
+ html::-webkit-scrollbar-thumb,html *::-webkit-scrollbar-thumb{min-height:24px;min-width:24px;border:1px solid transparent!important;border-right-width:calc(1px + var(--scrollbar-inline-inset,0px))!important;border-radius:8px!important;background:var(--scrollbar-thumb)!important;background-image:none!important;background-clip:padding-box!important;box-shadow:none!important}
+ html::-webkit-scrollbar-thumb:hover,html *::-webkit-scrollbar-thumb:hover{background-color:var(--scrollbar-thumb-hover)!important}
+ html::-webkit-scrollbar-button,html *::-webkit-scrollbar-button{display:none!important;width:0!important;height:0!important}
+}
+/* Preserve deliberately invisible viewport bars while allowing wheel/trackpad scrolling. */
+html :is(main,.year-scroll,.month-scroll,.tr-days,.month-project-rows),html:is(.native-mac,.native-windows) :is(.dt-scroll,.month-inspector),html .month-view .review-analytics .fold-content{scrollbar-width:none!important;scrollbar-gutter:auto}
+html :is(main,.year-scroll,.month-scroll,.tr-days,.month-project-rows)::-webkit-scrollbar,html:is(.native-mac,.native-windows) :is(.dt-scroll,.month-inspector)::-webkit-scrollbar,html .month-view .review-analytics .fold-content::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
+/* Note borders retain their existing visual inset in both rich-text and source mode. */
+#month-inspector .markdown-editor.has-note-height>:is(.markdown-live,textarea){--scrollbar-inline-inset:var(--note-scroll-inset,0px)}

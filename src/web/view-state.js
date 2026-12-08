@@ -13,7 +13,7 @@ export function sanitizeViewState(raw={},ids=[]){
  for(const key of ['date','rangeStart','rangeEnd','weeklyDate'])if(validViewDate(raw[key]))out[key]=raw[key];
  if(raw.mode==='weekly'&&out.weeklyDate)out.viewMonth=out.weeklyDate.slice(0,7);
  for(const key of ['currentProject','inspectorProject'])out[key]=ids.includes(raw[key])?raw[key]:null;
- out.inspectorTab=raw.inspectorTab==='note'?'note':'daily';out.totalUnit=raw.totalUnit==='days'?'days':'hours';out.reviewDeselected=raw.reviewDeselected===true;
+ out.inspectorTab=raw.inspectorTab==='note'?'note':'daily';out.totalUnit=raw.totalUnit==='days'?'days':'hours';out.reviewDeselected=raw.reviewDeselected===true;out.inspectedExplicit=raw.inspectedExplicit===true;
  out.filterIds=Array.isArray(raw.filterIds)?[...new Set(raw.filterIds.filter(id=>ids.includes(id)))]:[];
  out.scroll={};for(const key of ['main','year','month'])if(finite(raw.scroll?.[key],0,1e7))out.scroll[key]=raw.scroll[key];
  out.timeReview=sanitizeTimeReview(raw.timeReview,dateKey(new Date()));

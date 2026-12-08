@@ -1,4 +1,4 @@
-import {setChecklistAvailability} from './checklist-controls.js';
+import {setChecklistAvailability,setChecklistToggle} from './checklist-controls.js';
 import {priorityMatches} from './deadline-priority.js';
 // Reorganize existing controls in the native desktop presentation.
 // Keep IDs, event handlers, editor contents and persisted data intact.
@@ -25,9 +25,9 @@ export function refineDesktopProject(project) {
   const priority=$('#project-deadline-priority')?.value||'all';
   const info=projectNodeOverview({...project,deadlines:project.deadlines.filter(d=>priorityMatches(d,priority))});
   setChecklistAvailability(toggle,info.done);
-  toggle.textContent=(toggle.getAttribute('aria-pressed')==='true'?'收起已完成':'显示已完成')+(info.done?' '+info.done:'');
+  setChecklistToggle(toggle,{show:toggle.getAttribute('aria-pressed')==='true',count:info.done});
   const meta=summary.querySelector('.fold-meta');
-  meta.textContent=info.pending?info.pending+' 个待完成':'';
+  meta.textContent=info.pending?'待办 '+info.pending:'';
   let empty=panel.querySelector('.win-deadline-empty');
   if(!empty){empty=document.createElement('p');empty.className='win-deadline-empty';panel.querySelector('.fold-content').append(empty);}
   panel.querySelector('.fold-content>.empty')?.remove();
@@ -52,10 +52,10 @@ export function refineDesktopNodes(project) {
   section.dataset.projectId=project.id;
   const info=projectNodeOverview({...project,deadlines:project.deadlines.filter(d=>priorityMatches(d,$('#inspector-deadline-priority')?.value||'all'))});
   const cancelled=project.deadlines.filter(d=>d.cancelled&&priorityMatches(d,$('#inspector-deadline-priority')?.value||'all')).length;
-  section.querySelector('.win-node-count').textContent=info.pending?info.pending+' 个待完成':info.done?'全部完成':cancelled?'有 '+cancelled+' 项已取消':project.deadlines.length?'当前筛选无节点':'未设置';
+  section.querySelector('.win-node-count').textContent=info.pending?'待办 '+info.pending:info.done?'全部完成':cancelled?'已取消 '+cancelled:project.deadlines.length?'当前筛选无节点':'未设置';
   panel.hidden=!panel.querySelector('.inspector-project-node');
   const toggle=$('#inspector-show-done-deadlines');
-  toggle.textContent=(toggle.getAttribute('aria-pressed')==='true'?'\u6536\u8d77\u5df2\u5b8c\u6210':'显示已完成')+(info.done?' '+info.done:'');
+  setChecklistToggle(toggle,{show:toggle.getAttribute('aria-pressed')==='true',count:info.done});
 }
 
 export function refineDesktopInspector(project) {

@@ -12,7 +12,7 @@ const paths={
   edit:'<path d="m4 13 9-9 3 3-9 9-4 1zM11 6l3 3"/>'
 };
 export const desktopIcon=name=>`<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">${paths[name]||paths.saved}</svg>`;
-export const saveState=text=>/失败|错误|冲突|未保存/.test(text)?'error':/保存中|正在/.test(text)?'saving':'saved';
+export const saveState=text=>/失败|错误|冲突/.test(text)?'error':/尚未保存/.test(text)?'pending':/未保存/.test(text)?'error':/保存中|正在/.test(text)?'saving':'saved';
 const saveMotions=new WeakMap();
 const params={amplitude:3.6, period:1, variation:85, ends:70, roundness:52, sweep:85};
 const left = 4.3, knee = 8, right = 15.7;
@@ -144,7 +144,7 @@ function advanceSaveMotion(motion, time) {
 
 
 function setStaticSavePath(path,state){
-  path.setAttribute('d',state==='error'?errorPath:state==='saving'?line:check);
+  path.setAttribute('d',state==='error'?errorPath:state==='saving'||state==='pending'?line:check);
 }
 
 function animateSavePath(element,path,state,previousState,reducedMotion){
@@ -157,7 +157,7 @@ function animateSavePath(element,path,state,previousState,reducedMotion){
   }
 
   const motion=newMotion(now);
-  if(previousState==='saving'){
+  if(previousState==='saving'||previousState==='pending'){
     for(const point of motion.points){
       point.x=point.lineX;
       point.y=10;
@@ -208,6 +208,9 @@ export function renderDesktopSaveStatus(element,text){
     element._alignNoteHeader?.();
   }else if(next===previous)return;
 
+  let pending=element.querySelector('.note-pending-label');
+  if(!pending){pending=document.createElement('span');pending.className='note-pending-label';pending.textContent='\u5f85\u4fdd\u5b58';element.append(pending)}
+  pending.hidden=next!=='pending';
   element.dataset.state=next;
   icon.setAttribute('viewBox',next==='error'?'1 2 18 16':'2 2 16 16');
   const path=icon.firstElementChild;
