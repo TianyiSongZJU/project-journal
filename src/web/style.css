@@ -896,3 +896,6 @@ button.inspector-due-row:focus-visible{outline:1px solid var(--green);outline-of
 .deadline-item .deadline-card-heading>.task-result{width:auto;flex:0 1 auto;max-width:45%;margin:0}
 
 #deadline-dialog .deadline-outcome-fields .shared-date-input{padding-right:34px}
+
+.auto-folder-project .auto-binding-issue{grid-column:1/-1;font:400 10px/1.5 system-ui;color:var(--clay);margin:0 0 3px}
+.auto-folder-project .auto-binding-row.is-unavailable .auto-binding-path{border-color:color-mix(in srgb,var(--clay) 45%,var(--line))}

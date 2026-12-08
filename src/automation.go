@@ -405,13 +405,33 @@ func (a *AutoCollector) saveConfig(c AutoConfig, base string) error {
 		if !filepath.IsAbs(b.Path) {
 			return errors.New("请填写文件夹的完整路径")
 		}
-		p, e := filepath.EvalSymlinks(b.Path)
-		if e != nil {
-			return fmt.Errorf("文件夹不可用：%s", b.Path)
+		retained := false
+		for _, saved := range old.Bindings {
+			if saved.ProjectID == b.ProjectID && pathKey(saved.Path) == pathKey(b.Path) {
+				retained = true
+				break
+			}
 		}
-		info, e := os.Stat(p)
-		if e != nil || !info.IsDir() {
-			return fmt.Errorf("请选择文件夹：%s", b.Path)
+		if !retained {
+			for _, move := range moves {
+				if move.ProjectID == b.ProjectID && pathKey(move.To) == pathKey(b.Path) {
+					retained = true
+					break
+				}
+			}
+		}
+		p, pathErr := filepath.EvalSymlinks(b.Path)
+		if pathErr != nil {
+			if !retained {
+				return fmt.Errorf("文件夹不可用：%s", b.Path)
+			}
+			// An offline, unchanged binding must not prevent repairing another project.
+			p = filepath.Clean(b.Path)
+		}
+		if info, statErr := os.Stat(p); statErr != nil || !info.IsDir() {
+			if !retained {
+				return fmt.Errorf("请选择文件夹：%s", b.Path)
+			}
 		}
 		key := pathKey(p)
 		if seen[key] {
@@ -510,6 +530,9 @@ func (a *AutoCollector) scan(history bool, cancel <-chan struct{}) {
 	a.stats.Status = "正在核对文件日期"
 	a.mu.Unlock()
 	for _, root := range c.Bindings {
+		if !availableBindingFolder(root.Path) {
+			continue
+		}
 		_ = filepath.WalkDir(root.Path, func(path string, d fs.DirEntry, err error) error {
 			select {
 			case <-cancel:

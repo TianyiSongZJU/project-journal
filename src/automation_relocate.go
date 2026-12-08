@@ -42,6 +42,7 @@ func rebaseFolderPath(path, from, to string) (string, bool) {
 // Only a saved binding can establish a lineage. Caller-supplied identity roots are ignored.
 func prepareFolderMoves(c *AutoConfig, old AutoConfig) ([]folderMove, error) {
 	explicit := []folderMove{}
+	unavailable := []folderMove{}
 	for _, b := range c.Bindings {
 		if b.RelocateFrom == "" {
 			continue
@@ -58,12 +59,31 @@ func prepareFolderMoves(c *AutoConfig, old AutoConfig) ([]folderMove, error) {
 		}
 		target, e := filepath.EvalSymlinks(b.Path)
 		if e != nil {
-			return nil, fmt.Errorf("新资料夹不可用：%s", b.Path)
+			unavailable = append(unavailable, folderMove{b.ProjectID, b.RelocateFrom, resolveFolderAncestors(b.Path)})
+			continue
 		}
 		if pathKey(target) != pathKey(b.RelocateFrom) && under(target, resolveFolderAncestors(b.RelocateFrom)) {
 			return nil, errors.New("请重新选择移动或改名后的同一层级资料夹，不要选择原资料夹的子文件夹")
 		}
 		explicit = append(explicit, folderMove{b.ProjectID, b.RelocateFrom, target})
+	}
+	// Relocating a parent also rebases saved child bindings. A missing child is
+	// retained as unavailable, rather than blocking repair of the valid parent.
+	for _, candidate := range unavailable {
+		var parent *folderMove
+		for i := range explicit {
+			move := &explicit[i]
+			if pathKey(candidate.From) != pathKey(move.From) && under(candidate.From, move.From) && (parent == nil || len(move.From) > len(parent.From)) {
+				parent = move
+			}
+		}
+		if parent == nil {
+			return nil, fmt.Errorf("新资料夹不可用：%s", candidate.To)
+		}
+		target, ok := rebaseFolderPath(candidate.From, parent.From, parent.To)
+		if !ok || pathKey(target) != pathKey(candidate.To) {
+			return nil, fmt.Errorf("新资料夹不可用：%s", candidate.To)
+		}
 	}
 	moves := []folderMove{}
 	for i, b := range c.Bindings {

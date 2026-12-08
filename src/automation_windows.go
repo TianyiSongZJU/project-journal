@@ -28,6 +28,9 @@ func startAutoPlatform(a *AutoCollector, c AutoConfig) func() {
 	}
 	var wg sync.WaitGroup
 	for _, b := range c.Bindings {
+		if !availableBindingFolder(b.Path) {
+			continue
+		}
 		root := b.Path
 		wg.Add(1)
 		go func() { defer wg.Done(); watchDirectory(a, root, stop) }()

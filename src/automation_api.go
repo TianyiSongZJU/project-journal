@@ -55,7 +55,7 @@ func (a *AutoCollector) handle(w http.ResponseWriter, r *http.Request) bool {
 		a.mu.Lock()
 		stats := a.stats
 		a.mu.Unlock()
-		autoJSON(w, map[string]any{"config": c, "configRevision": cr, "stats": effectiveAutoStats(c, stats), "platform": runtime.GOOS})
+		autoJSON(w, map[string]any{"config": c, "configRevision": cr, "bindingIssues": autoBindingIssues(c), "stats": effectiveAutoStats(c, stats), "platform": runtime.GOOS})
 	case "/api/auto":
 		if r.Method != "GET" {
 			w.WriteHeader(405)
@@ -72,7 +72,7 @@ func (a *AutoCollector) handle(w http.ResponseWriter, r *http.Request) bool {
 		a.mu.Lock()
 		stats := a.stats
 		a.mu.Unlock()
-		autoJSON(w, map[string]any{"config": c, "configRevision": cr, "drafts": autoDrafts(st, a.logs(), c), "stats": effectiveAutoStats(c, stats), "revision": rev, "deviceId": a.log.DeviceID, "platform": runtime.GOOS})
+		autoJSON(w, map[string]any{"config": c, "configRevision": cr, "bindingIssues": autoBindingIssues(c), "drafts": autoDrafts(st, a.logs(), c), "stats": effectiveAutoStats(c, stats), "revision": rev, "deviceId": a.log.DeviceID, "platform": runtime.GOOS})
 	case "/api/auto/config":
 		if r.Method != "PUT" {
 			w.WriteHeader(405)
@@ -95,7 +95,7 @@ func (a *AutoCollector) handle(w http.ResponseWriter, r *http.Request) bool {
 			return true
 		}
 		c, cr := a.configSnapshot()
-		autoJSON(w, map[string]any{"config": c, "configRevision": cr})
+		autoJSON(w, map[string]any{"config": c, "configRevision": cr, "bindingIssues": autoBindingIssues(c)})
 	case "/api/auto/scan":
 		if r.Method != "POST" {
 			w.WriteHeader(405)
