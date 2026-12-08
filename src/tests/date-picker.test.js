@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {normalizeCalendarValue,calendarMonthDays} from '../web/date-picker.js';
+test('typed dates normalize separators and reject invalid days',()=>{
+ for(const value of ['2026-2-3','2026/02/03','2026.2.3','20260203'])assert.equal(normalizeCalendarValue(value),'2026-02-03');
+ assert.equal(normalizeCalendarValue('2026/2','month'),'2026-02');
+ assert.equal(normalizeCalendarValue('202602','month'),'2026-02');
+ for(const value of ['2026-02-29','2026-13-01','2026-04-31','2026-2',''])assert.equal(normalizeCalendarValue(value),'');
+ assert.equal(normalizeCalendarValue('2028-02-29'),'2028-02-29');
+});
+test('month grid starts Monday and includes complete weeks',()=>{
+ const days=calendarMonthDays('2026-12');
+ assert.equal(days[0],'2026-11-30');
+ assert.equal(days.length,42);
+ assert.equal(days[6],'2026-12-06');
+});

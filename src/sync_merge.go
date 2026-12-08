@@ -78,7 +78,7 @@ func projectStatus(completed bool) string {
 	return "进行中"
 }
 func deadlineFields(d Deadline) []mergeField {
-	return []mergeField{field("名称", d.Name), field("日期", d.Date), field("优先级", d.Priority), field("已完成", yesNo(d.Done)), field("备注", d.Note)}
+	return []mergeField{field("名称", d.Name), field("日期", d.Date), field("优先级", d.Priority), field("已完成", yesNo(d.Done)), field("实际完成日期", d.CompletedDate), field("已取消", yesNo(d.Cancelled)), field("取消原因", d.CancelReason), field("备注", d.Note)}
 }
 func weekFields(w WeekJournal) []mergeField {
 	goals := make([]string, 0, len(w.Goals))

@@ -1,3 +1,4 @@
+import {setChecklistAvailability} from './checklist-controls.js';
 import {priorityMatches} from './deadline-priority.js';
 // Reorganize existing controls in the native desktop presentation.
 // Keep IDs, event handlers, editor contents and persisted data intact.
@@ -5,8 +6,8 @@ import {desktopIcon,renderDesktopSaveStatus} from './desktop-icons.js';
 const $ = selector => document.querySelector(selector);
 
 export function projectNodeOverview(project) {
-  const pending=(project.deadlines||[]).filter(node=>!node.done).sort((a,b)=>a.date.localeCompare(b.date));
-  return {pending:pending.length,done:(project.deadlines||[]).length-pending.length,next:pending[0]||null};
+  const pending=(project.deadlines||[]).filter(node=>!node.done&&!node.cancelled).sort((a,b)=>a.date.localeCompare(b.date));
+  return {pending:pending.length,done:(project.deadlines||[]).filter(node=>node.done&&!node.cancelled).length,next:pending[0]||null};
 }
 
 export function refineDesktopProject(project) {
@@ -23,8 +24,8 @@ export function refineDesktopProject(project) {
   }
   const priority=$('#project-deadline-priority')?.value||'all';
   const info=projectNodeOverview({...project,deadlines:project.deadlines.filter(d=>priorityMatches(d,priority))});
-  toggle.hidden=!info.done;
-  toggle.textContent=(toggle.getAttribute('aria-pressed')==='true'?'收起已完成':'已完成')+' '+info.done;
+  setChecklistAvailability(toggle,info.done);
+  toggle.textContent=(toggle.getAttribute('aria-pressed')==='true'?'收起已完成':'显示已完成')+(info.done?' '+info.done:'');
   const meta=summary.querySelector('.fold-meta');
   meta.textContent=info.pending?info.pending+' 个待完成':'';
   let empty=panel.querySelector('.win-deadline-empty');
@@ -49,11 +50,12 @@ export function refineDesktopNodes(project) {
     const fields=$('#inspector-daily-fields');fields.insertBefore(section,fields.querySelector('.editor-label'));
   }
   section.dataset.projectId=project.id;
-  const info=projectNodeOverview({...project,deadlines:project.deadlines.filter(d=>d.priority!=='低'&&priorityMatches(d,$('#inspector-deadline-priority')?.value||'all'))});
-  section.querySelector('.win-node-count').textContent=info.pending?info.pending+' \u4e2a\u5f85\u5b8c\u6210':info.done?'\u5168\u90e8\u5b8c\u6210':'\u672a\u8bbe\u7f6e';
+  const info=projectNodeOverview({...project,deadlines:project.deadlines.filter(d=>priorityMatches(d,$('#inspector-deadline-priority')?.value||'all'))});
+  const cancelled=project.deadlines.filter(d=>d.cancelled&&priorityMatches(d,$('#inspector-deadline-priority')?.value||'all')).length;
+  section.querySelector('.win-node-count').textContent=info.pending?info.pending+' 个待完成':info.done?'全部完成':cancelled?'有 '+cancelled+' 项已取消':project.deadlines.length?'当前筛选无节点':'未设置';
   panel.hidden=!panel.querySelector('.inspector-project-node');
   const toggle=$('#inspector-show-done-deadlines');
-  toggle.textContent=(toggle.getAttribute('aria-pressed')==='true'?'\u6536\u8d77\u5df2\u5b8c\u6210':'\u5df2\u5b8c\u6210')+(info.done?' '+info.done:'');
+  toggle.textContent=(toggle.getAttribute('aria-pressed')==='true'?'\u6536\u8d77\u5df2\u5b8c\u6210':'显示已完成')+(info.done?' '+info.done:'');
 }
 
 export function refineDesktopInspector(project) {

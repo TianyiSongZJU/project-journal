@@ -458,7 +458,7 @@ func dailyMenuDeadlineCount(st State, date string) int {
 	count := 0
 	for _, p := range st.Projects {
 		for _, d := range p.Deadlines {
-			if d.Date == date && !d.Done && (d.Priority == "中" || d.Priority == "高") {
+			if d.Date == date && !d.Done && !d.Cancelled && (d.Priority == "中" || d.Priority == "高") {
 				count++
 			}
 		}

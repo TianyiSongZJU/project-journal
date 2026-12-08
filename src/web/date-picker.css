@@ -1,0 +1,56 @@
+.shared-date-control{position:relative;display:inline-flex;align-items:center;min-width:0;width:100%}
+.shared-date-control>.shared-date-input{width:100%;min-width:0;padding-right:30px;font-variant-numeric:tabular-nums}
+.shared-date-control>.date-picker-trigger{position:absolute;right:5px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:24px;height:24px;min-height:24px;padding:4px;border:0;border-radius:4px;box-shadow:none;background:transparent;color:var(--muted)}
+.date-picker-trigger svg{display:block;width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.date-picker-trigger:hover{color:var(--green);background:var(--editor-bg)}
+#deadline-dialog .deadline-date-control #deadline-date{padding-right:34px}
+#deadline-dialog .deadline-date-control:has(#deadline-date-hint:not(:empty)) #deadline-date{padding-right:90px}
+.shared-calendar{position:fixed;inset:auto;z-index:12000;box-sizing:border-box;width:280px;margin:0;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);box-shadow:0 5px 12px #0000000c,0 14px 35px #00000018;font:12px/1.4 system-ui;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);overflow:auto}
+.shared-calendar::backdrop{background:transparent}
+.shared-calendar button{font:inherit;border:0;box-shadow:none;background:transparent;color:var(--ink);border-radius:5px}
+.shared-calendar button:hover:not(:disabled){background:var(--editor-bg);color:var(--green)}
+.shared-calendar button:disabled{opacity:.3}
+.calendar-navigation{display:grid;grid-template-columns:28px minmax(0,1fr) 28px;align-items:center;gap:8px;margin-bottom:8px}
+.calendar-navigation>button{height:28px;min-height:28px;padding:0;font-size:20px;line-height:1}
+.calendar-navigation>div{display:flex;align-items:center;justify-content:center;gap:5px;min-width:0}
+.shared-calendar .calendar-navigation input,.shared-calendar .calendar-navigation select{height:28px;min-height:28px;padding:2px 4px;border:0;border-radius:4px;box-shadow:none;background:var(--editor-bg);font:500 12px/1.4 system-ui;color:var(--ink);text-align:center}
+.shared-calendar .calendar-year{width:68px}
+.shared-calendar .calendar-month{width:42px}
+.calendar-weekdays,.calendar-day-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.calendar-weekdays{text-align:center;font-size:10px;color:var(--muted);padding:3px 0 5px}
+.shared-calendar .calendar-day-grid>button{height:30px;min-height:30px;padding:0;text-align:center;font-variant-numeric:tabular-nums}
+.shared-calendar .outside-month{color:var(--muted);opacity:.65}
+.shared-calendar .is-today{position:relative;box-shadow:inset 0 0 0 1.5px var(--green);color:var(--green);font-weight:600;background:color-mix(in srgb,var(--green) 9%,var(--panel))}
+.shared-calendar .is-today::after{content:'';position:absolute;width:3px;height:3px;bottom:3px;left:calc(50% - 1.5px);border-radius:50%;background:currentColor}
+.shared-calendar [aria-pressed=true]{background:var(--green);color:var(--panel);opacity:1}
+.shared-calendar [aria-pressed=true]:hover{background:var(--green);color:var(--panel)}
+.calendar-month-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.shared-calendar .calendar-month-grid>button{height:32px;min-height:32px;padding:0}
+.calendar-footer{display:flex;justify-content:space-between;gap:8px;padding-top:8px;margin-top:8px;border-top:1px solid var(--line)}
+.shared-calendar .calendar-footer button{min-height:25px;padding:3px 6px;color:var(--green);font-size:11px}
+.tr-date-input:has(.shared-date-control) .tr-date-text,.dt-history-month:has(.shared-date-control)>span:not(.shared-date-control){display:none}
+.tr-date-fields .tr-date-input .shared-date-input,.dt-history-popover .dt-history-month input.shared-date-input{position:static;inset:auto;opacity:1;height:28px;min-height:28px;width:100%;padding:0 27px 0 5px;margin:0;cursor:text}
+.tr-date-fields .shared-date-control,.dt-history-month .shared-date-control{height:28px;width:100%}
+.tr-date-input:has(.shared-date-input:focus-visible){outline:none}
+#month-label>.shared-date-control{width:125px}
+.dt-navigation>.shared-date-control{width:140px}
+.dt-navigation .shared-date-control>.shared-date-input{padding-right:28px!important;width:100%;text-align:start!important}
+.shared-date-input[aria-invalid=true]{outline:1px solid var(--clay)}
+.dt-history-month>.shared-date-control{pointer-events:auto}
+
+/* Keep navigation fields integrated with their surrounding stepper. */
+#month-label .shared-date-input{width:100%!important;background:transparent;border:0;box-shadow:none;padding:0 30px 0 5px;text-align:start;cursor:text}
+.tr-date-fields:has(.shared-date-control){grid-template-columns:26px 136px 10px 136px 26px}
+.tr-date-fields .tr-date-input .shared-date-input{box-sizing:border-box;text-align:start;padding-right:30px}
+@media(max-width:650px){.tr-date-fields:has(.shared-date-control){grid-template-columns:20px 132px 8px 132px 20px;gap:2px}}
+
+/* Review navigation shares one numeric type scale across all three views. */
+#page-review .period-stepper :is(#year-input,#month-input),#page-review .tr-date-fields .shared-date-input{font-family:var(--sans,-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif);font-size:13px;font-weight:500;line-height:28px;letter-spacing:0;font-variant-numeric:tabular-nums}
+.shared-calendar .is-today{box-shadow:inset 0 0 0 2px var(--green);background:color-mix(in srgb,var(--green) 17%,var(--panel));color:var(--green);font-weight:700}
+.shared-calendar .is-today::after{width:4px;height:4px;left:calc(50% - 2px);bottom:2px}
+.shared-calendar .is-today[aria-pressed=true]{background:var(--green);color:var(--panel);box-shadow:inset 0 0 0 2px var(--green),inset 0 0 0 4px color-mix(in srgb,var(--panel) 55%,transparent)}
+
+.shared-calendar .calendar-day-grid>button{height:36px;min-height:36px}
+.shared-calendar .calendar-day-grid>.is-today{display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:15px}
+.shared-calendar .calendar-day-grid>.is-today::after{display:none}
+.calendar-today-label{color:inherit;font-size:8px;font-weight:600;line-height:10px;letter-spacing:.05em}
