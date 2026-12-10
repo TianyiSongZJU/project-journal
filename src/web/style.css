@@ -604,6 +604,10 @@ dialog #record-info{margin:0 0 0 auto;font-size:9px}
 #page-review:not(.month-view) .review-analytics>.fold-panel>.fold-content{padding:10px 0 4px}
 #page-review:not(.month-view) .review-analytics>.fold-panel:not([open]){padding:12px 16px}
 #upcoming{max-height:400px;overflow-y:auto;overscroll-behavior:contain;}
+/* Move only the scroll track toward the card edge; retain the content inset.
+   Six pixels at the side and the existing bottom padding clear the rounded corner. */
+#page-review:not(.month-view) .review-analytics :is(#upcoming,#weekly-overview-list){margin-inline-end:-10px;padding-inline-end:10px}
+
 
 /* Keep just a modest indent; status labels no longer reserve a blank fixed column. */
 .review-analytics #upcoming{padding-left:8px}
@@ -912,9 +916,15 @@ button.inspector-due-row:focus-visible{outline:1px solid var(--green);outline-of
 #filter-options{box-sizing:border-box;max-height:calc(100dvh - 150px);overscroll-behavior:contain}
 .dt-day-equation.dt-total-only{display:flex;justify-content:flex-end}
 #year-range-summary[hidden]{display:none!important}
-.year-range-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:16px}
-.year-range-heading h2{margin:0;font-size:15px;font-weight:600}
+.year-range-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:12px}
+.year-range-selection{display:flex;align-items:center;gap:14px;min-width:0}
+.year-range-heading h2{display:flex;align-items:baseline;gap:4px;flex:none;margin:0;font:600 40px/1 var(--serif);color:var(--green);font-variant-numeric:tabular-nums}
+.year-range-selection .year-range-period{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 7px;margin:0;font:400 13px/1.5 system-ui;font-variant-numeric:tabular-nums}
+.year-range-period>span{white-space:nowrap}
+.range-date-dash{opacity:.55}
+.year-range-qualifier{margin:0 auto 0 0;font:400 10px/1.4 system-ui;color:var(--muted)}
 .year-range-heading>strong{font:600 29px/1.2 var(--serif);color:var(--green);white-space:nowrap}
+.year-range-heading h2 small{margin:0;font:400 12px/1 system-ui;color:var(--muted)}
 .year-range-heading small{font:400 11px system-ui;margin-left:4px;color:var(--muted)}
 .year-range-period{color:var(--muted);font-size:11px;margin:0 0 20px}
 .year-range-section{margin-top:22px}
@@ -943,7 +953,11 @@ html .note-header .desktop-save-state[data-state=pending]{color:var(--muted)}
 .dt-settlement-line .dt-day-equation.dt-total-only{padding:0;margin:0}
 .dt-settlement-line .dt-day-equation.dt-total-only>span{display:block}
 /* Range charts share one ordered series, with pointer and keyboard highlighting. */
-.year-range-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.year-range-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:14px 0 10px}
+.year-range-share-title{display:flex;align-items:baseline;gap:8px;min-width:0}
+.year-range-share-title .year-range-qualifier{white-space:nowrap}
+.year-range-toolbar h3{margin:0;font:500 12px/1.5 system-ui;color:var(--muted)}
+.year-range-toolbar+.year-range-section{margin-top:0}
 .year-range-toolbar .year-range-period{margin:0;min-width:0}
 .range-granularity{flex:none}
 .range-granularity button{font-size:11px;min-height:25px;padding:2px 9px}
@@ -989,9 +1003,12 @@ html .note-header .desktop-save-state[data-state=pending]{color:var(--muted)}
 .range-ring-center{inset:0;top:0;height:150px;width:100%;gap:0;justify-content:center}
 .range-ring-label{margin:1px -3px 0;text-align:center;color:var(--ink);font:500 11px/1.5 system-ui;white-space:normal;overflow-wrap:anywhere;min-height:33px}
 .range-ring-center strong{font-size:22px}
-.range-total-unit{display:block;flex:none;margin:0;padding:0;border:0;background:transparent;box-shadow:none;cursor:pointer}
+.range-total-unit{display:flex;align-items:baseline;gap:14px;flex:none;margin:0;padding:0;border:0;background:transparent;box-shadow:none;cursor:pointer}
 .range-total-unit strong{font:600 29px/1.2 var(--serif);color:var(--green);white-space:nowrap}
 .range-total-unit strong small{font:400 11px system-ui;margin-left:4px;color:var(--muted)}
+.range-week-average{display:flex;align-items:baseline;gap:4px;color:var(--muted);white-space:nowrap;font:400 10px/1.4 system-ui}
+.range-week-average strong{font:500 18px/1.2 var(--serif);color:var(--green);font-variant-numeric:tabular-nums}
+.range-week-average small{font:400 10px/1.4 system-ui;margin:0;color:var(--muted)}
 .range-total-unit:hover{background:transparent;box-shadow:none}
 .range-total-unit:focus-visible{outline:1px solid var(--green);outline-offset:5px;border-radius:3px}
 .checklist-pending-hidden{display:none!important}
@@ -1004,8 +1021,43 @@ html .note-header .desktop-save-state[data-state=pending]{color:var(--muted)}
 .dt-selection-total #dt-selected-total{margin:0;font:600 21px/1.3 var(--serif);color:var(--green);white-space:nowrap}
 
 /* Common project list display toggles share the search field and button treatment. */
-.project-search-wrap .project-search{padding-right:116px!important}
-.project-list-layout-toggles{position:absolute;right:6px;top:8px;display:flex;align-items:center;gap:4px}
+.project-search-field{display:flex;align-items:center;min-width:0;min-height:32px;border:1px solid var(--tone-line-dce4d2,#dce4d2);border-radius:6px;background:var(--tone-surface-f1f4eb,#f1f4eb)}
+.project-search-field:focus-within{border-color:var(--tone-line-99ac91,#99ac91);box-shadow:0 0 0 3px var(--tone-shadow-315c4612,#315c4612)}
+.project-search-wrap .project-search-field>.project-search{display:block;flex:1;min-width:0;width:0;height:30px!important;padding:5px 8px!important;border:0!important;background:transparent!important;box-shadow:none!important}
+.project-list-layout-toggles{position:static;display:flex;align-items:center;flex:none;gap:4px;margin-inline-end:5px}
 .project-search-wrap .project-list-layout-toggles>:is(.project-list-group-toggle,.project-list-status-toggle){position:static!important;display:inline-flex!important;align-items:center;justify-content:center;flex:none;width:auto!important;min-width:0;max-width:none;height:22px;min-height:22px;margin:0!important;padding:2px 5px!important;line-height:18px;font-size:10px!important;border:0!important;border-radius:4px;box-shadow:none!important;white-space:nowrap;background:transparent;color:var(--tone-ink-8c9586,#8c9586)}
 .project-list-layout-toggles>:is(.project-list-group-toggle,.project-list-status-toggle).active{background:var(--tone-surface-dfe7d5,#dfe7d5);color:var(--tone-ink-537046,#537046)}
 .project-list-layout-toggles>:is(.project-list-group-toggle,.project-list-status-toggle):hover{background:var(--tone-surface-e5ebdc,#e5ebdc)}
+
+/* History can collect matching days across months without changing their records. */
+.dt-history-popover{max-height:calc(100dvh - 110px);overflow:auto;overscroll-behavior:contain}
+.dt-history-viewbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.dt-history-viewbar .segmented{display:flex;gap:2px;padding:2px;border-radius:7px;background:var(--editor-bg)}
+.dt-history-viewbar .segmented button{border:0;background:transparent;min-height:25px;padding:2px 12px;color:var(--muted)}
+.dt-history-viewbar .segmented button.active{background:var(--panel);color:var(--green)}
+.dt-history-viewbar>span{font:400 10px/1.5 system-ui;color:var(--muted)}
+.dt-history-popover>header[hidden]{display:none}
+.dt-history-list{display:grid;gap:3px;max-height:min(320px,calc(100dvh - 280px));overflow:auto;overscroll-behavior:contain;padding:2px 3px 8px 0;margin-bottom:8px}
+.dt-history-popover .dt-history-list-row{display:flex;align-items:center;gap:7px;min-width:0;width:100%;min-height:36px;padding:5px 8px;border:0;border-radius:6px;background:transparent;text-align:left;color:var(--ink)}
+.dt-history-list-row:is(:hover,.current,.checked){background:var(--editor-bg);color:var(--green)}
+.dt-history-list-row time{font:500 12px/1.5 system-ui;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dt-history-list-row small,.dt-history-list-state{font:400 10px/1.5 system-ui;color:var(--muted);white-space:nowrap}
+.dt-history-list-state{margin-left:auto}
+.dt-history-list-row svg{flex:none;width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round;opacity:.55}
+.dt-history-list-check{display:grid;place-items:center;flex:none;width:12px;height:12px;border:1px solid var(--line);border-radius:3px;background:transparent}
+.dt-history-list-row.checked .dt-history-list-check{background:var(--green);border-color:var(--green)}
+.dt-history-list-row.checked .dt-history-list-check::after{content:'';width:5px;height:3px;border:solid var(--panel);border-width:0 0 1px 1px;transform:translateY(-1px) rotate(-45deg)}
+
+/* Keep list browsing beside its trigger, available with the menu closed. */
+.dt-history-shortcuts{display:flex;align-items:center;flex:none;gap:2px}
+.dt-history-shortcuts[hidden]{display:none!important}
+#page-auto .dt-history-shortcuts button{display:inline-flex;align-items:center;justify-content:center;flex:none;box-sizing:border-box;width:24px;height:28px;min-height:28px;margin:0;padding:0;border:0;border-radius:6px;background:transparent;box-shadow:none;color:var(--muted);line-height:1}
+.dt-history-shortcuts button svg{display:block;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+#page-auto .dt-history-shortcuts button:hover:not(:disabled){background:var(--editor-bg);color:var(--green)}
+#page-auto .dt-history-shortcuts .dt-history-quick-read{width:auto;padding:0 6px;font:400 10px/1.4 system-ui;color:var(--green)}
+.dt-history-shortcuts button:disabled{opacity:.38;cursor:default}
+.dt-history-shortcuts button:focus-visible{outline:1px solid var(--green);outline-offset:1px}
+
+/* Project-only month cells retain a compact daily total beside the date. */
+.split-day>.month-day .day-top{position:absolute;inset:4px 5px auto;display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:3px;width:auto;height:auto}
+.split-day>.month-day .day-top em{display:block;flex:none;max-width:none;margin:0;font-size:9px;line-height:24px;white-space:nowrap;font-variant-numeric:tabular-nums;opacity:.85}

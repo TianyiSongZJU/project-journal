@@ -88,8 +88,8 @@ final class JournalLaunchSurface:NSView {
  var wavePeriod:CFTimeInterval{cold ? 1.6:1.0}
  var initialPhase:Double{cold ? 0.48:1.0}
  var phaseGap:Double{cold ? 0.08:0.13}
- // One shared sweep includes every diagonal before the leading tile can rise again.
- var waveCycleDuration:CFTimeInterval{wavePeriod*(1+8*phaseGap)}
+ // A short rest connects successive waves without changing each tile’s travel speed.
+ var waveCycleDuration:CFTimeInterval{wavePeriod*1.08}
  let liftX=sin(31 * Double.pi/180)/cos(52 * Double.pi/180)
  let liftY=cos(31 * Double.pi/180)/cos(52 * Double.pi/180)
  init(frame:NSRect,cold:Bool){
@@ -596,9 +596,9 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
   (()=>{
    const deadline=performance.now()+120000;
    const ready=()=>{
-    if(window.journalViewReady||document.querySelector('.error-banner')){requestAnimationFrame(()=>requestAnimationFrame(()=>window.webkit.messageHandlers.journalNative.postMessage({action:'startupReady',page:document.querySelector('main>section:not([hidden])')?.id||'',pageMs:performance.now()})));return}
-    if(performance.now()<deadline)requestAnimationFrame(ready);
-   };requestAnimationFrame(ready);
+    if(window.journalViewReady||document.querySelector('.error-banner')){window.webkit.messageHandlers.journalNative.postMessage({action:'startupReady',page:document.querySelector('main>section:not([hidden])')?.id||'',pageMs:performance.now()});return}
+    if(performance.now()<deadline)setTimeout(ready,50);
+   };ready();
   })();
   """,injectionTime:.atDocumentStart,forMainFrameOnly:true))
   config.userContentController.addUserScript(WKUserScript(source:"window.journalMacHost = true",injectionTime:.atDocumentStart,forMainFrameOnly:true))
@@ -610,14 +610,8 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
   journalMacStyle.rel = 'stylesheet'; journalMacStyle.href = 'macos.css';
   document.head.appendChild(journalMacStyle);
   """,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
-  config.userContentController.addUserScript(WKUserScript(source:"""
-  (()=>{
-   const sync=()=>{const rects=[...document.querySelectorAll('.workspace-nav,.workspace-actions')].map(el=>{const r=el.getBoundingClientRect();return {x:r.left,y:r.top,width:r.width,height:r.height}});window.webkit.messageHandlers.journalNative.postMessage({action:'headerRegions',rects})};
-   window.journalSyncHeaderDragRegions=sync;
-   const observe=()=>{const observer=new ResizeObserver(sync);document.querySelectorAll('.workspace-header,.workspace-nav,.workspace-actions').forEach(el=>observer.observe(el));sync()};
-   window.addEventListener('resize',sync);requestAnimationFrame(observe);
-  })();
-  """,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
+  // The web app reports header controls and popup surfaces intersecting this region.
+
   config.userContentController.add(self,name:"journalNative")
   webView=WKWebView(frame:.zero,configuration:config);webView.navigationDelegate=self;webView.uiDelegate=self
   window=NSWindow(contentRect:NSRect(x:0,y:0,width:1120,height:720),styleMask:[.titled,.closable,.miniaturizable,.resizable,.fullSizeContentView],backing:.buffered,defer:false);window.isReleasedWhenClosed=false;window.title="项目手记";window.titleVisibility = .hidden;window.titlebarAppearsTransparent = true;window.backgroundColor = .windowBackgroundColor;webView.underPageBackgroundColor = .windowBackgroundColor;window.minSize=NSSize(width:740,height:560);window.isMovable=true;window.isMovableByWindowBackground=true;window.delegate=self;window.contentView=webView;
@@ -781,7 +775,9 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
    navigatePendingReminder()
   }
   else if action=="openReady",message.webView === webView,let timing=openingTiming,body["measurementID"] as? String == timing.launchID{
-   timing.mark("pageReady",page:body["page"] as? String);openingTiming=nil;navigatePendingReminder()
+   let complete:()->Void={timing.mark("pageReady",page:body["page"] as? String)}
+   if let surface=launchSurface{launchSurface=nil;surface.finish(complete)}else{complete()}
+   openingTiming=nil;navigatePendingReminder()
   }
   else if action=="appearance",message.webView === webView {
    if let solid=body["solid"] as? String,solid.range(of:"^#[0-9a-fA-F]{6}$",options:.regularExpression) != nil{UserDefaults.standard.set(solid,forKey:"JournalAccentSolid")}

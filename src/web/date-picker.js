@@ -38,7 +38,8 @@ export function setupDatePickers(root=document){
  }
  function enhance(input){
   if(input.dataset.calendarKind)return;
-  const kind=input.type;
+  // WebKit reports unsupported month inputs as "text"; preserve the declared kind.
+  const kind=input.getAttribute('type');
   input.dataset.calendarKind=kind;input.type='text';input.inputMode='numeric';
   input.autocomplete='off';input.spellcheck=false;input.placeholder=kind==='month'?'YYYY-MM':'YYYY-MM-DD';
   input.classList.add('shared-date-input');

@@ -61,7 +61,7 @@ const fs=require('fs'),os=require('os'),path=require('path'),crypto=require('cry
  if(process.env.JOURNAL_APPEARANCE_SCREENSHOTS)await page.locator('#appearance-controls').screenshot({path:`${process.env.JOURNAL_APPEARANCE_SCREENSHOTS}/manual-light.png`});
  await page.locator('[data-reset-palette]').click();assert.notEqual(await rootColor('--panel'),'#f7f1e8');assert.equal(await page.evaluate(()=>JournalAppearance.get().colors.slate.dark.panel),'#222b36');
  await page.locator('[data-load-preset]').click();assert.equal(await rootColor('--panel'),'#fafaf6');assert.equal(await rootColor('--green'),'#315c46');
- await page.locator('[data-scheme="dark"][role="radio"]').click();assert.equal(await rootColor('--panel'),'#222924');assert.equal(await rootColor('--green'),'#a6c5a4');
+ await page.locator('[data-scheme="dark"][role="radio"]').click();const recommendedDark=await page.evaluate(()=>JournalManualColors.preset().dark);assert.equal(await rootColor('--panel'),recommendedDark.panel);assert.equal(await rootColor('--green'),recommendedDark.accent);
  if(process.env.JOURNAL_APPEARANCE_SCREENSHOTS)await page.locator('#appearance-controls').screenshot({path:`${process.env.JOURNAL_APPEARANCE_SCREENSHOTS}/recommended-dark.png`});
  await page.locator('[data-scheme="light"][role="radio"]').click();
  if(process.env.JOURNAL_APPEARANCE_SCREENSHOTS)await page.locator('#appearance-controls').screenshot({path:`${process.env.JOURNAL_APPEARANCE_SCREENSHOTS}/recommended-light.png`});

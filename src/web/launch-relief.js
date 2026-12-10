@@ -25,7 +25,7 @@ export function reliefScene(width,height,warm=false){
  const sources=pieces.filter(p=>p.visible);let reach=0;
  for(let iy=0;iy<=8;iy++)for(let ix=0;ix<=8;ix++){const point=inverse(width*ix/8,height*iy/8);reach=Math.max(reach,Math.min(...sources.map(p=>Math.hypot(point.x-p.source.x,point.y-p.source.y))));}
  const margin=(Math.hypot(d/det,-b/det)*width+Math.hypot(-c/det,a/det)*height)/16;
- return {width,height,a,b,c,d,scale,project,pieces,sources,period,cycle:period*(1+8*phaseGap),fade:warm?330:440,diffusion:warm?500:620,outer:(reach+margin+16)/.45};
+ return {width,height,a,b,c,d,scale,project,pieces,sources,period,cycle:period*1.08,fade:warm?330:440,diffusion:warm?500:620,outer:(reach+margin+16)/.45};
 }
 export function reliefWave(scene,piece,time,sweep){
  const elapsed=time-piece.start-(sweep??Math.floor(Math.max(0,time-piece.start)/scene.cycle))*scene.cycle,t=clamp(elapsed/scene.period);
