@@ -39,3 +39,13 @@ test('diffusion expands continuously after releases and finishes with enough cle
   assert.ok(Math.abs(revealRadius(plan,exit.end)-scene.outer)<.001);
  }
 });
+
+test('successive waves keep tile travel speed and shorten the landed pause',()=>{
+ for(const warm of [false,true]){
+  const scene=reliefScene(1120,740,warm),p=scene.pieces[0];
+  assert.equal(scene.period,warm?1000:1600);
+  assert.ok(scene.cycle-scene.period<=scene.period*.081);
+  assert.ok(Math.abs(reliefWave(scene,p,p.start+scene.period*.5).lift-11)<.001);
+  assert.ok(reliefWave(scene,p,p.start+scene.cycle+scene.period*.25).lift>4);
+ }
+});

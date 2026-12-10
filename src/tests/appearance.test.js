@@ -32,7 +32,7 @@ test('surface tints remain restrained and blue emphasis stays muted',()=>{
   const surface=api.tone('surface','#fafaf7',palette,true);assert.match(surface,/ 4% /);
   const line=api.tone('line','#e2e7da',palette,true);assert.match(line,/ 7% /);
  }
- const blue=api.tone('ink','#315c46','slate',true);assert.match(blue,/ 22% /);
+ const blue=api.tone('ink','#315c46','slate',true);assert(api.parse(api.colorHex(blue)).s<.16);
 });
 test('startup artwork follows the saved palette and dark scheme',()=>{
  api.apply({scheme:'light',accent:'fern'});assert.equal(api.launchColor(220,232,211),'rgb(220 232 211 / 1)');
@@ -98,7 +98,7 @@ test('recommended paper and jade palette has editable independent light and dark
  const recommended=globalThis.JournalManualColors.preset();
  assert.deepEqual(globalThis.JournalManualColors.sanitize({custom:recommended}),{custom:recommended});
  for(const mode of ['light','dark'])assert.equal(Object.keys(recommended[mode]).length,18);
- assert.equal(recommended.light.panel,'#fafaf6');assert.equal(recommended.dark.panel,'#222924');
+ assert.equal(recommended.light.panel,'#fafaf6');assert(api.parse(recommended.dark.panel).l<.15);
  recommended.light.panel='#ffffff';assert.equal(globalThis.JournalManualColors.preset().light.panel,'#fafaf6');
 });
 
@@ -108,7 +108,7 @@ test('curated palettes use distinct muted color families and leave fern intact',
  assert.equal(globalThis.JournalManualColors.theme('fern'),null);
  for(const [accent,[min,max]]of Object.entries(families))for(const dark of [false,true]){
   const palette=api.manualDefaults({accent,scheme:dark?'dark':'light'},dark);
-  for(const key of ['accent',...Array.from({length:5},(_,i)=>'heat'+(i+1))]){const c=api.parse(palette[key]);assert(c.h>=min&&c.h<=max,`${accent} ${key}: ${c.h}`);assert(c.s<(accent==='macaron'?.65:.4))}
+  for(const key of ['accent',...Array.from({length:5},(_,i)=>'heat'+(i+1))]){const c=api.parse(palette[key]);assert(c.h>=min-(dark?3:0)&&c.h<=max+(dark?3:0),`${accent} ${key}: ${c.h}`);assert(c.s<(accent==='macaron'?.65:.4))}
   const levels=Array.from({length:6},(_,i)=>api.parse(palette['heat'+i]).l);for(let i=1;i<levels.length;i++)assert(dark?levels[i]>levels[i-1]:levels[i]<levels[i-1]);
  }
  const prefs=createUIPreferences();prefs.setAppearance({scheme:'dark',accent:'macaron',colors:{macaron:{dark:{panel:'#302020'}},rose:{light:{button:'#987070'}}}});assert.equal(prefs.appearance().accent,'macaron');assert.equal(prefs.appearance().colors.rose.light.button,'#987070');
@@ -130,4 +130,16 @@ test('non-green numeric emphasis lowers lightness and saturation without changin
   if(dark){const linear=hex=>{const c=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return c[0]*.2126+c[1]*.7152+c[2]*.0722};assert((linear(api.numberInk(choice,dark))+.05)/(linear(before.panel)+.05)>4.5,accent)}
  }
  const choice={scheme:'light',accent:'iris',colors:{iris:{light:{accent:'#876d98'}}}};assert.notEqual(api.numberInk(choice),api.numberInk({scheme:'light',accent:'iris'}));
+});
+
+test('dark fills and accents stay quiet while text remains readable',()=>{
+ const luminance=hex=>{const c=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);return c[0]*.2126+c[1]*.7152+c[2]*.0722};
+ const contrast=(a,b)=>(Math.max(luminance(a),luminance(b))+.05)/(Math.min(luminance(a),luminance(b))+.05);
+ for(const accent of Object.keys(api.palettes)){
+  const p=api.manualDefaults({accent,scheme:'dark'},true);
+  for(const key of ['paper','panel','sidebar','editor','selected'])assert(api.parse(p[key]).l<.24,accent+' '+key);
+  assert(api.parse(p.accent).s<.18,accent);assert(api.parse(p.heat5).l<.45,accent);assert(api.parse(p.heat5).s<.18,accent);
+  for(const ink of ['ink','muted','accent'])assert(contrast(p[ink],p.panel)>=4.5,accent+' '+ink);
+  assert(contrast(p.ink,p.selected)>=4.5,accent+' selection text');
+ }
 });

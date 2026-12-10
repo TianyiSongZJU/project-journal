@@ -23,11 +23,11 @@
    if(role==='ink'){
     h=40;s=.025;
     l=c.l>.94?.94:clamp(.96-c.l*.42,.58,.90);
-    if(green&&c.s>.18&&c.l<.58){h=148;s=p.s*.8;l=.74}
-    else if(!green&&c.s>.35&&c.l<.8){h=c.h;s=Math.min(c.s,.32)}
-   }else if(role==='line'){l=clamp(.24+(.88-c.l)*.12,.24,.33);s=.065}
-   else if(c.l>.72){l=.13+(c.l-.72)*.25;if(a<1){l=.85;a*=.06}}
-   else{l=green?.27:clamp(.14+c.l*.2,.16,.29);if(green){h=148;s=p.s*.65}}
+    if(green&&c.s>.18&&c.l<.58){h=148;s=p.s*.5;l=.68}
+    else if(!green&&c.s>.35&&c.l<.8){h=c.h;s=Math.min(c.s,.24)}
+   }else if(role==='line'){l=clamp(.20+(.88-c.l)*.10,.20,.28);s=.065}
+   else if(c.l>.72){l=.12+(c.l-.72)*.18;if(a<1){l=.85;a*=.06}}
+   else{l=green?.23:clamp(.13+c.l*.15,.15,.24);if(green){h=148;s=p.s*.35}}
   }
   if(!semantic){
    // Neutral control fills must stay in the preset's color family even when
@@ -49,7 +49,7 @@
 
  function colorHex(value){if(value.startsWith('#')){const v=value.slice(1);return '#'+(v.length<5?[...v.slice(0,3)].map(c=>c+c).join(''):v.slice(0,6))}const m=value.match(/^hsl\(([\d.]+) ([\d.]+)% ([\d.]+)%/);if(!m)return '#000000';const h=Number(m[1])%360,s=Number(m[2])/100,l=Number(m[3])/100,c=(1-Math.abs(2*l-1))*s,x=c*(1-Math.abs(h/60%2-1)),n=l-c/2,v=h<60?[c,x,0]:h<120?[x,c,0]:h<180?[0,c,x]:h<240?[0,x,c]:h<300?[x,0,c]:[c,0,x];return '#'+v.map(c=>Math.round((c+n)*255).toString(16).padStart(2,'0')).join('')}
  const blend=(a,b,t)=>'#'+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*(1-t)+parseInt(b.slice(i,i+2),16)*t).toString(16).padStart(2,'0')).join('');
- function manualDefaults(choice=current,dark=choice.scheme==='dark'||choice.scheme==='system'&&media?.matches){const curated=globalThis.JournalManualColors.theme(choice.accent,dark);if(curated)return curated;const p=resolvePalette(choice.accent,choice.hue),result={};for(const field of globalThis.JournalManualColors.fields){let value=tone(['line','focus'].includes(field.key)?'line':['ink','muted','accent'].includes(field.key)?'ink':'surface',field.hex,choice.accent,dark,choice.hue);if(field.key==='button')value=p.solid;if(field.key==='glow')value='#ffffff';if(dark){const fixed={paper:hsl(p.h,.035,.11),panel:hsl(p.h,.04,.145),ink:'#e2e1de',muted:'#a3a39f',accent:hsl(p.h,p.s*.8,.74),line:hsl(p.h,.065,.225)};if(fixed[field.key])value=fixed[field.key];if(field.key.startsWith('heat')){const i=Number(field.key.slice(4));value=hsl(p.h,.035+i*p.s*.14,.18+i*.075)}}result[field.key]=colorHex(value)}return result}
+ function manualDefaults(choice=current,dark=choice.scheme==='dark'||choice.scheme==='system'&&media?.matches){const curated=globalThis.JournalManualColors.theme(choice.accent,dark);if(curated)return curated;const p=resolvePalette(choice.accent,choice.hue),result={};for(const field of globalThis.JournalManualColors.fields){let value=tone(['line','focus'].includes(field.key)?'line':['ink','muted','accent'].includes(field.key)?'ink':'surface',field.hex,choice.accent,dark,choice.hue);if(field.key==='button')value=p.solid;if(field.key==='glow')value='#ffffff';if(dark){const fixed={paper:hsl(p.h,.035,.09),panel:hsl(p.h,.04,.125),sidebar:hsl(p.h,.04,.11),editor:hsl(p.h,.04,.155),selected:hsl(p.h,.06,.21),ink:'#d9dcd7',muted:'#a1a69e',accent:hsl(p.h,p.s*.5,.68),line:hsl(p.h,.065,.20),focus:hsl(p.h,.09,.43)};if(fixed[field.key])value=fixed[field.key];if(field.key.startsWith('heat')){const i=Number(field.key.slice(4));value=hsl(p.h,.035+i*p.s*.08,.15+i*.055)}}result[field.key]=colorHex(value)}return result}
  function recolor(role,hex,resolved,colors,defaults){const c=parse(hex),semantic=!(c.h>=65&&c.h<=175&&c.s>.055)&&c.l<.96&&(c.s>.35||c.h<=65&&c.s>.12);if(semantic)return resolved;let key;
   if(role==='surface'){key=['#eeede9','#eeece5'].includes(hex)?'paper':['#e5e7dd','#e8e9e1'].includes(hex)?'sidebar':c.l>=.96?'panel':c.l>=.915?'editor':c.l>=.70?'selected':'button'}
   else if(role==='ink'){if(c.l>.94)return resolved;key=c.h>=65&&c.h<=175&&c.s>.18&&c.l<.58?'accent':c.l<.38?'ink':'muted'}
@@ -71,17 +71,17 @@
   if(!sheet){sheet=document.createElement('style');sheet.id='journal-theme-palette';document.head.append(sheet)}
   const colors={...globalThis.JournalManualColors.theme(current.accent,dark),...current.colors?.[current.accent]?.[dark?'dark':'light']},defaults=manualDefaults(current,dark);
   const props=Object.entries(globalThis.JournalThemeColors||{}).map(([key,[role,hex]])=>key+':'+recolor(role,hex,tone(role,hex,current.accent,dark,current.hue),colors,defaults));
-  props.push('--accent-solid:'+p.solid,'--accent-preview:'+p.solid,'--editor-bg:'+hsl(p.h,dark?.045:.15,dark?.18:.955),'--surface-sheen:'+(dark?'#ffffff09':'#ffffffb3'));
-  if(dark)props.push('--paper:'+hsl(p.h,.035,.11),'--panel:'+hsl(p.h,.04,.145),'--ink:#e2e1de','--muted:#a3a39f','--line:'+hsl(p.h,.065,.225),'--surface-elevated:'+hsl(p.h,.045,.17),'--surface-edge:'+hsl(p.h,.065,.26),'--green:'+hsl(p.h,p.s*.8,.74));
-  if(dark)for(let i=0;i<=5;i++)props.push('--l'+i+':'+hsl(p.h,.035+i*p.s*.14,.18+i*.075));
-  const variables={paper:'--paper',panel:'--panel',editor:'--editor-bg',ink:'--ink',muted:'--muted',accent:'--green',button:'--accent-solid',line:'--line'};for(const [key,variable]of Object.entries(variables))if(colors[key])props.push(variable+':'+colors[key]);if(globalThis.JournalManualColors.theme(current.accent,dark)&&dark)props.push('--surface-elevated:'+blend(colors.panel,colors.editor,.5),'--surface-edge:'+colors.line);if(colors.glow)props.push('--surface-sheen:'+colors.glow+'b3');
-  let rules='';if(Object.keys(colors).length)for(let i=0;i<=5;i++){props.push('--l'+i+':'+(colors['heat'+i]||(dark?hsl(p.h,.035+i*p.s*.14,.18+i*.075):tone('surface',globalThis.JournalManualColors.fields.find(field=>field.key==='heat'+i).hex,current.accent,false,current.hue))));if(colors['heat'+i])rules+=`html[data-scheme] :is(.heat-day,.month-day)[data-level="${i}"]{color:${readable(colors['heat'+i])}}`}
+  props.push('--accent-solid:'+p.solid,'--accent-preview:'+p.solid,'--editor-bg:'+hsl(p.h,dark?.045:.15,dark?.155:.955),'--surface-sheen:'+(dark?'#ffffff09':'#ffffffb3'));
+  if(dark)props.push('--paper:'+hsl(p.h,.035,.09),'--panel:'+hsl(p.h,.04,.125),'--ink:#d9dcd7','--muted:#a1a69e','--line:'+hsl(p.h,.065,.20),'--surface-elevated:'+hsl(p.h,.04,.15),'--surface-edge:'+hsl(p.h,.06,.23),'--green:'+hsl(p.h,p.s*.5,.68));
+  if(dark)for(let i=0;i<=5;i++)props.push('--l'+i+':'+hsl(p.h,.035+i*p.s*.08,.15+i*.055));
+  const variables={paper:'--paper',panel:'--panel',editor:'--editor-bg',ink:'--ink',muted:'--muted',accent:'--green',button:'--accent-solid',line:'--line'};for(const [key,variable]of Object.entries(variables))if(colors[key])props.push(variable+':'+colors[key]);if(globalThis.JournalManualColors.theme(current.accent,dark)&&dark)props.push('--surface-elevated:'+blend(colors.panel,colors.editor,.5),'--surface-edge:'+colors.line);if(colors.glow)props.push('--surface-sheen:'+colors.glow+(dark?'10':'b3'));
+  let rules='';if(Object.keys(colors).length)for(let i=0;i<=5;i++){props.push('--l'+i+':'+(colors['heat'+i]||(dark?hsl(p.h,.035+i*p.s*.08,.15+i*.055):tone('surface',globalThis.JournalManualColors.fields.find(field=>field.key==='heat'+i).hex,current.accent,false,current.hue))));if(colors['heat'+i])rules+=`html[data-scheme] :is(.heat-day,.month-day)[data-level="${i}"]{color:${readable(colors['heat'+i])}}`}
   if(colors.button)rules+=`html[data-scheme] button.primary{color:${readable(colors.button)}}`;
   if(current.accent!=='fern'){props.push('--number-ink:'+numberInk(current,dark));rules+='html[data-accent]:not([data-accent=fern]) :is(.primary-stat strong,.secondary-stat strong,.selected-day-number,#weekly-workspace .weekly-summary strong,.tr-overview strong,.tr-day-tip-total strong,.tr-tip-heading strong,.tr-day-total,.tr-summary-total strong,.batch-preview-hero>b,.batch-preview-hero>strong,.group-proportion-legend strong,.auto-total-added strong,.auto-total-result strong,.dt-list-heading>strong,.dt-project-total .dt-total-delta,.dt-project-total .dt-final-total,.dt-project-group>header>strong,.dt-day-equation>strong,.dt-day-equation .dt-equation-total strong,.time-source-summary strong,.duration-timeline strong,.dt-time-tip strong,.inspector-day-total>strong,#inspector-duration .inspector-time-editor>summary strong,#record-duration .inspector-time-editor>summary strong,.win-time-breakdown strong,.win-time-peek strong,.dt-report-metrics>div>strong,.timeline-node time strong,.daily-record-row>time strong,.deadline-card time strong){color:var(--number-ink)!important}'}
   sheet.textContent=':root[data-scheme]{'+props.join(';')+'}'+rules;
   if(cache)try{localStorage.setItem('journal-appearance-v1',JSON.stringify(current))}catch{}
   try{window.journalSetAppearance?.(dark)?.catch?.(()=>{})}catch{}
-  const bg=dark?'#202620':'#fafaf7';
+  const bg=dark?(colors.paper||defaults.paper):'#fafaf7';
   try{window.webkit?.messageHandlers?.journalNative?.postMessage({action:'appearance',scheme:current.scheme,accent:current.accent,hue:current.hue,solid:colors.button||p.solid,dark,background:bg})}catch{}
   window.dispatchEvent(new CustomEvent('journal-appearance-change',{detail:{...current,dark}}));
  }
