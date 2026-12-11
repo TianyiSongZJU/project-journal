@@ -52,6 +52,17 @@ func timelineMergeFields(day TimelineDay, entries []Entry, projects, other map[s
 		return id, ""
 	}
 	fields := []mergeField{}
+	for _, r := range day.Dismissed {
+		name, color := project(r.ProjectID)
+		if r.ProjectID == "" {
+			name = "多设备重叠"
+		}
+		f := field("不采纳建议", fmt.Sprintf("%02d:%02d–%02d:%02d · %s", r.Start/60, r.Start%60, r.End/60, r.End%60, name))
+		f.Key = fmt.Sprintf("dismissed/%d/%d/%s", r.Start, r.End, r.ProjectID)
+		f.Period = &mergePeriod{Start: r.Start, End: r.End, Project: name, ProjectID: r.ProjectID, Color: color}
+		fields = append(fields, f)
+	}
+
 	for _, set := range []struct {
 		key, label string
 		blocks     []TimelineBlock

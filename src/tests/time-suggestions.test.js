@@ -38,3 +38,18 @@ test('a conflicting note does not block a short gap backed by a matching ordinar
  assert.equal(infer(activity,[f(557),f(558,'b',{note:true,path:'总体笔记.md'})]).find(s=>s.start===555)?.projectId,'a');
  assert.equal(infer(activity,[f(557,'b'),f(558,'a',{note:true,path:'总体笔记.md'})]).find(s=>s.start===555),undefined);
 });
+
+test('dismissal filters only its project and quarter before merging without changing observations',()=>{
+ const slots=infer([a(540),a(555),a(570)]),before=structuredClone(slots),dismissed=[{start:555,end:570,projectId:'a'}];
+ assert.deepEqual(availableSuggestions(slots,[],{dismissed}).map(s=>[s.start,s.end]),[[540,555],[570,585]]);
+ assert.equal(availableSuggestions(slots,[],{dismissed:[{start:540,end:585,projectId:'b'}]}).length,1);
+ assert.deepEqual(slots,before);
+ assert.equal(availableSuggestions(slots,[],{dismissed:[]})[0].end,585);
+});
+
+test('display retains quiet dismissed traces separately from adjacent active quarters',()=>{
+ const slots=infer([a(540),a(555),a(570)]),dismissed=[{start:555,end:570,projectId:'a'}];
+ const shown=availableSuggestions(slots,[],{dismissed,includeDismissed:true});assert.deepEqual(shown.map(s=>[s.start,s.end,s.dismissed]),[[540,555,false],[555,570,true],[570,585,false]]);
+ assert.equal(availableSuggestions(slots,[],{dismissed}).length,2);
+ assert.equal(availableSuggestions(slots,[{start:555,end:570,projectId:'a'}],{dismissed,includeDismissed:true}).length,2);
+});

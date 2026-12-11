@@ -89,7 +89,7 @@ final class JournalLaunchSurface:NSView {
  var initialPhase:Double{cold ? 0.48:1.0}
  var phaseGap:Double{cold ? 0.08:0.13}
  // A short rest connects successive waves without changing each tile’s travel speed.
- var waveCycleDuration:CFTimeInterval{wavePeriod*1.08}
+ var waveCycleDuration:CFTimeInterval{wavePeriod*1.4}
  let liftX=sin(31 * Double.pi/180)/cos(52 * Double.pi/180)
  let liftY=cos(31 * Double.pi/180)/cos(52 * Double.pi/180)
  init(frame:NSRect,cold:Bool){
@@ -712,6 +712,10 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
       let stamp:(Int)->String={String(format:"%02d:%02d",$0/60,$0%60)}
       let range=ranges.addItem(withTitle:"\(stamp(start))–\(stamp(end)) · \(end-start)分钟",action:#selector(self.openReminderDate(_:)),keyEquivalent:"")
       range.target=self;range.representedObject=["date":date,"start":start,"end":end,"projectId":slot["projectId"] as? String ?? ""]
+      let actions=NSMenu();actions.autoenablesItems=false
+      let open=actions.addItem(withTitle:"查看并调整",action:#selector(self.openReminderDate(_:)),keyEquivalent:"");open.target=self;open.representedObject=range.representedObject
+      let dismiss=actions.addItem(withTitle:"不采纳这段",action:#selector(self.dismissReminderRange(_:)),keyEquivalent:"");dismiss.target=self;dismiss.representedObject=range.representedObject
+      range.submenu=actions
      }
      entry.submenu=ranges
 
@@ -719,6 +723,24 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
     item.submenu=dates;self.statusItem?.menu?.update()
    }
   }.resume()
+ }
+ @objc func dismissReminderRange(_ item:NSMenuItem){
+  guard let range=item.representedObject as? [String:Any],let observer=observer else{return}
+  statusItem?.menu?.cancelTracking()
+  func fail(_ text:String){DispatchQueue.main.async{let alert=NSAlert();alert.messageText="建议尚未处理";alert.informativeText=text;alert.runModal()}}
+  flushWindow{[weak self] ok in
+   guard let self=self else{return};guard ok else{fail("请先保存当前编辑的内容，再重试。");return}
+   var request=URLRequest(url:observer.server.appendingPathComponent("api/state"));request.setValue(observer.token,forHTTPHeaderField:"X-Journal-Token");request.timeoutInterval=15
+   URLSession.shared.dataTask(with:request){data,response,error in
+    guard error==nil,(response as? HTTPURLResponse)?.statusCode==200,let data=data,let envelope=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],let revision=envelope["revision"] as? String else{fail("状态暂时无法读取，请重试。");return}
+    var update=URLRequest(url:observer.server.appendingPathComponent("api/auto/timeline/dismiss"));update.httpMethod="PUT";update.timeoutInterval=15;update.setValue(observer.token,forHTTPHeaderField:"X-Journal-Token");update.setValue("application/json",forHTTPHeaderField:"Content-Type")
+    var body=range;body["revision"]=revision;update.httpBody=try? JSONSerialization.data(withJSONObject:body)
+    URLSession.shared.dataTask(with:update){_,response,error in
+     guard error==nil,(response as? HTTPURLResponse)?.statusCode==200 else{fail("保存未完成，可能有其他修改刚刚同步，请重试。");return}
+     DispatchQueue.main.async{self.refreshPendingSuggestions();self.schedulePendingSuggestions();self.webView?.evaluateJavaScript("window.dispatchEvent(new Event('journal-suggestions-changed'))",completionHandler:nil)}
+    }.resume()
+   }.resume()
+  }
  }
  @objc func openReminderDate(_ item:NSMenuItem){guard let range=item.representedObject as? [String:Any],let date=range["date"] as? String else{return};pendingReminderDate=date;pendingReminderRange=range;showJournal(source:"statusBar")}
  func navigatePendingReminder(){

@@ -17,3 +17,10 @@ test('partial selections keep uncovered suggestions and consecutive quarters mer
  assert.deepEqual(pendingSuggestionDays(s),[{date:day,count:1,minutes:30,slots:[{start:540,end:570,projectId:'p'}]}]);
  assert.deepEqual(pendingSuggestionDays({...s,timelineDays:{[day]:{blocks:[{start:540,end:555}]}}}),[{date:day,count:1,minutes:15,slots:[{start:555,end:570,projectId:'p'}]}]);
 });
+
+test('dismissed ranges disappear from menu reminders while other suggestions remain',()=>{
+ const s={...sample(),evidence:[activity(day,9),activity(day,10)],timelineDays:{[day]:{dismissed:[{start:540,end:555,projectId:'p'}]}}};
+ assert.deepEqual(pendingSuggestionDays(s),[{date:day,count:1,minutes:15,slots:[{start:600,end:615,projectId:'p'}]}]);
+ s.timelineDays[day].dismissed.push({start:600,end:615,projectId:'p'});assert.deepEqual(pendingSuggestionDays(s),[]);
+ s.timelineDays[day].dismissed=[];assert.equal(pendingSuggestionDays(s)[0].count,2);
+});

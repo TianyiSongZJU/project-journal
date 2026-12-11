@@ -63,9 +63,17 @@ export function setupYearWeekRange({calendar,getWeeks,getRange,onChange,onFinish
    const rect=calendar.getBoundingClientRect(),week=weekAt(rect.left+rect.width/2);
    if(week)onChange({start:week.start,end:week.end});
   }else if(event.key.startsWith('Arrow')){
-   const edge=event.shiftKey?range.end:range.start;
-   const index=weeks.findIndex(week=>week.start<=edge&&week.end>=edge),next=weeks[Math.max(0,Math.min(weeks.length-1,index+direction))];
-   onChange(event.shiftKey?{start:range.start<next.start?range.start:next.start,end:range.start<next.start?next.end:range.end}:{start:next.start,end:next.end});
+   const first=weeks.findIndex(week=>week.start<=range.start&&week.end>=range.start);
+   const last=weeks.findIndex(week=>week.start<=range.end&&week.end>=range.end);
+   if(first<0||last<first)return;
+   if(event.shiftKey){
+    const next=weeks[Math.max(0,Math.min(weeks.length-1,last+direction))];
+    onChange({start:range.start<next.start?range.start:next.start,end:range.start<next.start?next.end:range.end});
+   }else{
+    // Slide by one week while retaining the complete selected window at either edge.
+    const count=last-first+1,index=Math.max(0,Math.min(weeks.length-count,first+direction));
+    onChange({start:weeks[index].start,end:weeks[index+count-1].end});
+   }
   }
   onFinish();
  });

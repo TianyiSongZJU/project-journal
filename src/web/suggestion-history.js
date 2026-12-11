@@ -11,7 +11,7 @@ export function pendingSuggestionDays({evidence=[],timelineDays={},timelineRead=
  const dates=[...new Set(evidence.map(e=>e.date))].filter(date=>date>=start&&date<end).sort();
  return dates.flatMap(date=>{
   if(dateStamps[date]&&timelineRead[date]===dateStamps[date])return [];
-  const day=timelineDays[date]||{},guides=evidenceGuides(evidence,date),slots=suggestTimeSlots({...guides,projectIds,gapMinutes,rules}),suggestions=availableSuggestions(slots,[...(day.blocks||[]),...(day.applied||[])]);
+  const day=timelineDays[date]||{},guides=evidenceGuides(evidence,date),slots=suggestTimeSlots({...guides,projectIds,gapMinutes,rules}),suggestions=availableSuggestions(slots,[...(day.blocks||[]),...(day.applied||[])],{dismissed:day.dismissed||[]});
   return suggestions.length?[{date,count:suggestions.length,minutes:suggestions.reduce((n,s)=>n+s.end-s.start,0),slots:suggestions.map(({start,end,projectId})=>({start,end,projectId}))}]:[];
  });
 }

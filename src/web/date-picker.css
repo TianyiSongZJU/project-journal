@@ -61,3 +61,6 @@
 .tr-date-fields:has(.shared-date-control){grid-template-columns:20px max-content 8px max-content 20px;gap:2px}
 #month-label .shared-date-input,.dt-navigation .shared-date-control>.shared-date-input,.tr-date-fields .tr-date-input .shared-date-input{box-sizing:border-box;font:inherit!important;letter-spacing:0!important;padding-left:4px!important;padding-right:26px!important;text-align:left!important}
 #month-label .date-picker-trigger,.dt-navigation .date-picker-trigger,.tr-date-fields .date-picker-trigger{right:1px}
+
+/* Arrow hit boxes match their columns beside the shared date controls. */
+.tr-date-fields:has(.shared-date-control) :is(#tr-prev,#tr-next){width:20px}

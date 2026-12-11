@@ -149,6 +149,9 @@ func validate(s State) error {
 		}
 	}
 	for date, day := range s.TimelineDays {
+		if err := validateTimelineDismissals(day.Dismissed); err != nil {
+			return err
+		}
 		if !validDate(date) {
 			return errors.New("时间线日期无效")
 		}
