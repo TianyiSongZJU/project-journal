@@ -21,9 +21,15 @@ type TimelineBlock struct {
 	End       int    `json:"end"`
 	ProjectID string `json:"projectId"`
 }
+type TimelineDismissal struct {
+	Start     int    `json:"start"`
+	End       int    `json:"end"`
+	ProjectID string `json:"projectId"`
+}
 type TimelineDay struct {
-	Blocks  []TimelineBlock `json:"blocks"`
-	Applied []TimelineBlock `json:"applied"`
+	Dismissed []TimelineDismissal `json:"dismissed,omitempty"`
+	Blocks    []TimelineBlock     `json:"blocks"`
+	Applied   []TimelineBlock     `json:"applied"`
 }
 type TimelineRequest struct {
 	Revision string          `json:"revision"`
@@ -85,7 +91,7 @@ func (a *AutoCollector) saveTimeline(req TimelineRequest) (State, string, error)
 		st.TimelineDays = map[string]TimelineDay{}
 	}
 	old := st.TimelineDays[req.Date]
-	day := TimelineDay{Blocks: append([]TimelineBlock{}, req.Blocks...), Applied: old.Applied}
+	day := TimelineDay{Blocks: append([]TimelineBlock{}, req.Blocks...), Applied: old.Applied, Dismissed: old.Dismissed}
 	sort.Slice(day.Blocks, func(i, j int) bool { return day.Blocks[i].Start < day.Blocks[j].Start })
 	if req.Apply {
 		before, after := timelineTotals(old.Applied), timelineTotals(day.Blocks)

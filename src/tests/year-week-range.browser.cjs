@@ -57,9 +57,13 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.match(await page.locator('#distribution').textContent(),/6h/);
   assert.match(await page.locator('#distribution').textContent(),/7h/);
   await band.press('ArrowLeft');
-  assert.equal(await panel.getAttribute('data-range'),'2026-12-21/2026-12-27');
-  await band.press('Shift+ArrowRight');
   assert.equal(await panel.getAttribute('data-range'),'2026-12-21/2027-01-03');
+  await band.press('ArrowRight');
+  assert.equal(await panel.getAttribute('data-range'),'2026-12-28/2027-01-10');
+  await band.press('ArrowLeft');
+  await band.press('Shift+ArrowRight');
+  assert.equal(await panel.getAttribute('data-range'),'2026-12-21/2027-01-10');
+  assert.equal(await page.locator('.year-range-bar').count(),3);
   await band.press('Escape');
   assert.equal(await panel.getAttribute('data-range'),'');
   assert(!(await year.locator('.heat-grid').evaluate(el=>el.classList.contains('has-range-highlight'))));

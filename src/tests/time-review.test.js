@@ -45,3 +45,14 @@ test('fixed date windows migrate old preferences and support either endpoint acr
  const legacy=sanitizeTimeReview({start:'2025-01-01',end:date,preset:'custom'},date);assert.equal(timeReviewDayCount(legacy.start,legacy.end),14);
  assert.equal(sanitizeTimeReview({end:date,preset:'28'},date).preset,'30');
 });
+
+test('weekday averages exclude weekend effort and dates while totals and daily rows stay unchanged',()=>{
+ const state={projects:[{id:'a',name:'A'}],entries:[],settings:{},timelineDays:{}};
+ for(const [date,minutes]of [['2026-12-11',60],['2026-12-12',120],['2026-12-13',180],['2026-12-14',60]])state.timelineDays[date]={applied:[block(540,540+minutes)]};
+ const range={start:'2026-12-11',end:'2026-12-14'},all=buildTimeReview(state,range),work=buildTimeReview(state,{...range,highlightWeekends:true});
+ assert.equal(all.totalMinutes,420);assert.equal(work.totalMinutes,420);assert.deepEqual(work.rows,all.rows);assert.deepEqual(work.summary,all.summary);
+ assert.equal(all.averageVisibleMinutes/all.averageDays,105);assert.equal(work.averageVisibleMinutes/work.averageDays,60);assert.equal(work.averageDays,2);
+ assert.equal(work.averageSummary.reduce((n,c)=>n+c.minutes,0),120);
+ const weekend=buildTimeReview(state,{start:'2026-12-12',end:'2026-12-13',highlightWeekends:true});assert.equal(weekend.totalMinutes,300);assert.equal(weekend.averageDays,0);assert.equal(weekend.averageVisibleMinutes,0);assert(weekend.averageSummary.every(c=>c.minutes===0));
+ const emptyWorkday=buildTimeReview(state,{start:'2026-12-10',end:'2026-12-11',highlightWeekends:true});assert.equal(emptyWorkday.averageDays,2);assert.equal(emptyWorkday.averageVisibleMinutes/emptyWorkday.averageDays,30);
+});

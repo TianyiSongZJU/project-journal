@@ -23,6 +23,8 @@ func (a *AutoCollector) handle(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	switch r.URL.Path {
+	case "/api/auto/timeline/dismiss":
+		a.handleTimelineDismissal(w, r)
 	case "/api/auto/timeline/review":
 		a.handleTimelineReview(w, r)
 	case "/api/auto/timeline":

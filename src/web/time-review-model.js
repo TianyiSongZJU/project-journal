@@ -26,7 +26,7 @@ export function sanitizeTimeReview(raw={},today){
 }
 
 // Only applied allocations have a time-of-day location. Never infer one from daily totals or evidence.
-export function buildTimeReview(state,{start,end,startHour=8,projectIds=[]}){
+export function buildTimeReview(state,{start,end,startHour=8,projectIds=[],highlightWeekends=false}){
  if(!validTimeDate(start)||!validTimeDate(end)||start>end)throw Error('请选择有效的起止日期。');
  const dates=[];for(let d=start;d<=end;d=addDays(d,1)){dates.push(d);if(dates.length>TIME_REVIEW_LIMIT)throw Error('一次最多查看 366 天，请缩小日期范围。')}
  const selected=new Set(projectIds),projects=state.projects.filter(p=>!selected.size||selected.has(p.id)),known=new Set(projects.map(p=>p.id));
@@ -54,5 +54,8 @@ export function buildTimeReview(state,{start,end,startHour=8,projectIds=[]}){
   }
   totalMinutes+=dailyTotal;visibleMinutes+=dailyVisible;rows.push({date,totalMinutes:dailyTotal,visibleMinutes:dailyVisible,projectMinutes:[...dailyParts].map(([projectId,minutes])=>({projectId,minutes})).sort((a,b)=>b.minutes-a.minutes||a.projectId.localeCompare(b.projectId)),unlocatedHours:dailyUnlocatedHours,missingEstimates:dailyMissingEstimates,cells});
  }
- return {start,end,startHour:first/4,projects,usedProjects:[...usedProjects],rows,summary:summary.map(s=>({...s,parts:[...s.parts].map(([projectId,minutes])=>({projectId,minutes}))})),totalMinutes,visibleMinutes,hiddenMinutes:totalMinutes-visibleMinutes,unlocatedHours,estimatedHours,missingEstimates,conflictMinutes,recordedDays:rows.filter(r=>r.totalMinutes>0).length};
+ const averageRows=highlightWeekends?rows.filter(row=>![0,6].includes(parseDate(row.date).getDay())):rows;
+ const averageSummary=summary.map((cell,index)=>{const parts=new Map();let minutes=0;for(const row of averageRows){const current=row.cells[index];minutes+=current.minutes;for(const part of current.parts)parts.set(part.projectId,(parts.get(part.projectId)||0)+part.minutes)}return {start:cell.start,minutes,parts:[...parts].map(([projectId,minutes])=>({projectId,minutes}))}});
+ const averageDays=averageRows.length,averageVisibleMinutes=averageRows.reduce((sum,row)=>sum+row.visibleMinutes,0);
+ return {averageDays,averageVisibleMinutes,averageSummary,start,end,startHour:first/4,projects,usedProjects:[...usedProjects],rows,summary:summary.map(s=>({...s,parts:[...s.parts].map(([projectId,minutes])=>({projectId,minutes}))})),totalMinutes,visibleMinutes,hiddenMinutes:totalMinutes-visibleMinutes,unlocatedHours,estimatedHours,missingEstimates,conflictMinutes,recordedDays:rows.filter(r=>r.totalMinutes>0).length};
 }
