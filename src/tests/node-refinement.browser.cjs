@@ -20,7 +20,37 @@ const fs=require('fs'),os=require('os'),path=require('path'),crypto=require('cry
  const goalIndent=await page.locator('.weekly-goals-section').evaluate(el=>el.querySelector('.weekly-goal').getBoundingClientRect().left-el.querySelector('h2').getBoundingClientRect().left);assert.equal(goalIndent,0);
  const header=await page.locator('.weekly-page-heading').evaluate(el=>{const bottom=selector=>el.querySelector(selector).getBoundingClientRect().bottom;return {date:bottom('.weekly-range-year'),hours:bottom('.weekly-hours-number'),gap:el.querySelector('.weekly-title-row').getBoundingClientRect().top-bottom('.weekly-heading')}});assert(Math.abs(header.date-header.hours)<8);assert.equal(header.gap,16);const insetDifference=await page.locator('#weekly-workspace').evaluate(host=>{const number=host.querySelector('.weekly-week-number'),date=host.querySelector('.weekly-range-dates time'),canvas=document.createElement('canvas').getContext('2d'),measure=el=>{const s=getComputedStyle(el);canvas.font=[s.fontStyle,s.fontWeight,s.fontSize,s.fontFamily].join(' ');return canvas.measureText(el.textContent)};const n=measure(number),d=measure(date),probe=document.createElement('span');probe.style.cssText='display:inline-block;width:0;height:0;vertical-align:baseline';date.append(probe);const top=probe.getBoundingClientRect().top-d.actualBoundingBoxAscent;probe.remove();const outer=host.getBoundingClientRect();return Math.abs(top-outer.top-(number.getBoundingClientRect().left-n.actualBoundingBoxLeft-outer.left))});assert(insetDifference<=.3);
  await page.screenshot({path:'/private/tmp/node-refinement-week.png'});
- await page.locator('.week-inspected [data-date="2026-11-01"]').click();await page.locator('#inspector-show-done-deadlines').click();const indents=await page.evaluate(()=>{const project=document.querySelector('#windows-project-nodes'),due=document.querySelector('.inspector-day-deadlines');return {project:project.querySelector('.inspector-project-node time').getBoundingClientRect().left-project.querySelector('.win-node-title').getBoundingClientRect().left,due:due.querySelector('.inspector-due-row i').getBoundingClientRect().left-due.querySelector('.inspector-context-heading').getBoundingClientRect().left}});const numeralStyles=await page.evaluate(()=>{const metrics=el=>{const s=getComputedStyle(el);return [s.fontFamily,s.fontSize,s.fontWeight,s.fontVariantNumeric,s.letterSpacing]};return [metrics(document.querySelector('.weekly-week-number')),metrics(document.querySelector('.selected-day-number:not(.weekly-week-number)'))]});assert.deepEqual(...numeralStyles);assert.equal(indents.project,0);assert.equal(indents.due,8);await page.screenshot({path:'/private/tmp/node-refinement-day.png'});
+ await page.locator('.week-inspected [data-date="2026-11-01"]').click();await page.locator('.inspector-node-actions>.checklist-menu>summary').click();await page.locator('#inspector-show-done-deadlines').click();const indents=await page.evaluate(()=>{
+  const project=document.querySelector('#windows-project-nodes'),due=document.querySelector('#inspector-ddl-panel');
+  const path=due.querySelector('.inspector-deadline-flag path'),bounds=path.getBBox(),matrix=path.getScreenCTM();
+  const flagCenter=matrix.a*(bounds.x+bounds.width/2)+matrix.e;
+  const box=due.querySelector('[data-deadline-check]').getBoundingClientRect();
+  const dot=due.querySelector('.inspector-due-project i').getBoundingClientRect();
+  const choice=document.querySelector('#inspector-picker>summary .project-dot').getBoundingClientRect();
+  return {
+   project:project.querySelector('.inspector-project-node time').getBoundingClientRect().left-project.querySelector('.win-node-title').getBoundingClientRect().left,
+   markerError:Math.abs(box.left+box.width/2-flagCenter),
+   dotError:Math.abs(box.left+box.width/2-choice.left-choice.width/2),
+   sameSize:dot.width===choice.width&&dot.height===choice.height
+  };
+ });
+ const numeralStyles=await page.evaluate(()=>{const metrics=el=>{const s=getComputedStyle(el);return [s.fontFamily,s.fontSize,s.fontWeight,s.fontVariantNumeric,s.letterSpacing]};return [metrics(document.querySelector('.weekly-week-number')),metrics(document.querySelector('.selected-day-number:not(.weekly-week-number)'))]});assert.deepEqual(...numeralStyles);assert.equal(indents.project,0);assert(indents.markerError<1&&indents.dotError<1&&indents.sameSize,JSON.stringify(indents));await page.screenshot({path:'/private/tmp/node-refinement-day.png'});
+ const nodes=page.locator('#inspector-project-deadlines');
+ assert(await nodes.locator('.inspector-project-node').first().evaluate(row=>{
+  const left=s=>row.querySelector(s).getBoundingClientRect().left;
+  return left('time')<left('button')&&left('button')<left('input');
+ }));
+ assert(await nodes.evaluate(el=>el.scrollWidth<=el.clientWidth),'Project checkboxes must fit inside the scrollable list');
+ const dueCheck=page.locator('#inspector-deadlines [data-deadline-check=high]');
+ assert(await dueCheck.isChecked());
+ await dueCheck.uncheck();
+ await page.locator('#inspector-deadlines .inspector-due-row:not(.is-done)[data-edit-deadline=high]').waitFor();
+ assert(!await page.locator('#deadline-dialog').isVisible());
+ await dueCheck.check();
+ await page.locator('#inspector-deadlines .is-done[data-edit-deadline=high]').click();
+ assert(await page.locator('#deadline-done').isChecked());
+ assert.equal(await page.locator('#deadline-form .dialog-actions .close-dialog').innerText(),'关闭');
+ await page.locator('#deadline-form .dialog-actions .close-dialog').click();
  await page.evaluate(async()=>{const d=await(await fetch('/api/state')).json();for(let i=0;i<26;i++){const date=new Date(Date.UTC(2026,0,5+i*7)).toISOString().slice(0,10);d.state.weekly[date]={title:'这一周的研究记录与下一步计划'.repeat(3),goals:[],note:'完成资料整理，核对实验数据，并准备下一阶段的研究。'.repeat(500)}}await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:d.revision,state:d.state})})});await page.reload();await page.waitForFunction(()=>window.journalViewReady);await page.locator('#mode-year').click();await page.locator('#weekly-overview').evaluate(el=>el.open=true);
  const overview=await page.locator('#weekly-overview-list').evaluate(el=>({height:el.clientHeight,total:el.scrollHeight,count:el.querySelectorAll('[data-overview-week]').length}));assert(overview.count>=27);assert(overview.height<=360&&overview.total>overview.height);
  await page.locator('[data-overview-week="2026-01-05"]').click();assert.equal((await page.locator('#weekly-note').inputValue()).length,'完成资料整理，核对实验数据，并准备下一阶段的研究。'.repeat(500).length);

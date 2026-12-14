@@ -23,7 +23,7 @@ export function mountChecklistMenu(heading,controls,{before=null}={}){
  controls=controls.filter(Boolean);if(!controls.length)return;
  const add=before||heading.querySelector('#new-deadline,#inspector-add-deadline,.weekly-add-goal');
  if(add){
-  const label=add.classList.contains('weekly-add-goal')?'添加目标':'添加节点';
+  const label=add.getAttribute('aria-label')||(add.classList.contains('weekly-add-goal')?'添加目标':'添加节点');
   add.classList.add('checklist-add-icon');add.setAttribute('aria-label',label);add.title=label;
   if(!add.querySelector('svg[data-checklist-add]'))add.innerHTML='<svg data-checklist-add viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5v13M3.5 10h13"/></svg>';
  }

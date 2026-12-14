@@ -150,7 +150,6 @@
 :is(.native-windows,.native-mac) .win-time-peek strong { font:500 15px/24px var(--serif); color:var(--tone-ink-617555,#617555); }
 :is(.native-windows,.native-mac) .win-time-peek strong small { margin-left:3px; font-size:9px; font-family:inherit; }
 :is(.native-windows,.native-mac) .win-time-peek>small { display:block; padding-top:5px; margin-top:4px; border-top:1px solid var(--tone-line-e7ebe1,#e7ebe1); font-size:9px; color:var(--tone-ink-9ba38e,#9ba38e); line-height:18px; }
-:is(.native-windows,.native-mac) #windows-project-nodes { flex:none; margin:0 0 10px; padding:0; border:0; border-radius:7px; background:var(--tone-surface-f3f5ef,#f3f5ef); }
 :is(.native-windows,.native-mac) .win-node-heading { display:flex; align-items:center; gap:7px; min-height:30px; padding:0 10px; }
 :is(.native-windows,.native-mac) .win-node-title { font-size:10px; color:var(--tone-ink-6b7b5e,#6b7b5e); flex:none; }
 :is(.native-windows,.native-mac) .win-node-count { font-size:9px; color:var(--tone-ink-9ba38e,#9ba38e); white-space:nowrap; }
@@ -159,12 +158,12 @@
 :is(.native-windows,.native-mac) #inspector-project-ddl-panel { border:0; margin:0; padding:0; }
 :is(.native-windows,.native-mac) #inspector-project-ddl-panel .inspector-context-heading { display:none; }
 :is(.native-windows,.native-mac) #inspector-project-deadlines { max-height:100px; gap:0; }
-:is(.native-windows,.native-mac) .inspector-project-node { padding:3px 10px; border:0; grid-template-columns:max-content minmax(0,1fr) 16px; gap:8px; min-height:27px; border-radius:4px; }
+:is(.native-windows,.native-mac) .inspector-project-node { padding:3px 0; border:0; gap:8px; min-height:27px; border-radius:4px; }
 :is(.native-windows,.native-mac) .inspector-project-node:hover { background:var(--tone-surface-f2f5ec,#f2f5ec); }
 :is(.native-windows,.native-mac) .inspector-project-node>button { display:flex; align-items:center; min-height:24px; padding:0 3px; }
-:is(.native-windows,.native-mac) .inspector-project-node>button strong { font-family:inherit; font-size:11px; }
+:is(.native-windows,.native-mac) .inspector-project-node>button strong { font-family:inherit; font-size:12px; }
 :is(.native-windows,.native-mac) .inspector-project-node>button span { display:none; }
-:is(.native-windows,.native-mac) .inspector-project-node>time { font-family:inherit; font-size:10px; }
+:is(.native-windows,.native-mac) .inspector-project-node>time { font-family:inherit; font-size:11px; color:var(--muted); }
 :is(.native-windows,.native-mac) .inspector-day-deadlines { background:var(--tone-surface-f6f4ec,#f6f4ec); border-color:var(--tone-line-e7e2d5,#e7e2d5); }
 :is(.native-windows,.native-mac) .inspector-node-copy { flex-direction:row; align-items:baseline; gap:8px; }
 :is(.native-windows,.native-mac) .inspector-node-copy>strong,:is(.native-windows,.native-mac) .inspector-node-copy>span { max-width:100%; font-family:inherit; }
@@ -329,7 +328,7 @@
 :is(.native-windows,.native-mac) .inspector-project-node>button{align-items:center;height:26px;padding-top:0;padding-bottom:0}
 :is(.native-windows,.native-mac) .inspector-project-node>button strong{line-height:24px}
 
-:is(.native-windows,.native-mac) .win-node-title{font:400 10px/24px system-ui}
+:is(.native-windows,.native-mac) .win-node-title{font:500 11px/24px system-ui}
 :is(.native-windows,.native-mac) .win-node-heading .win-node-add{font:400 9px/24px system-ui;color:var(--tone-ink-6b7b5e,#6b7b5e)}
 
 /* Shared node order: completion, name, remaining time, deadline date. */
@@ -340,7 +339,6 @@
 :is(.native-windows,.native-mac) #project-deadline-panel .deadline-item[data-priority=low]:not(.is-done) .deadline-card-heading>button{font-weight:400;color:color-mix(in srgb,var(--ink) 78%,var(--muted))}
 :is(.native-windows,.native-mac) #project-deadline-panel .deadline-item .deadline-inline-note{max-width:none;margin-top:2px}
 :is(.native-windows,.native-mac) #project-deadline-panel .deadline-item .deadline-surface>time{align-items:flex-end}
-:is(.native-windows,.native-mac) .inspector-project-node{padding-left:18px}
 :is(.native-windows,.native-mac) #project-deadline-panel .deadline-item[data-priority=high]:not(.is-done){background:color-mix(in srgb,var(--tone-surface-dfe6d7,#dfe6d7) 35%,var(--tone-surface-f7f8f3,#f7f8f3))}
 
 :is(.native-windows,.native-mac) #project-deadline-panel .deadline-item>.deadline-surface{row-gap:2px}
