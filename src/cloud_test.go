@@ -353,3 +353,42 @@ func TestCloudNestedLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestCloudStatsRollOverAndPersist(t *testing.T) {
+	home := t.TempDir()
+	auth := cloudAuth{Key: randomKey()}
+	d, e := newDAV(home, auth)
+	if e != nil {
+		t.Fatal(e)
+	}
+	d.usage = cloudUsage{Month: "2025-12", Up: 21, Down: 33}
+	up, down := d.usage.totals()
+	d.usage.rollMonth(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	if d.usage.Up != 0 || d.usage.Down != 0 {
+		t.Fatal("monthly budget not reset")
+	}
+	d.usage.Up = 70
+	d.usage.Down = 190
+	c := &cloudSync{dav: d}
+	if e = c.recordCheck("启动", up, down, nil); e != nil {
+		t.Fatal(e)
+	}
+	last := d.usage.LastSuccess
+	if last == 0 || d.usage.Recent[0].Up != 70 || d.usage.Recent[0].Down != 190 {
+		t.Fatal("run traffic")
+	}
+	for range 13 {
+		if e = c.recordCheck("自动", 91, 223, errCloudOffline); e != nil {
+			t.Fatal(e)
+		}
+	}
+	loaded, e := newDAV(home, auth)
+	if e != nil {
+		t.Fatal(e)
+	}
+	u := loaded.usage
+	up, down = u.totals()
+	if up != 91 || down != 223 || len(u.Recent) != 12 || u.Recent[0].Result != "离线" || u.LastSuccess != last {
+		t.Fatal("stats lost after restart")
+	}
+}

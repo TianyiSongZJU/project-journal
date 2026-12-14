@@ -13,7 +13,6 @@ function validNoteHeight(key,height,ids){
 }
 export function sanitizeUIPreferences(raw={},ids){
  raw=object(raw);const out={lists:{},flags:{},panels:{}};
- if(Array.isArray(raw.recentProjects))out.recentProjects=[...new Set(raw.recentProjects.filter(id=>typeof id==='string'&&id&&id.length<=160&&(!ids||ids.includes(id))))].slice(0,12);
  for(const [key,value] of Object.entries(object(raw.lists))){
   if(!listKeys.has(key))continue;const v=object(value),item={};
   for(const field of ['grouped','completed','byCompletion','recent'])if(typeof v[field]==='boolean')item[field]=v[field];
@@ -39,12 +38,6 @@ export function createUIPreferences(){
   noteHeight(key){return value.noteHeights?.[key]},setNoteHeight(key,height){if(validNoteHeight(key,height)){value.noteHeights??={};write('noteHeights',key,height)}},
   flag(key,fallback=false){return value.flags[key]??fallback},setFlag(key,next){if(flagKeys.has(key))write('flags',key,!!next)},
   panel(key,fallback=false){return value.panels[key]??fallback},setPanel(key,next){if(panelKeys.has(key)||key.startsWith('folder.'))write('panels',key,!!next)},
-  recentProjects(){return [...(value.recentProjects||[])]},
-  rememberProject(id){
-   if(!id||typeof id!=='string'||id.length>160||value.recentProjects?.[0]===id)return;
-   value.recentProjects=[id,...(value.recentProjects||[]).filter(other=>other!==id)].slice(0,12);
-   changed();
-  },
   list(key){const v=value.lists[key]||{};return {recent:v.recent??false,grouped:v.grouped??true,byCompletion:v.byCompletion??true,completed:v.completed??false,folded:new Set(v.folded||[])}},
   saveList(key,ui){if(!listKeys.has(key))return;const item=sanitizeUIPreferences({lists:{[key]:{recent:ui.recent,grouped:ui.grouped,byCompletion:ui.byCompletion,completed:ui.completed,folded:[...ui.folded]}}}).lists[key];write('lists',key,item)}
  };

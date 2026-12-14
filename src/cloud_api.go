@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func (c *cloudSync) run(ctx context.Context, resolve string) {
+func (c *cloudSync) run(ctx context.Context, resolve, trigger string) {
 	if c.dav == nil || c.paused {
 		return
 	}
@@ -19,7 +19,11 @@ func (c *cloudSync) run(ctx context.Context, resolve string) {
 	if c.a.store.indicator.version() != c.sent {
 		c.a.store.indicator.transfer()
 	}
+	up, down := c.dav.usage.totals()
 	e := c.sync(ctx, resolve)
+	if saveErr := c.recordCheck(trigger, up, down, e); saveErr != nil && e == nil {
+		c.message = "本机同步统计未能保存"
+	}
 	if e != nil {
 		c.message = e.Error()
 	}
@@ -33,12 +37,13 @@ func (c *cloudSync) start() func() {
 		defer close(done)
 		ticker := time.NewTicker(5 * time.Minute)
 		defer ticker.Stop()
+		trigger := "启动"
 		for {
 			c.mu.Lock()
 			if c.dav != nil {
 				u := c.dav.usage
 				if u.Up < 350000000 || u.Month != time.Now().Format("2006-01") || time.Since(c.lastRun) >= 15*time.Minute {
-					c.run(ctx, "")
+					c.run(ctx, "", trigger)
 				}
 			}
 			c.mu.Unlock()
@@ -46,6 +51,7 @@ func (c *cloudSync) start() func() {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				trigger = "自动"
 			}
 		}
 	}()
@@ -63,7 +69,7 @@ func (c *cloudSync) start() func() {
 		timeout, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
 		if c.pending == nil {
-			c.run(timeout, "")
+			c.run(timeout, "", "退出")
 		}
 	}
 }
@@ -93,8 +99,17 @@ func (c *cloudSync) handle(w http.ResponseWriter, r *http.Request) {
 	case "configure":
 		e = c.configure(ctx, in.Auth, in.Create)
 		if e == nil {
-			c.run(ctx, "")
+			c.run(ctx, "", "连接")
 		}
+	case "details":
+		if c.dav != nil {
+			usage := c.dav.usage
+			usage.rollMonth(time.Now())
+			up, down := usage.totals()
+			json.NewEncoder(w).Encode(map[string]any{"Up": usage.Up, "Down": usage.Down, "TotalUp": up, "TotalDown": down, "Recent": usage.Recent, "LastSuccess": usage.LastSuccess, "Paused": c.paused})
+			return
+		}
+		e = errors.New("尚未连接坚果云")
 	case "status":
 	case "pause":
 		e = atomicWrite(c.path("paused"), []byte("1"))
@@ -110,13 +125,13 @@ func (c *cloudSync) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		if e == nil {
 			c.paused = false
-			c.run(ctx, "")
+			c.run(ctx, "", "恢复")
 		}
 	case "sync":
 		if c.dav != nil && !c.paused {
 			c.a.store.indicator.transfer()
 		}
-		c.run(ctx, in.Resolve)
+		c.run(ctx, in.Resolve, "手动")
 	case "key":
 		if c.dav != nil {
 			out["Key"] = c.dav.auth.Key
@@ -166,7 +181,7 @@ func (c *cloudSync) handle(w http.ResponseWriter, r *http.Request) {
 		if e == nil {
 			out["Applied"] = true
 			c.a.store.indicator.transfer()
-			go func() { c.mu.Lock(); defer c.mu.Unlock(); c.run(context.Background(), "") }()
+			go func() { c.mu.Lock(); defer c.mu.Unlock(); c.run(context.Background(), "", "合并") }()
 		}
 	default:
 		w.WriteHeader(400)

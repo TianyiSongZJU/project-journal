@@ -93,19 +93,6 @@ export function refineDesktopInspector(project) {
       field.addEventListener('input',()=>{clear.disabled=!field.value;});
     }
   }
-  refineDesktopNotes();
-}
-
-let noteLayoutListening=false;
-function fitNotePane(){
-  const pane=$('#month-inspector');
-  if(!pane||!pane.offsetParent)return;
-  const top=pane.getBoundingClientRect().top+($('main')?.scrollTop||0);
-  pane.style.minHeight=Math.max(320,innerHeight-top-20)+'px';
-}
-export function refineDesktopNotes(){
-  if(!noteLayoutListening){window.addEventListener('resize',fitNotePane);noteLayoutListening=true;}
-  requestAnimationFrame(fitNotePane);
 }
 
 export function refineDesktopTime(container,context,row=$('.inspector-project-row')) {
@@ -149,5 +136,4 @@ export function refineDesktopRecord(){
   }
   form.querySelector('[data-clear-note="record-note"]').disabled=!$('#record-note').value;
   refineDesktopTime($('#record-duration'),$('#record-project').value+'/'+$('#record-date').value,row);
-  refineDesktopNotes();
 }

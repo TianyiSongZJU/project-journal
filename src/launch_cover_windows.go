@@ -122,9 +122,6 @@ func newWindowsLaunchCover(parent uintptr, warm bool) *windowsLaunchCover {
 // The native message pump also runs during WebView2 environment creation.
 func (c *windowsLaunchCover) elapsed() float64 {
 	elapsed := float64(time.Since(c.started)) / float64(time.Millisecond)
-	if c.warm && !c.exitClock.IsZero() {
-		elapsed += float64(time.Since(c.exitClock)) / float64(time.Millisecond) * .8
-	}
 	return elapsed
 }
 func (c *windowsLaunchCover) finish(reduced bool) {

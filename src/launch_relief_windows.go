@@ -9,10 +9,11 @@ import (
 
 type reliefPoint struct{ x, y float64 }
 type reliefTile struct {
-	row, col       int
-	x, y, start    float64
-	center, source reliefPoint
-	exit, opacity  float64
+	row, col                                                       int
+	x, y, start                                                    float64
+	center, source                                                 reliefPoint
+	exit, opacity                                                  float64
+	motionStart, liftStart, liftVelocity, liftTarget, liftDuration float64
 }
 type reliefPlan struct {
 	tile         reliefTile
@@ -26,9 +27,9 @@ type nativeReliefScene struct {
 	tiles                                 []reliefTile
 }
 type nativeReliefExit struct {
-	tiles      []reliefTile
-	plans      []reliefPlan
-	end, sweep float64
+	tiles             []reliefTile
+	plans             []reliefPlan
+	end, sweep, ready float64
 }
 
 func reliefClamp(v float64) float64  { return math.Max(0, math.Min(1, v)) }
@@ -56,13 +57,13 @@ func (s *nativeReliefScene) inverse(x, y float64) reliefPoint {
 	return reliefPoint{(s.d*x - s.c*y) / s.det, (s.a*y - s.b*x) / s.det}
 }
 func newNativeReliefScene(w, h int, warm bool) *nativeReliefScene {
-	s := &nativeReliefScene{w: w, h: h, period: 1600, fade: 440, diffusion: 620}
+	s := &nativeReliefScene{w: w, h: h, period: 1600, fade: 240, diffusion: 130}
 	gap, initial := .08, .48
 	if warm {
-		s.period, s.fade, s.diffusion = 1000, 330, 500
-		gap, initial = .13, 1
+		s.period, s.fade, s.diffusion = 1000, 220, 120
+		gap, initial = .13, .90+4*.13-.55
 	}
-	s.cycle = s.period * (1 + 8*gap)
+	s.cycle = s.period * 1.4
 	s.scale = math.Max(float64(w)/1024, float64(h)/710) * 1.05
 	angle, tilt := 31*math.Pi/180, math.Cos(52*math.Pi/180)
 	s.a, s.b, s.c, s.d = math.Cos(angle)*s.scale, -math.Sin(angle)*tilt*s.scale, -math.Sin(angle)*s.scale, -math.Cos(angle)*tilt*s.scale
@@ -124,26 +125,38 @@ func (s *nativeReliefScene) wave(tile reliefTile, time, sweep float64) (float64,
 	return lift, opacity
 }
 func (s *nativeReliefScene) finish(time float64) *nativeReliefExit {
-	// The leading tile's start is independent of viewport clipping.
-	initial := .48
-	if s.period == 1000 {
-		initial = 1
-	}
-	e := &nativeReliefExit{sweep: math.Floor(math.Max(0, time+initial*s.period) / s.cycle)}
-	first := 8
+	// Keep the existing wave clock; readiness only starts a short opacity exit.
+	e := &nativeReliefExit{sweep: -1, ready: time}
+	first, last := 8, 0
 	for _, tile := range s.tiles {
 		first = min(first, tile.row+tile.col)
+		last = max(last, tile.row+tile.col)
 	}
+	span := float64(max(1, last-first))
 	for _, tile := range s.tiles {
-		age := time - tile.start - e.sweep*s.cycle
-		tile.exit = time + math.Max(0, math.Max(.805*s.period-age, float64(tile.row+tile.col-first)*80))
-		tile.opacity = .64
-		if age >= .805*s.period {
-			_, tile.opacity = s.wave(tile, time, e.sweep)
+		wait := float64(tile.row+tile.col-first) / span * 120
+		tile.exit = time + wait
+		tile.motionStart = time
+		tile.liftStart, tile.opacity = s.wave(tile, time, -1)
+		ahead, _ := s.wave(tile, time+2, -1)
+		behind, _ := s.wave(tile, time-2, -1)
+		tile.liftVelocity = (ahead - behind) / 4
+		if tile.liftStart < .0001 {
+			tile.liftVelocity = 0
 		}
+		distance := math.Min(tile.liftStart, math.Min(4, 1.2+math.Abs(tile.liftVelocity)*(wait+s.fade)*.25))
+		tile.liftTarget = tile.liftStart - distance
+		tile.liftDuration = wait + s.fade
+		if tile.liftVelocity < 0 && distance > 0 {
+			tile.liftDuration = math.Min(tile.liftDuration, 2*distance/-tile.liftVelocity)
+		}
+		if tile.liftVelocity > 0 {
+			tile.liftDuration = math.Min(tile.liftDuration, 4/tile.liftVelocity)
+		}
+		tile.liftDuration = math.Max(.001, tile.liftDuration)
 		e.tiles = append(e.tiles, tile)
-		e.end = math.Max(e.end, tile.exit+s.fade*.5+s.diffusion)
 	}
+	e.end = time + 120 + s.fade*.5 + s.diffusion
 	for _, tile := range e.tiles {
 		p := reliefPlan{tile: tile, begin: tile.exit + s.fade*.35}
 		for i := 0; i <= 80; i++ {
@@ -186,4 +199,10 @@ func (p *reliefPlan) radius(time float64) float64 {
 		i++
 	}
 	return p.radii[i-1] + (p.radii[i]-p.radii[i-1])*(time-p.times[i-1])/(p.times[i]-p.times[i-1])
+}
+
+func (tile reliefTile) exitLift(time float64) float64 {
+	t := reliefClamp((time - tile.motionStart) / tile.liftDuration)
+	t2, t3 := t*t, t*t*t
+	return math.Max(0, (2*t3-3*t2+1)*tile.liftStart+(t3-2*t2+t)*tile.liftDuration*tile.liftVelocity+(-2*t3+3*t2)*tile.liftTarget)
 }

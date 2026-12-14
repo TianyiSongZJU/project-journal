@@ -62,6 +62,9 @@ func newCloud(a *AutoCollector) *cloudSync {
 	if e != nil {
 		c.message = "无法读取本机凭据，请重新配对"
 	}
+	if c.dav != nil && c.dav.usage.LastSuccess > 0 {
+		c.last = time.Unix(c.dav.usage.LastSuccess, 0).Format("01-02 15:04:05")
+	}
 	_, e = os.Stat(c.path("paused"))
 	c.paused = e == nil
 	return c

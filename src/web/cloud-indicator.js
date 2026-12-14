@@ -1,3 +1,4 @@
+import {setupCloudDetails} from './cloud-details.js';
 import {toolbarIcon} from './toolbar-icons.js';
 
 const labels={
@@ -31,7 +32,7 @@ function wave(dots){
  return active=>{if(active!==running){running=active;animate(active)}};
 }
 
-export function setupCloudIndicator(sync){
+export function setupCloudIndicator(sync,readDetails){
  const menu=document.querySelector('.sidebar-more');
  const trigger=menu.querySelector('summary');
  trigger.innerHTML='<span aria-hidden="true">···</span>'+toolbarIcon('more');
@@ -39,10 +40,23 @@ export function setupCloudIndicator(sync){
  const row=document.createElement('div');
  row.className='cloud-menu-status';
  row.hidden=true;
- row.innerHTML='<span role="status"></span><button type="button" aria-label="立即同步" title="立即同步">'+toolbarIcon('refresh')+'</button>';
- menu.querySelector('.sidebar-menu').prepend(row);
+ row.innerHTML=toolbarIcon('cloud')+'<div><strong role="status"></strong><small></small></div><button type="button" aria-label="立即同步" title="立即同步">'+toolbarIcon('refresh')+'</button>';
+ const list=menu.querySelector('.sidebar-menu');
+ const open=document.createElement('button');
+ open.type='button';
+ open.id='show-cloud-details';
+ open.innerHTML=toolbarIcon('chart')+'同步详情';
+ open.setAttribute('aria-haspopup','dialog');
+ const details=setupCloudDetails(readDetails,trigger);
+ open.onclick=()=>{menu.open=false;details.open()};
+ list.prepend(row,open);
+ for(const [selector,icon] of [['[data-page="settings"]','settings'],['#open-history','clock'],['#quit','power']]){
+  list.querySelector(selector).insertAdjacentHTML('afterbegin',toolbarIcon(icon));
+ }
+ list.append(list.querySelector('#save-status'));
  const action=row.querySelector('button');
  action.onclick=sync;
+ const status=row.querySelector('strong'),stamp=row.querySelector('small');
  let current={State:'disabled'},unreachable=false;
  function paint(){
   const {State,Last,Message}=current;
@@ -57,10 +71,14 @@ export function setupCloudIndicator(sync){
   const title=state==='disabled'?'更多操作':['更多操作 · '+label,detail,last].filter(Boolean).join('\n');
   trigger.title=title;
   trigger.setAttribute('aria-label',title.replaceAll('\n','，'));
-  row.hidden=state==='disabled';
-  const text=label+(Last?' · '+Last.slice(-8):'');
-  if(row.firstChild.textContent!==text)row.firstChild.textContent=text;
-  row.firstChild.title=title;
+  row.hidden=open.hidden=state==='disabled';
+  if(status.textContent!==label)status.textContent=label;
+  const now=new Date();
+  const today=[now.getMonth()+1,now.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
+  const text=Last?'上次成功 '+(Last.startsWith(today)?Last.slice(-8):Last.slice(0,-3)):'暂无成功记录';
+  if(stamp.textContent!==text)stamp.textContent=text;
+  stamp.title=title;
+  details.update(state,label,state==='waiting'?'':detail);
   action.disabled=unreachable||['checking','syncing','paused','incoming'].includes(state);
   motion(state==='syncing');
  }

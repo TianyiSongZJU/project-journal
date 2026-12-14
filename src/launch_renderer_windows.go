@@ -216,6 +216,12 @@ func (r *nativeLaunchRenderer) updateMask(time float64) {
 			}
 		}
 	}
+	floor := uint8(math.Round(255 * (1 - reliefSmooth((time-r.exit.ready-40)/(r.exit.end-r.exit.ready-40)))))
+	for i := range r.mask {
+		if r.mask[i] < floor {
+			r.mask[i] = floor
+		}
+	}
 }
 
 // render returns premultiplied RGBA for UpdateLayeredWindow. The background
@@ -237,7 +243,8 @@ func (r *nativeLaunchRenderer) render(time float64) uint8 {
 	positioned := make([]positionedTile, 0, len(tiles))
 	for _, tile := range tiles {
 		lift, opacity := s.wave(tile, time, sweep)
-		if r.exit != nil && time >= tile.exit {
+		if r.exit != nil {
+			lift = tile.exitLift(time)
 			opacity = tile.opacity * (1 - reliefEase((time-tile.exit)/s.fade, .42, .58))
 		}
 		if opacity <= .001 {

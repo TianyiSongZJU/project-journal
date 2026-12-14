@@ -18,8 +18,29 @@ function assertOpticalInset(el){const svg=el.querySelector('svg'),b=svg.querySel
   assert(await tasks.isVisible());
   await page.locator('#inspector-next').click();
   assert.equal(await tasks.boundingBox(),null);
+  const editor=page.locator('#inspector-note').locator('..');
+  const grip=editor.locator('.note-height-grip');
+  await page.waitForFunction(()=>{
+   const pane=document.querySelector('#month-inspector'),main=pane.closest('main');
+   const bottom=main.getBoundingClientRect().bottom-parseFloat(getComputedStyle(main).paddingBottom);
+   const box=pane.getBoundingClientRect();
+   return box.bottom>=bottom-2&&pane.scrollTop===0&&pane.style.getPropertyValue('--year-pane-limit');
+  });
+  assert(await editor.evaluate(el=>el.closest('#month-inspector').scrollHeight-el.offsetHeight<el.getBoundingClientRect().top-el.closest('#month-inspector').getBoundingClientRect().top+60));
+  const column=page.locator('.review-analytics');
+  await column.evaluate(el=>{el.style.minHeight='1700px';el.closest('main').scrollTop=700});
+  await page.waitForFunction(()=>{
+   const pane=document.querySelector('#month-inspector'),main=pane.closest('main');
+   const bottom=main.getBoundingClientRect().bottom-parseFloat(getComputedStyle(main).paddingBottom);
+   return pane.getBoundingClientRect().top>=document.querySelector('.workspace-header').getBoundingClientRect().bottom&&Math.abs(pane.getBoundingClientRect().bottom-bottom)<2&&pane.scrollTop===0;
+  });
+  await column.evaluate(el=>{el.style.minHeight='';el.closest('main').scrollTop=0});
+  await page.waitForFunction(()=>document.querySelector('#month-inspector').getBoundingClientRect().top>100);
+  await grip.press('End');
+  assert.equal(await grip.getAttribute('aria-valuenow'),'1200');
   await page.locator('#inspector-prev').click();
   assert(await tasks.isVisible());
+  await page.waitForFunction(()=>document.querySelector('#inspector-note').parentElement.offsetHeight<1200);
   const daily=page.locator('.daily-tasks-heading>.checklist-menu');assert.equal(await daily.count(),1);await daily.locator('summary').click();await page.locator('#inspector-tasks-show-done').click();assert(await page.locator('.daily-task.is-done').isVisible());await page.locator('#inspector-task-panel [data-show-cancelled-deadlines]').click();assert(await page.locator('.daily-task.is-cancelled').isVisible());await daily.locator('[data-pending-filter=dayTasksPending]').click();assert(!(await page.locator('.daily-task:not(.is-done):not(.is-cancelled)').isVisible()));assert(await page.locator('.daily-task.is-done').isVisible());await page.keyboard.press('Escape');assert(!(await daily.evaluate(el=>el.open)));assert(await page.locator('#month-inspector').isVisible());
   assert(await page.locator('#inspector-add-deadline').evaluate(assertOpticalInset));
   const addTask=page.locator('#inspector-add-task');

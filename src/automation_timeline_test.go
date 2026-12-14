@@ -246,3 +246,25 @@ func TestTimelineKeepsExplicitOtherTime(t *testing.T) {
 		t.Fatal(st.Entries)
 	}
 }
+
+func TestTimelineModificationOnlyOnChangedAllocation(t *testing.T) {
+	a, st, rev, _ := autoFixture(t)
+	b := TimelineBlock{ID: "morning", ProjectID: st.Projects[0].ID, Start: 540, End: 600}
+	save := func() string {
+		saved, next, err := a.saveTimeline(TimelineRequest{Revision: rev, Date: "2026-10-23", Blocks: []TimelineBlock{b}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rev = next
+		return saved.Projects[0].UpdatedAt
+	}
+	first := save()
+	if first == "" || save() != first {
+		t.Fatal("draft timestamp missing or unchanged allocation counted twice")
+	}
+	b.Start += 15
+	b.End += 15
+	if save() == first {
+		t.Fatal("equal-duration move did not update project")
+	}
+}

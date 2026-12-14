@@ -10,7 +10,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
 
   await page.addInitScript(()=>{window.journalMacHost=true;addEventListener('DOMContentLoaded',()=>{document.documentElement.classList.add('native-mac');const css=document.createElement('link');css.rel='stylesheet';css.href='macos.css';document.head.append(css)})});
   await page.goto(session.url+'/?token='+session.token);await page.waitForFunction(()=>window.journalViewReady);
-  await page.evaluate(async()=>{const e=await(await fetch('/api/state')).json();e.state.projects=[{id:'a',name:'Active project',group:'Research',completed:false,color:'#799b98',note:'',deadlines:[]},{id:'b',name:'Completed project',group:'Research',completed:true,color:'#799b98',note:'',deadlines:[]}];e.state.entries=[];const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(e)});if(!r.ok)throw Error(await r.text())});await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.evaluate(async()=>{const e=await(await fetch('/api/state')).json();e.state.projects=[{id:'a',name:'Active project',updatedAt:'2020-12-10T14:00:00Z',group:'Research',completed:false,color:'#799b98',note:'',deadlines:[]},{id:'b',name:'Completed project',updatedAt:'2020-12-11T12:00:00Z',group:'Research',completed:true,color:'#799b98',note:'',deadlines:[]}];e.state.entries=[];const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(e)});if(!r.ok)throw Error(await r.text())});await page.reload();await page.waitForFunction(()=>window.journalViewReady);
   await page.locator('#project-filter>summary').click();const root=page.locator('#filter-project-list'),status=root.locator('.project-list-status-toggle'),group=root.locator('.project-list-group-toggle');
   assert.equal(await status.getAttribute('aria-pressed'),'true');assert.equal(await root.locator('.project-completed-toggle').count(),1);assert(!(await root.locator('input[value=b]').isVisible()));
   await status.click();assert.equal(await status.getAttribute('aria-pressed'),'false');assert.equal(await root.locator('.project-completed-toggle').count(),0);assert(await root.locator('input[value=b]').isVisible());assert.equal(await root.locator('.project-group-heading').count(),1);
@@ -58,7 +58,8 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.equal(await sidebar.locator('.project-group-heading,.project-completed-toggle').count(),0);
   assert.equal(await sidebar.locator('[data-select-project]:visible').count(),27);
   assert.equal(await sidebar.locator('.recent-completed').count(),14);
-  assert.equal(await sidebar.locator('[data-select-project]').first().getAttribute('data-select-project'),chosen);
+  assert.notEqual(chosen,'b');
+  assert.deepEqual(await sidebar.locator('[data-select-project]').evaluateAll(items=>items.slice(0,2).map(b=>b.dataset.selectProject)),['b','a']);
   await recent.click();
   assert.equal(await results.evaluate(el=>el.scrollTop),top);
   assert.deepEqual(await sidebar.locator('[data-select-project]').evaluateAll(items=>items.map(b=>b.dataset.selectProject)),normal);
@@ -75,6 +76,14 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await recent.click();
   await sidebar.locator('.project-list-group-toggle').click();
   assert.deepEqual(await pressed(),[false,true,false]);
+  await recent.click();
+  await sidebar.locator('[data-select-project="x1"]').click();
+  const firstId=()=>sidebar.locator('[data-select-project]').first().getAttribute('data-select-project');
+  assert.equal(await firstId(),'b');
+  await page.locator('#project-detail .markdown-source-toggle').click();
+  await page.locator('#project-note').fill('Edited project note');
+  assert(await page.evaluate(()=>window.journalFlush()));
+  assert.equal(await firstId(),'x1');
   assert.deepEqual(errors,[]);console.log('PASS independent completion/grouping switches, mixed group selection, search, persisted preferences and shared light/dark button style');
  }finally{if(browser)await browser.close();if(server.exitCode===null){server.kill();await new Promise(r=>server.once('exit',r))}fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -93,6 +94,23 @@ func (a *AutoCollector) saveTimeline(req TimelineRequest) (State, string, error)
 	old := st.TimelineDays[req.Date]
 	day := TimelineDay{Blocks: append([]TimelineBlock{}, req.Blocks...), Applied: old.Applied, Dismissed: old.Dismissed}
 	sort.Slice(day.Blocks, func(i, j int) bool { return day.Blocks[i].Start < day.Blocks[j].Start })
+	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	// Count assigned drafts and moves even when total minutes are unchanged.
+	spans := func(blocks []TimelineBlock) map[string][][2]int {
+		out := make(map[string][][2]int)
+		for _, b := range blocks {
+			if b.ProjectID != "" {
+				out[b.ProjectID] = append(out[b.ProjectID], [2]int{b.Start, b.End})
+			}
+		}
+		return out
+	}
+	previous, current := spans(old.Blocks), spans(day.Blocks)
+	for i, p := range st.Projects {
+		if !slices.Equal(previous[p.ID], current[p.ID]) {
+			st.Projects[i].UpdatedAt = stamp
+		}
+	}
 	if req.Apply {
 		before, after := timelineTotals(old.Applied), timelineTotals(day.Blocks)
 		projects := map[string]bool{}
@@ -156,7 +174,7 @@ func (a *AutoCollector) saveTimeline(req TimelineRequest) (State, string, error)
 			}
 			for i := range st.Projects {
 				if st.Projects[i].ID == pid {
-					st.Projects[i].UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+					st.Projects[i].UpdatedAt = stamp
 				}
 			}
 		}
