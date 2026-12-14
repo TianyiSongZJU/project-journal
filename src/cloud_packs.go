@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -21,7 +22,6 @@ type cloudHead struct {
 	Archives map[string]string
 }
 
-func headName(slot int) string { return []string{"mac.json.bin", "windows.json.bin"}[slot] }
 func (d *cloudDAV) head(ctx context.Context, slot int) (cloudHead, error) {
 	var h cloudHead
 	b, e := d.get(ctx, headName(slot))
@@ -45,7 +45,7 @@ func (d *cloudDAV) layer(ctx context.Context, slot, i int, l cloudLayer) (cloudB
 	path := filepath.Join(d.home, name)
 	b, e := os.ReadFile(path)
 	if e != nil || revision(b) != l.Hash {
-		b, e = d.get(ctx, name)
+		b, e = d.get(ctx, layerPath(slot, i, l))
 		if e != nil {
 			return nil, e
 		}
@@ -115,9 +115,9 @@ func (d *cloudDAV) publish(ctx context.Context, slot int, id string, h cloudHead
 			data := []byte(encoded(delta))
 			hash := revision(data)
 			next.Layers[i].Hash = hash
-			if hash != h.Layers[i].Hash {
+			if layerPath(slot, i, next.Layers[i]) != layerPath(slot, i, h.Layers[i]) {
 				name := layerName(slot, i, hash)
-				if e := d.put(ctx, name, data); e != nil {
+				if e := d.put(ctx, layerPath(slot, i, next.Layers[i]), data); e != nil {
 					return h, e
 				}
 				if e := atomicWrite(filepath.Join(d.home, name), data); e != nil {
@@ -158,30 +158,28 @@ func (d *cloudDAV) publish(ctx context.Context, slot int, id string, h cloudHead
 // Only remove this writer's superseded, content-addressed files after a
 // verified commit. A reader racing cleanup can retry from the current head.
 func (d *cloudDAV) cleanup(ctx context.Context, slot int, old, h cloudHead) {
-	keep := map[string]bool{}
-	for _, hash := range h.Archives {
-		keep[hash] = true
-	}
-	for _, l := range h.Layers {
-		keep[l.Hash] = true
-	}
-	stale := map[string]bool{}
-	for i, l := range old.Layers {
-		if l.Hash != "" && !keep[l.Hash] {
-			stale[layerName(slot, i, l.Hash)] = true
+	keep := headObjects(slot, h)
+	for name := range headObjects(slot, old) {
+		if keep[name] || name == "" {
+			continue
 		}
-	}
-	for _, hash := range old.Archives {
-		if !keep[hash] {
-			stale[layerName(slot, 0, hash)] = true
-		}
-	}
-	for name := range stale {
 		if _, e := d.request(ctx, "DELETE", name, nil); e != nil {
-			return
+			continue
 		}
-		os.Remove(filepath.Join(d.home, name))
+		os.Remove(filepath.Join(d.home, path.Base(name)))
 	}
+}
+func headObjects(slot int, h cloudHead) map[string]bool {
+	names := map[string]bool{}
+	for k, hash := range h.Archives {
+		names[layerPath(slot, 0, archiveLayer(k, hash))] = true
+	}
+	for i, l := range h.Layers {
+		if l.Hash != "" {
+			names[layerPath(slot, i, l)] = true
+		}
+	}
+	return names
 }
 
 // The peer's old deltas can be discarded locally after a complete read.

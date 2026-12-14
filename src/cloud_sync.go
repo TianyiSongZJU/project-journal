@@ -27,6 +27,7 @@ type cloudPending struct {
 	logs  map[string]*AutoLog
 }
 type cloudSync struct {
+	sent          uint64
 	lastRun       time.Time
 	mu            sync.Mutex
 	a             *AutoCollector
@@ -220,6 +221,9 @@ func (c *cloudSync) sync(ctx context.Context, resolve string) error {
 		if h.Seq < l.Seen[i] || i == c.slot && h.Device != c.id {
 			return errors.New("云端设备或版本异常，已停止覆盖")
 		}
+		if l.Seen[i] != h.Seq {
+			c.a.store.indicator.transfer()
+		}
 		heads[i] = h
 		l.Seen[i] = h.Seq
 		books[i], e = d.readBook(ctx, i, h)
@@ -230,6 +234,7 @@ func (c *cloudSync) sync(ctx context.Context, resolve string) error {
 	if e = c.a.flush(); e != nil {
 		return e
 	}
+	generation := c.a.store.indicator.version()
 	logs, warnings := c.a.collectLogs(false)
 	if len(warnings) > 0 {
 		return errors.New("活动文件不完整，已暂停同步")
@@ -282,6 +287,9 @@ func (c *cloudSync) sync(ctx context.Context, resolve string) error {
 			delete(remoteLogs, log.DeviceID)
 		}
 	}
+	if !maps.Equal(current, books[c.slot]) {
+		s.indicator.transfer()
+	}
 	p := &cloudPending{local: l, rev: rev, logs: remoteLogs}
 	// Compare by logical keys, independent of disk partition/entry order.
 	if !maps.Equal(cloudRecords(st, nil), cloudRecords(merged, nil)) {
@@ -310,6 +318,7 @@ func (c *cloudSync) sync(ctx context.Context, resolve string) error {
 	if imageErr != nil {
 		return fmt.Errorf("文字已同步，图片待重试 · %w", imageErr)
 	}
+	c.sent = generation
 	c.last = time.Now().Format("01-02 15:04:05")
 	return nil
 }
@@ -337,8 +346,9 @@ func (c *cloudSync) images(ctx context.Context, l *cloudLocal) error {
 		if c.dav.usage.Up+int64(len(b)) > 390000000 {
 			return errors.New("图片上传已接近月度限额，稍后重试")
 		}
-		name := "img-" + n + ".bin"
-		_, err = c.dav.request(ctx, "HEAD", name, nil)
+		c.a.store.indicator.transfer()
+		name := imagePath(n)
+		_, err = c.dav.readObject(ctx, "HEAD", name)
 		if errors.Is(err, missingCloud) {
 			err = c.dav.put(ctx, name, b)
 		}
@@ -358,7 +368,7 @@ func (c *cloudSync) fetchImage(ctx context.Context, n string) error {
 	if !noteImageName.MatchString(n) || c.paused || c.dav == nil {
 		return missingCloud
 	}
-	b, e := c.dav.get(ctx, "img-"+n+".bin")
+	b, e := c.dav.get(ctx, imagePath(n))
 	if e != nil {
 		return e
 	}

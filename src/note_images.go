@@ -43,12 +43,16 @@ func (s *Store) noteImageHandler() http.HandlerFunc {
 			defer s.mu.Unlock()
 			sum := sha256.Sum256(body)
 			name := hex.EncodeToString(sum[:]) + "." + ext
+			_, previous := os.Stat(filepath.Join(folder, name))
 			if err = os.MkdirAll(folder, 0755); err == nil {
 				err = atomicWrite(filepath.Join(folder, name), body)
 			}
 			if err != nil {
 				http.Error(w, "图片保存失败，请检查数据目录", 500)
 				return
+			}
+			if os.IsNotExist(previous) {
+				s.indicator.dirty()
 			}
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			json.NewEncoder(w).Encode(map[string]string{"url": "/api/note-images/" + name})

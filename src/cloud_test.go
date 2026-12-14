@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -30,6 +31,8 @@ func TestCloudPair(t *testing.T) {
 		defer mu.Unlock()
 		n := strings.TrimPrefix(r.URL.Path, "/")
 		switch r.Method {
+		case "MKCOL":
+			w.WriteHeader(201)
 		case "PUT":
 			if fail && n == headName(0) {
 				w.WriteHeader(503)
@@ -118,7 +121,7 @@ func TestCloudPair(t *testing.T) {
 		}
 		runDevice(t, a)
 		runDevice(t, b)
-		blob := files["img-"+name+".bin"]
+		blob := files[imagePath(name)]
 		if blob == "" || strings.Contains(blob, "private image payload") {
 			t.Fatal("missing or unencrypted image")
 		}
@@ -253,5 +256,128 @@ func TestCloudMeter(t *testing.T) {
 	d.usage.Down = 1350000000
 	if d.meter(0, 0, true) == nil {
 		t.Fatal("download budget")
+	}
+}
+
+func TestCloudIndicatorTracksWritesDuringTransfer(t *testing.T) {
+	s := &Store{dir: t.TempDir()}
+	c := &cloudSync{a: &AutoCollector{store: s}, dav: &cloudDAV{}, last: "12-14 10:00:00"}
+	i := &s.indicator
+	check := func(state string) {
+		t.Helper()
+		if i.view.State != state {
+			t.Fatalf("got %q, want %q", i.view.State, state)
+		}
+	}
+	c.report(nil)
+	check("synced")
+	if _, err := s.save(emptyState(), "new"); err != nil {
+		t.Fatal(err)
+	}
+	check("waiting")
+	i.transfer()
+	check("syncing")
+	captured := i.version()
+	i.dirty()
+	check("syncing")
+	c.sent = captured
+	c.report(nil)
+	check("waiting")
+	c.sent = i.version()
+	c.report(nil)
+	check("synced")
+	c.report(errCloudOffline)
+	check("offline")
+	c.message = "合并冲突"
+	c.report(errConflict)
+	check("error")
+	c.paused = true
+	c.report(nil)
+	check("paused")
+}
+
+func TestCloudNestedLayout(t *testing.T) {
+	ctx := context.Background()
+	files := map[string][]byte{}
+	server := memoryDAV(func(w http.ResponseWriter, r *http.Request) {
+		n := strings.TrimPrefix(r.URL.Path, "/")
+		switch r.Method {
+		case "MKCOL":
+			w.WriteHeader(405)
+		case "PUT":
+			files[n], _ = io.ReadAll(r.Body)
+		case "GET":
+			b, ok := files[n]
+			if !ok {
+				w.WriteHeader(404)
+				return
+			}
+			w.Write(b)
+		case "DELETE":
+			delete(files, n)
+		}
+	})
+	key := randomKey()
+	client := func() *cloudDAV {
+		d, e := newDAV(t.TempDir(), cloudAuth{Key: key})
+		if e != nil {
+			t.Fatal(e)
+		}
+		d.root = "https://example.invalid/"
+		d.client.Transport = server
+		return d
+	}
+	d := client()
+	first := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	b := cloudChanges(nil, cloudRecords(emptyState(), nil), 0)
+	h, e := d.publish(ctx, 0, "mac", cloudHead{}, b, first)
+	if e != nil {
+		t.Fatal(e)
+	}
+	snap := layerPath(0, 0, h.Layers[0])
+	if files["manifest/mac.json.bin"] == nil || files[snap] == nil || !strings.HasPrefix(snap, "snapshots/2026/") {
+		t.Fatal("layout")
+	}
+	for _, n := range []string{headName(0), snap} {
+		files[path.Base(n)] = files[n]
+		delete(files, n)
+	}
+	for _, n := range []string{snap, headName(0)} {
+		reader := client()
+		old, err := reader.head(ctx, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := reader.readBook(ctx, 0, old)
+		if err != nil || !maps.Equal(got, b) {
+			t.Fatal("legacy or partially moved set", err)
+		}
+		files[n] = files[path.Base(n)]
+		delete(files, path.Base(n))
+	}
+	next, e := d.publish(ctx, 0, "mac", h, b, first.AddDate(0, 4, 0))
+	if e != nil {
+		t.Fatal(e)
+	}
+	d.cleanup(ctx, 0, h, next)
+	if files[snap] == nil || files["snapshots/2027/"+path.Base(snap)] == nil {
+		t.Fatal("cross-year snapshot lost")
+	}
+	for k, hash := range next.Archives {
+		got, e := client().layer(ctx, 0, 0, archiveLayer(k, hash))
+		if e != nil || !maps.Equal(got, b) {
+			t.Fatal("archive", k, e)
+		}
+	}
+	if imagePath(strings.Repeat("af", 32)+".png") != "images/af/img-"+strings.Repeat("af", 32)+".png.bin" {
+		t.Fatal("image shard")
+	}
+	if layerPath(1, 3, cloudLayer{Hash: "abc"}) != "changes/windows/s1-3-abc.bin" {
+		t.Fatal("windows changes")
+	}
+	for _, bad := range []string{"", "../secret", "a/../b", "a//b", "a/%2e", "/absolute", "a\\b"} {
+		if validCloudPath(bad) {
+			t.Fatal(bad)
+		}
 	}
 }

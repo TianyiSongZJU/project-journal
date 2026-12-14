@@ -16,11 +16,17 @@ func (c *cloudSync) run(ctx context.Context, resolve string) {
 	}
 	c.lastRun = time.Now()
 	c.message = ""
-	if e := c.sync(ctx, resolve); e != nil {
+	if c.a.store.indicator.version() != c.sent {
+		c.a.store.indicator.transfer()
+	}
+	e := c.sync(ctx, resolve)
+	if e != nil {
 		c.message = e.Error()
 	}
+	c.report(e)
 }
 func (c *cloudSync) start() func() {
+	c.report(nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -94,6 +100,7 @@ func (c *cloudSync) handle(w http.ResponseWriter, r *http.Request) {
 		e = atomicWrite(c.path("paused"), []byte("1"))
 		if e == nil {
 			c.paused = true
+			c.report(nil)
 			c.pending = nil
 		}
 	case "resume":
@@ -106,6 +113,9 @@ func (c *cloudSync) handle(w http.ResponseWriter, r *http.Request) {
 			c.run(ctx, "")
 		}
 	case "sync":
+		if c.dav != nil && !c.paused {
+			c.a.store.indicator.transfer()
+		}
 		c.run(ctx, in.Resolve)
 	case "key":
 		if c.dav != nil {
@@ -130,7 +140,7 @@ func (c *cloudSync) handle(w http.ResponseWriter, r *http.Request) {
 				label := []string{"Mac · ", "Windows · "}[slot] + k
 				archives = append(archives, label)
 				if in.Action == "restore" && in.Archive == label {
-					book, err := c.dav.layer(ctx, slot, 0, cloudLayer{Hash: hash})
+					book, err := c.dav.layer(ctx, slot, 0, archiveLayer(k, hash))
 					if err == nil {
 						_, err = c.copyForReview(book, "坚果云历史")
 					}
@@ -155,6 +165,7 @@ func (c *cloudSync) handle(w http.ResponseWriter, r *http.Request) {
 		c.pending = nil
 		if e == nil {
 			out["Applied"] = true
+			c.a.store.indicator.transfer()
 			go func() { c.mu.Lock(); defer c.mu.Unlock(); c.run(context.Background(), "") }()
 		}
 	default:

@@ -72,3 +72,26 @@
 #cloud-form input:not([type=checkbox]){width:min(320px,45vw);min-width:0}
 #cloud-code{width:min(100%,580px);font-family:monospace}
 #cloud-panel button{min-height:30px}
+
+/* Retain the original ellipsis metrics while moving only the SVG dots. */
+.sidebar-more[data-cloud] {--cloud-color:var(--ink);--cloud-wait:#b57126;--cloud-alert:#a84339}
+[data-scheme="dark"] .sidebar-more[data-cloud] {--cloud-wait:#e2aa63;--cloud-alert:#e58b83}
+.sidebar-more:is([data-cloud="synced"],[data-cloud="syncing"]){--cloud-color:var(--green)}
+.sidebar-more:is([data-cloud="waiting"],[data-cloud="incoming"]){--cloud-color:var(--cloud-wait)}
+.sidebar-more:is([data-cloud="offline"],[data-cloud="paused"],[data-cloud="checking"]){--cloud-color:var(--muted)}
+.sidebar-more[data-cloud="error"]{--cloud-color:var(--cloud-alert)}
+.sidebar-more[data-cloud]>summary{position:relative;border-radius:8px}
+.sidebar-more[data-cloud]>summary:hover,.sidebar-more[data-cloud][open]>summary{background:color-mix(in srgb,var(--green) 9%,transparent)}
+.sidebar-more[data-cloud]>summary>span{visibility:hidden}
+.sidebar-more[data-cloud]>summary>svg{position:absolute;width:20px;height:20px;inset:0;margin:auto;pointer-events:none}
+.sidebar-more[data-cloud]>summary circle{fill:var(--cloud-color);transition:fill .22s ease}
+.sidebar-more[data-cloud="waiting"]>summary circle:nth-child(2){transition-delay:40ms}
+.sidebar-more[data-cloud="waiting"]>summary circle:nth-child(3){transition-delay:80ms}
+.sidebar-more[data-cloud]>summary::after{content:'!';position:absolute;right:2px;top:1px;display:grid;place-items:center;width:10px;height:10px;letter-spacing:0;font:700 8px/1 system-ui;color:var(--panel);background:var(--cloud-alert);border-radius:50%;opacity:0;transition:opacity .2s;pointer-events:none}
+.sidebar-more[data-cloud="error"]>summary::after{opacity:1}
+.cloud-menu-status:not([hidden]){display:flex;gap:6px;align-items:center;justify-content:space-between;padding-bottom:7px;border-bottom:1px solid var(--line);font-size:12px;font-variant-numeric:tabular-nums}
+.cloud-menu-status span{color:var(--cloud-color)}
+.cloud-menu-status button{display:grid;place-items:center;flex:none;width:30px;height:30px;min-height:30px;padding:0;border:0;border-radius:8px;box-shadow:none;background:transparent;color:var(--green)}
+.cloud-menu-status button:hover:not(:disabled){background:color-mix(in srgb,var(--green) 10%,transparent)}
+.cloud-menu-status svg{width:18px;height:18px;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;fill:none}
+@media(prefers-reduced-motion:reduce){.sidebar-more[data-cloud]>summary circle,.sidebar-more[data-cloud]>summary::after{transition:none}}
