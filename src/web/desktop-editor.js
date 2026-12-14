@@ -40,7 +40,8 @@ export function refineDesktopNodes(project) {
   if(!panel) return;
   let section=$('#windows-project-nodes');
   if(!section) {
-    section=document.createElement('section');section.id='windows-project-nodes';
+    section=document.createElement('section');section.id='windows-project-nodes';section.className='inspector-card';
+    panel.classList.remove('inspector-card');
     const heading=document.createElement('div');heading.className='win-node-heading';
     const title=document.createElement('span');title.className='win-node-title';title.textContent='\u9879\u76ee\u8282\u70b9';
     const count=document.createElement('small');count.className='win-node-count';

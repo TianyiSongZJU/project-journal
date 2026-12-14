@@ -62,3 +62,17 @@ test('project status partition is on by default and saved independently for each
  assert.equal(restored.list('project-list').byCompletion,true);
  assert.equal(restored.list('filter-project-list').grouped,true);
 });
+
+test('recent choices are shared, bounded, deduplicated and cleaned when projects disappear',()=>{
+ const prefs=createUIPreferences();
+ for(let i=0;i<15;i++)prefs.rememberProject('p'+i);
+ prefs.rememberProject('p8');
+ assert.equal(prefs.recentProjects().length,12);
+ assert.deepEqual(prefs.recentProjects().slice(0,3),['p8','p14','p13']);
+ prefs.saveList('project-list',{...prefs.list('project-list'),recent:true});
+ const restored=createUIPreferences();
+ restored.restore(prefs.snapshot(),['p14','p8']);
+ assert.deepEqual(restored.recentProjects(),['p8','p14']);
+ assert.equal(restored.list('project-list').recent,true);
+ assert.equal(restored.list('record-project').recent,false);
+});

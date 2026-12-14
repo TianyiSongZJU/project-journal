@@ -29,5 +29,6 @@ html[data-scheme=dark] .checklist-menu :is(.checklist-option-segments,.checklist
 html[data-scheme=dark] .checklist-menu .checklist-option-segments:not(.is-multiple)>button[aria-pressed=true]{background:var(--option-active)!important}
 
 /* Match the visible plus stroke inset above and beside rounded surfaces. */
-.win-node-heading:has(.checklist-add-icon){margin-inline-end:-7px!important}
+:is(.win-node-heading,.daily-tasks-heading,.inspector-context-heading):has(.checklist-add-icon){margin-inline-end:calc(var(--checklist-pad-top) - var(--checklist-pad-side))!important}
+.daily-tasks-heading>.checklist-add-icon{margin-inline-start:-3px}
 .fold-panel>summary:has(>.checklist-add-icon){padding-inline-end:6px!important}

@@ -49,7 +49,8 @@ html .markdown-live .milkdown>.ProseMirror{padding:0;min-height:120px;outline:0;
 .markdown-live .ProseMirror li[data-item-type=task]{list-style:none;position:relative;display:flex;gap:7px;align-items:flex-start}
 .markdown-live .ProseMirror li[data-item-type=task]>div{min-width:0;flex:1}
 .markdown-live .ProseMirror .journal-task-box{appearance:none;width:13px;height:13px;min-height:13px;flex:none;margin:3px 0 0;border:1.4px solid var(--muted);border-radius:3px;background:transparent}
-.markdown-live .ProseMirror .journal-task-box:checked{background:var(--green);border-color:var(--green)}
+.markdown-live .ProseMirror .journal-task-box:checked{position:relative;background:var(--accent-solid,var(--green));border-color:var(--accent-solid,var(--green))}
+.markdown-live .ProseMirror .journal-task-box:checked::after{content:"";position:absolute;left:50%;top:45%;width:3px;height:6px;border:solid white;border-width:0 1.5px 1.5px 0;transform:translate(-50%,-50%) rotate(45deg)}
 
 /* Restore the journal's serif headings with compact, muted tonal hierarchy. */
 html .markdown-live .milkdown .ProseMirror :is(h1,h2,h3){font-family:var(--serif)!important;font-weight:600!important;line-height:1.35!important;margin:8px 0 4px!important;padding:0;letter-spacing:.015em;color:color-mix(in srgb,var(--green) 65%,var(--ink))!important}

@@ -18,10 +18,35 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   const before=await page.evaluate(async()=>await(await fetch('/api/state')).json());
   const chip=n=>page.locator('[data-effort-level="'+n+'"]');
   const muted=async date=>page.locator('.calendar-surface [data-date="'+date+'"][data-level]:visible').evaluate(el=>(el.closest('.month-day-wrap')||el).classList.contains('effort-muted'));
-  await chip(0).waitFor();assert.equal(await page.locator('[data-effort-level]').count(),6);
+  await page.locator('[data-effort-level]').first().waitFor();assert.equal(await page.locator('[data-effort-level]').count(),6);
+  const colors=()=>page.locator('.heat-day:visible').evaluateAll(days=>days.map(day=>getComputedStyle(day).backgroundColor));
+  for(const scheme of ['dark','light']){
+   await page.evaluate(scheme=>JournalAppearance.apply({scheme,accent:'fern'}),scheme);
+   await page.waitForTimeout(300);
+   const original=await colors();
+   await chip(1).hover();
+   assert.deepEqual(await colors(),original);
+   assert.equal(await page.locator('.heat-day.effort-preview:visible').count(),1);
+   assert.equal(await page.locator('.heat-day.effort-preview:visible').getAttribute('data-level'),'1');
+   await page.mouse.move(1,1);
+   assert.equal(await page.locator('.effort-preview').count(),0);
+  }
+  await chip(1).hover();
+  assert.equal(await muted('2026-12-08'),false);
+  assert.equal(await muted('2026-12-06'),false);
+  assert.equal(await chip(1).getAttribute('aria-pressed'),'false');
+  await page.mouse.move(1,1);
+  assert.equal(await muted('2026-12-08'),false);
   await chip(1).hover();assert.match(await page.locator('.effort-legend-tip').innerText(),/^0-2h$/);await chip(1).click();assert.equal(await chip(1).getAttribute('aria-pressed'),'true');assert.equal(await muted('2026-12-06'),false);assert.equal(await muted('2026-12-08'),true);assert(await page.locator('.heat-day.effort-muted').evaluateAll(els=>new Set(els.map(el=>getComputedStyle(el).backgroundColor)).size===1),'unselected levels have one uniform background');
   await chip(3).click();assert.equal(await muted('2026-12-08'),false);assert.equal(await muted('2026-12-07'),true);assert.equal(await chip(1).getAttribute('aria-pressed'),'true');
   await page.locator('#mode-month').click();await page.waitForTimeout(100);assert.equal(await muted('2026-12-08'),false);assert.equal(await muted('2026-12-10'),true);
+  await chip(0).hover();
+  assert.equal(await muted('2026-12-08'),false);
+  assert.equal(await muted('2026-12-10'),true);
+  assert(await page.locator('.month-day-wrap.effort-preview:visible').count()>0);
+  await page.mouse.move(1,1);
+  assert.equal(await muted('2026-12-08'),false);
+  assert.equal(await muted('2026-12-10'),true);
   await page.locator('#month-project-names').click();await page.waitForTimeout(100);assert.equal(await muted('2026-12-10'),true,'project rows inherit whole-day dimming');
   await chip(1).click();assert.equal(await muted('2026-12-06'),true);await chip(3).click();assert.equal(await page.locator('.calendar-surface .effort-muted').count(),0);
   await chip(5).focus();assert.match(await page.locator('.effort-legend-tip').innerText(),/^10h\+$/);await page.keyboard.press('Space');assert.equal(await chip(5).getAttribute('aria-pressed'),'true');await page.keyboard.press('Space');assert.equal(await chip(5).getAttribute('aria-pressed'),'false');

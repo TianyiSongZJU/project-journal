@@ -551,7 +551,15 @@ const fs=require('fs'),os=require('os'),path=require('path'),crypto=require('cry
   assert.equal(Number(await reviewGrip.getAttribute('aria-valuenow')),before+10);
   await page.locator('[data-open-week]').first().evaluate(el=>el.click());await assertEntry('#weekly-note','本周记录');await assertCaretAtLineStart('#weekly-note');assert(await page.evaluate(()=>window.journalFlush()));
   await page.locator('[data-page="projects"]').first().click();await page.locator('#project-add-record').click();await assertEntry('#record-note','每日记录');await page.locator('#record-dialog .close-dialog').click();assert(await page.evaluate(()=>window.journalFlush()));
-  await page.locator('#new-deadline').click();await assertEntry('#deadline-note','节点备注');await page.locator('#deadline-name').fill('测试节点');await page.locator('#deadline-form').evaluate(el=>el.requestSubmit());await page.locator('#deadline-dialog').waitFor({state:'hidden'});
+  await page.locator('#new-deadline').click();
+  // New drafts show text until their first explicit save. Reopen to measure the icon.
+  assert(await page.locator('#deadline-note-status .note-pending-label').isVisible());
+  await page.locator('#deadline-name').fill('测试节点');
+  await page.locator('#deadline-form').evaluate(el=>el.requestSubmit());
+  await page.locator('#deadline-dialog').waitFor({state:'hidden'});
+  await page.locator('#project-deadline-panel [data-edit-deadline]').filter({hasText:'测试节点'}).click();
+  await page.locator('#deadline-note-status[data-state=saved] svg').waitFor();
+  await assertEntry('#deadline-note','节点备注');await page.locator('#deadline-form').evaluate(el=>el.requestSubmit());await page.locator('#deadline-dialog').waitFor({state:'hidden'});
   console.log('CHECK Large notes');
   // Large notes should stay interactive and never spin on incomplete syntax.
   await setDoc(Array.from({length:250},(_,i)=>'第'+i+'段 **文字**').join('\n\n'));await editor.pressSequentially('末尾');await editor.press('Enter');await editor.pressSequentially('# ');await editor.press('Enter');await page.locator('.project-heading').click();assert((await readSource()).includes('末尾'));

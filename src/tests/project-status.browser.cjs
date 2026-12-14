@@ -21,6 +21,60 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   for(const scheme of ['light','dark']){await page.emulateMedia({colorScheme:scheme});const metrics=await root.locator('.project-list-layout-toggles').evaluate(el=>{const [a,b]=el.children,ar=a.getBoundingClientRect(),br=b.getBoundingClientRect(),input=el.parentElement.querySelector('input'),ir=input.getBoundingClientRect();return {classes:[a.className,b.className],pressed:[a.getAttribute('aria-pressed'),b.getAttribute('aria-pressed')],gap:br.left-ar.right,height:ar.height-otherHeight(b),right:el.parentElement.getBoundingClientRect().right-br.right,fill:getComputedStyle(a).backgroundColor,otherFill:getComputedStyle(b).backgroundColor,overlap:ir.right-el.getBoundingClientRect().left};function otherHeight(e){return e.getBoundingClientRect().height}});assert(metrics.gap>=3&&metrics.gap<=5);assert.equal(metrics.height,0);assert(metrics.right>=4);assert(metrics.overlap<=0);assert.equal(metrics.fill,metrics.otherFill);if(scheme==='light'&&process.env.JOURNAL_STATUS_SCREENSHOT)await page.locator('#filter-options').screenshot({path:process.env.JOURNAL_STATUS_SCREENSHOT})}
   await status.click();assert(await page.evaluate(()=>window.journalFlush()));await page.reload();await page.waitForFunction(()=>window.journalViewReady);await page.locator('#project-filter>summary').click();assert.equal(await page.locator('#filter-project-list .project-list-status-toggle').getAttribute('aria-pressed'),'false');assert.equal(await page.locator('#filter-project-list .project-completed-toggle').count(),0);
   await page.locator('#project-filter>summary').click();await page.locator('[data-page=projects]').click();assert.equal(await page.locator('#project-list .project-list-status-toggle').getAttribute('aria-pressed'),'true');await page.evaluate(async()=>{const e=await(await fetch('/api/state')).json();e.state.projects.push(...Array.from({length:25},(_,i)=>({id:'x'+i,name:'Project '+i,completed:i%2===0,color:'#799b98',note:'',deadlines:[]})));const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(e)});if(!r.ok)throw Error(await r.text())});await page.reload();await page.waitForFunction(()=>window.journalViewReady);await page.locator('[data-page=review]').click();await page.locator('#year-calendar [data-date="2026-12-08"]').click();await page.locator('#inspector-picker>summary').click();const picker=page.locator('#inspector-picker'),pickerStatus=picker.locator('.project-list-status-toggle');assert.equal(await pickerStatus.getAttribute('aria-pressed'),'true');await pickerStatus.click();assert.equal(await pickerStatus.getAttribute('aria-pressed'),'false');assert(await picker.locator('[data-picker-id=b]').isVisible());await picker.locator('[data-picker-id=b]').click();await page.locator('#inspector-picker>summary').click();await picker.locator('.project-picker-menu').evaluate(el=>el.scrollTop=300);await pickerStatus.click();assert.equal(await pickerStatus.getAttribute('aria-pressed'),'true');await picker.locator('.project-completed-toggle').click();assert(await picker.locator('[data-picker-id=b]').isVisible());await page.keyboard.press('Escape');
+  // Restore the picker with the completed section folded. A hidden first
+  // match must never be accepted by Enter, even after a long keyboard scroll.
+  await picker.locator('summary').click();
+  const search=picker.locator('.project-search');
+  const size=await picker.locator('.project-picker-menu').evaluate(el=>({width:el.offsetWidth,overflow:el.scrollWidth-el.clientWidth}));
+  assert(size.width<=288&&size.overflow===0,JSON.stringify(size));
+  if(await picker.locator('.project-completed-toggle').getAttribute('aria-expanded')==='true')await picker.locator('.project-completed-toggle').click();
+  await search.fill('[');
+  assert.equal(await picker.locator('[data-picker-id]').count(),0);
+  await search.fill('research active');
+  assert.equal(await picker.locator('[data-picker-id] mark').innerText(),'Active');
+  assert.equal(await picker.locator('[data-picker-id]:visible').count(),1);
+  await search.dispatchEvent('keydown',{key:'Enter',isComposing:true});
+  assert(await search.isVisible());
+  await search.fill('');
+  await search.press('ArrowUp');
+  const last=picker.locator('[data-picker-id]:visible').last();
+  assert.equal(await picker.locator('.keyboard-target').getAttribute('data-picker-id'),await last.getAttribute('data-picker-id'));
+  await search.press('ArrowUp');
+  const chosen=await picker.locator('.keyboard-target').getAttribute('data-picker-id');
+  await search.press('Enter');
+  assert.equal(await page.locator('#inspector-project').inputValue(),chosen);
+  await page.locator('[data-page=projects]').click();
+  const sidebar=page.locator('#project-list'),recent=sidebar.locator('.project-list-recent-toggle');
+  const pressed=()=>sidebar.locator('.project-list-layout-toggles button').evaluateAll(buttons=>buttons.map(b=>b.getAttribute('aria-pressed')==='true'));
+  const fold=sidebar.locator('[data-fold-group=Research]').first();
+  await fold.click();
+  assert.equal(await fold.getAttribute('aria-expanded'),'false');
+  const results=sidebar.locator('.project-results');
+  const top=await results.evaluate(el=>{el.style.maxHeight='160px';el.scrollTop=100;return el.scrollTop});
+  assert(top>0);
+  const normal=await sidebar.locator('[data-select-project]').evaluateAll(items=>items.map(b=>b.dataset.selectProject));
+  await recent.click();
+  assert.deepEqual(await pressed(),[false,false,true]);
+  assert.equal(await sidebar.locator('.project-group-heading,.project-completed-toggle').count(),0);
+  assert.equal(await sidebar.locator('[data-select-project]:visible').count(),27);
+  assert.equal(await sidebar.locator('.recent-completed').count(),14);
+  assert.equal(await sidebar.locator('[data-select-project]').first().getAttribute('data-select-project'),chosen);
+  await recent.click();
+  assert.equal(await results.evaluate(el=>el.scrollTop),top);
+  assert.deepEqual(await sidebar.locator('[data-select-project]').evaluateAll(items=>items.map(b=>b.dataset.selectProject)),normal);
+  assert.deepEqual(await pressed(),[true,true,false]);
+  assert.equal(await fold.getAttribute('aria-expanded'),'false');
+  for(const key of ['group','status','group','status']){
+   await sidebar.locator('.project-list-'+key+'-toggle').click();
+   const saved=await pressed();
+   await recent.click();
+   assert.deepEqual(await pressed(),[false,false,true]);
+   await recent.click();
+   assert.deepEqual(await pressed(),saved);
+  }
+  await recent.click();
+  await sidebar.locator('.project-list-group-toggle').click();
+  assert.deepEqual(await pressed(),[false,true,false]);
   assert.deepEqual(errors,[]);console.log('PASS independent completion/grouping switches, mixed group selection, search, persisted preferences and shared light/dark button style');
  }finally{if(browser)await browser.close();if(server.exitCode===null){server.kill();await new Promise(r=>server.once('exit',r))}fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exit(1)});
