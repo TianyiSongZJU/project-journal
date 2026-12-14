@@ -458,6 +458,8 @@ func main() {
 	currentAuto = collector
 	collector.restart()
 	defer collector.close()
+	cloud := newCloud(collector)
+	defer cloud.start()()
 	random := make([]byte, 32)
 	if _, e = rand.Read(random); e != nil {
 		fatalLaunch(e)
@@ -529,10 +531,18 @@ func main() {
 			return
 		}
 		if r.URL.Path == "/api/note-images" || strings.HasPrefix(r.URL.Path, "/api/note-images/") {
+			name := strings.TrimPrefix(r.URL.Path, "/api/note-images/")
+			if r.Method == "GET" && noteImageName.MatchString(name) {
+				if _, err := os.Stat(filepath.Join(store.dir, "images", name)); os.IsNotExist(err) {
+					_ = cloud.fetchImage(r.Context(), name)
+				}
+			}
 			noteImages(w, r)
 			return
 		}
 		switch r.URL.Path {
+		case "/api/cloud":
+			cloud.handle(w, r)
 		case "/api/view-state":
 			viewStateHandler(w, r)
 		case "/api/ping":

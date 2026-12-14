@@ -19,6 +19,13 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   const chip=n=>page.locator('[data-effort-level="'+n+'"]');
   const muted=async date=>page.locator('.calendar-surface [data-date="'+date+'"][data-level]:visible').evaluate(el=>(el.closest('.month-day-wrap')||el).classList.contains('effort-muted'));
   await page.locator('[data-effort-level]').first().waitFor();assert.equal(await page.locator('[data-effort-level]').count(),6);
+  const previewed=date=>page.locator(`.calendar-surface [data-date="${date}"][data-level]:visible`).evaluate(el=>(el.closest('.month-day-wrap')||el).classList.contains('effort-preview'));
+  await chip(0).hover();
+  assert(await previewed('2026-12-04'));
+  assert(!await previewed('2026-12-11'));
+  await chip(5).hover();
+  assert(await previewed('2026-12-10'));
+  await page.mouse.move(1,1);
   const colors=()=>page.locator('.heat-day:visible').evaluateAll(days=>days.map(day=>getComputedStyle(day).backgroundColor));
   for(const scheme of ['dark','light']){
    await page.evaluate(scheme=>JournalAppearance.apply({scheme,accent:'fern'}),scheme);
@@ -41,6 +48,8 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await chip(3).click();assert.equal(await muted('2026-12-08'),false);assert.equal(await muted('2026-12-07'),true);assert.equal(await chip(1).getAttribute('aria-pressed'),'true');
   await page.locator('#mode-month').click();await page.waitForTimeout(100);assert.equal(await muted('2026-12-08'),false);assert.equal(await muted('2026-12-10'),true);
   await chip(0).hover();
+  assert(await previewed('2026-12-04'));
+  assert(!await previewed('2026-12-11'));
   assert.equal(await muted('2026-12-08'),false);
   assert.equal(await muted('2026-12-10'),true);
   assert(await page.locator('.month-day-wrap.effort-preview:visible').count()>0);

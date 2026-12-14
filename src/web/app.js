@@ -1,3 +1,4 @@
+import {setupCloud} from './cloud.js';
 import {setupEffortLegend} from './effort-legend.js';
 import {setupBoundedMenus} from './bounded-menus.js';
 import {toolbarIcon,setupToolbarActions} from './toolbar-icons.js';
@@ -1100,3 +1101,5 @@ if(window.journalWindowsHost&&window.journalPendingTodayDeadlines){
  delete window.journalPendingTodayDeadlines;
  if(state)void window.journalOpenTodayDeadlines();
 }
+
+if(state)setupCloud({load,revision:()=>revision,confirmAction,toast,refreshCopies:async()=>{const r=await fetch('/api/state');if(r.ok){syncCopies=(await r.json()).syncCopies||[];renderSyncCopies()}}});
