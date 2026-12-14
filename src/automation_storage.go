@@ -158,6 +158,7 @@ func (a *AutoCollector) writeMonthlyLogs() error {
 		if e = atomicWrite(path, content); e != nil {
 			return e
 		}
+		a.store.indicator.dirty()
 		a.logRevisions[path] = revision(content)
 	}
 	return nil

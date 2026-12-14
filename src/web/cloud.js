@@ -1,3 +1,4 @@
+import {setupCloudIndicator} from './cloud-indicator.js';
 export function setupCloud({load,revision,confirmAction,toast,refreshCopies}){
  const panel=document.querySelector('#cloud-panel');
  const q=id=>panel.querySelector('#cloud-'+id);
@@ -67,5 +68,6 @@ export function setupCloud({load,revision,confirmAction,toast,refreshCopies}){
  q('pause').onclick=()=>act(paused?'resume':'pause');
  q('history').onclick=()=>act('archives');q('restore').onclick=()=>act('restore',{Archive:q('list').value});
  q('resolve').onclick=async()=>{const Resolve=lastConflict;if(await confirmAction('确认已核对冲突项','冲突项将采用本机当前内容，其他记录继续合并。请先在同步副本中保留需要的修改。'))act('sync',{Resolve})};
+ setupCloudIndicator(()=>act('sync'));
  act('status');setInterval(()=>{if(configured||!panel.closest('[hidden]'))act('status')},5000)
 }

@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"time"
@@ -31,6 +32,7 @@ type cloudUsage struct {
 }
 type cloudAuth struct{ Email, Password, Key string }
 type cloudDAV struct {
+	dirs       map[string]bool
 	root, home string
 	auth       cloudAuth
 	aead       cipher.AEAD
@@ -87,7 +89,7 @@ func (d *cloudDAV) meter(up, down int64, request bool) error {
 	return atomicWrite(filepath.Join(d.home, "usage.json"), []byte(encoded(u)))
 }
 func (d *cloudDAV) request(ctx context.Context, method, name string, data []byte) ([]byte, error) {
-	if name != "" && (!cloudName.MatchString(name) || name == "." || name == "..") {
+	if !(method == "MKCOL" && name == "") && !validCloudPath(name) {
 		return nil, errors.New("云端文件名无效")
 	}
 	req, e := http.NewRequestWithContext(ctx, method, d.root+name, bytes.NewReader(data))
@@ -103,7 +105,7 @@ func (d *cloudDAV) request(ctx context.Context, method, name string, data []byte
 	}
 	res, e := d.client.Do(req)
 	if e != nil {
-		return nil, errors.New("坚果云连接中断，将自动重试")
+		return nil, errCloudOffline
 	}
 	defer res.Body.Close()
 	if res.StatusCode == 404 {
@@ -136,19 +138,25 @@ func (d *cloudDAV) put(ctx context.Context, name string, data []byte) error {
 	if len(data) > 128<<20 {
 		return errors.New("同步文件过大")
 	}
-	sealed := d.aead.Seal(nil, nil, packCloud(data), []byte(name))
+	if err := d.ensureParents(ctx, name); err != nil {
+		return err
+	}
+	sealed := d.aead.Seal(nil, nil, packCloud(data), []byte(path.Base(name)))
 	if len(sealed) > 64<<20 {
 		return errors.New("压缩包超限")
 	}
 	_, e := d.request(ctx, "PUT", name, sealed)
+	if e != nil {
+		d.dirs = nil
+	}
 	return e
 }
 func (d *cloudDAV) get(ctx context.Context, name string) ([]byte, error) {
-	raw, e := d.request(ctx, "GET", name, nil)
+	raw, e := d.readObject(ctx, "GET", name)
 	if e != nil {
 		return nil, e
 	}
-	b, e := d.aead.Open(nil, nil, raw, []byte(name))
+	b, e := d.aead.Open(nil, nil, raw, []byte(path.Base(name)))
 	if e != nil {
 		return nil, errors.New("配对密钥不匹配或云端数据受损，已停止同步")
 	}

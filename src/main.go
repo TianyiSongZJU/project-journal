@@ -105,8 +105,9 @@ type Envelope struct {
 	SyncCopies []SyncCopy `json:"syncCopies,omitempty"`
 }
 type Store struct {
-	mu  sync.Mutex
-	dir string
+	indicator cloudIndicator
+	mu        sync.Mutex
+	dir       string
 }
 
 var nativeClose = func() {}
@@ -354,6 +355,7 @@ func (s *Store) saveStateLocked(st State, base string, history *ChangeHistory, s
 	if saved != nil {
 		saved(previous)
 	}
+	s.indicator.dirty()
 	return nextRev, nil
 }
 func openURL(address string) {
@@ -541,6 +543,8 @@ func main() {
 			return
 		}
 		switch r.URL.Path {
+		case "/api/cloud-events":
+			store.indicator.events(w, r)
 		case "/api/cloud":
 			cloud.handle(w, r)
 		case "/api/view-state":
