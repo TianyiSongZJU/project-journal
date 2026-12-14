@@ -406,7 +406,7 @@ function renderReview(jump=true){
   $('#page-review').classList.remove('month-view');batch=false;selected.clear();anchor=null;$('#batch-bar').hidden=true;inspector.classList.remove('batch-editing');
   if(inspector.parentElement!==host)host.append(inspector);
   for(const key of ['year','month','time']){$('#mode-'+key).classList.toggle('active',mode===key);$('#mode-'+key).setAttribute('aria-pressed',String(mode===key))}
-  const filter=$('#review-filters');filter.remove();timeReview?.render(state,timeReviewOptions,[...filterIds]);$('#tr-project-filter-host')?.append(filter);$('#tr-controls-host').replaceChildren($('#time-workspace .tr-controls'));renderFilters();renderReviewBreakdown(summarize(state.entries.filter(e=>e.date>=timeReviewOptions.start&&e.date<=timeReviewOptions.end&&(!filterIds.size||filterIds.has(e.projectId))),estimates()));
+  const filter=$('#review-filters');filter.remove();timeReview?.render(state,timeReviewOptions,[...filterIds]);$('#tr-project-filter-host')?.append(filter);renderFilters();renderReviewBreakdown(summarize(state.entries.filter(e=>e.date>=timeReviewOptions.start&&e.date<=timeReviewOptions.end&&(!filterIds.size||filterIds.has(e.projectId))),estimates()));
   host.hidden=!timeReviewOptions.selectedDate;$('.tr-layout').classList.toggle('has-inspector',!!timeReviewOptions.selectedDate);
   if(timeReviewOptions.selectedDate){inspectorDate=timeReviewOptions.selectedDate;renderInspector()}
   return;
@@ -763,7 +763,7 @@ $('#deadline-form').onsubmit=async e=>{e.preventDefault();await saveDeadline()};
 let restoredView={};
 const viewMemory=createViewMemory(()=>({version:2,ui:uiPreferences.snapshot(),page,mode,weeklyDate:weeklyUI.getView(),weeklySelected:!!selectedWeek,viewYear,viewMonth,date:inspectorDate,currentProject,inspectorProject,inspectorTab,totalUnit,reviewDeselected,inspectedExplicit,filterIds:[...filterIds],rangeStart:$('#range-start').value,rangeEnd:$('#range-end').value,timeReview:timeReviewOptions,scroll:{main:$('main').scrollTop,year:$('#year-calendar').scrollLeft,month:$('#month-calendar').scrollTop},timeline:automationUI?.getView()||restoredView.timeline||{}}));
 function rememberView(){viewMemory.schedule()}
-timeReview=createTimeReview($('#time-review-chart'),{today,
+timeReview=createTimeReview($('#time-review-chart'),{controls:$('#tr-controls-host'),today,
  onScroll:position=>{Object.assign(timeReviewOptions,position);rememberView()},
  onChange:async next=>{if(!await leaveInspector())return;timeReviewOptions={...timeReviewOptions,...next};renderReview(false)},
  onSelect:async(date,projectId)=>{if(!await leaveInspector())return;focusInspectorDate(date);if(projectId)inspectorProject=projectId;timeReviewOptions.selectedDate=date;renderReview(false)},

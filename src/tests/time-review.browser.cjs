@@ -36,7 +36,19 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   const daySummary=await page.evaluate(async()=>{const response=await fetch('/api/auto/day-summary?date=2026-10-28');return response.json()});assert.equal(daySummary.hours,before.entries.filter(e=>e.date==='2026-10-28').reduce((n,e)=>n+e.hours,0));
   assert.equal(await page.evaluate(async()=>(await fetch('/api/auto/day-summary?date=invalid')).status),400);
 
+  const reviewHeader=()=>page.evaluate(()=>{
+   const rect=selector=>document.querySelector(selector).getBoundingClientRect();
+   const {x,y,width,height}=rect('.toolbar>.segmented');
+   const total=rect(document.querySelector('#page-review.time-view')?'.tr-overview-metrics strong':'#stats .primary-stat strong');
+   return [x,y,width,height,total.x,total.y];
+  });
+  const yearHeader=await reviewHeader(),separator=(await page.locator('#stats').boundingBox());
+  await page.locator('#mode-month').click();
+  assert.deepEqual(await reviewHeader(),yearHeader);
+  const monthStats=await page.locator('#stats').boundingBox();
+  assert.equal(monthStats.y+monthStats.height,separator.y+separator.height);
   await page.locator('#mode-time').click();await page.locator('.tr-row').first().waitFor();
+  assert.deepEqual(await reviewHeader(),yearHeader);
   assert.equal(await page.locator('.tr-daily-bar-track').count(),14);assert.equal(await page.locator('.tr-row').count(),14);assert.equal(await page.locator('.tr-row').first().locator('.tr-cell').count(),64);
   assert.equal(await page.locator('#time-workspace').isVisible(),true);assert.equal(await page.locator('#year-calendar').isVisible(),false);
   assert.equal(await page.locator('.tr-inspector-host').isVisible(),false);

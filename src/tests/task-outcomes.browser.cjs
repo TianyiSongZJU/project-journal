@@ -21,7 +21,13 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.locator('#inspector-tasks [data-deadline-check="low"]').check();
   await page.waitForFunction(async()=>(await(await fetch('/api/state')).json()).state.projects[0].deadlines.find(d=>d.id==='low').done);
   assert.equal((await getTask('low')).completedDate,'2026-12-07');assert.equal((await getTask('low')).date,'2026-12-05');
-  const showDone=page.locator('#inspector-tasks-show-done');if(await showDone.getAttribute('aria-pressed')!=='true')await showDone.click();
+  const toggleChecklistOption=async option=>{
+   const menu=option.locator('xpath=ancestor::details[contains(@class,"checklist-menu")][1]');
+   if(!await option.isVisible())await menu.locator('summary').click();
+   await option.click();
+   if(await option.isVisible())await page.keyboard.press('Escape');
+  };
+  const showDone=page.locator('#inspector-tasks-show-done');if(await showDone.getAttribute('aria-pressed')!=='true')await toggleChecklistOption(showDone);
   assert.match(await page.locator('#inspector-tasks').innerText(),/12月7日完成 · 晚2天/);
   await choose('2026-12-07');assert.match(await page.locator('#inspector-completions').innerText(),/整理实验记录/);
   assert.match(await page.locator('#inspector-day-total').innerText(),/0\s*小时/);
@@ -57,7 +63,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.equal(await page.locator('#inspector-deadlines [data-edit-deadline="high"]').count(),0);
   assert.equal(await page.locator('#review-deadline-count').isVisible(),false);
   await page.locator('[data-page="projects"]').click();await page.locator('[data-select-project="p1"]').click();
-  await page.locator('#project-deadline-panel [data-show-cancelled-deadlines]').click();
+  await toggleChecklistOption(page.locator('#project-deadline-panel [data-show-cancelled-deadlines]'));
   assert.equal(await page.locator('#project-deadline-panel .is-cancelled').count(),2);
   const high=page.locator('#project-deadline-panel [data-edit-deadline="high"]');assert(await high.isVisible());
   assert.match(await high.locator('..').innerText(),/已取消 · 汇报安排已调整/);
@@ -66,7 +72,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.waitForFunction(async()=>!(await(await fetch('/api/state')).json()).state.projects[0].deadlines.find(d=>d.id==='high').cancelled);
   const restored=await getTask('high');assert(!restored.cancelled&&!restored.done&&!restored.cancelReason);
   // Legacy completed tasks must not acquire invented dates when simply edited.
-  await page.locator('#project-show-done-deadlines').click();
+  await toggleChecklistOption(page.locator('#project-show-done-deadlines'));
   await page.locator('#project-deadline-panel [data-edit-deadline="legacy"]').click();
   assert.equal(await page.locator('#deadline-completed-date').inputValue(),'');await page.locator('#save-deadline').click();await dialog.waitFor({state:'hidden'});
   assert(!(await getTask('legacy')).completedDate);
