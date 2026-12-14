@@ -1,12 +1,13 @@
-import {heatLevelRanges} from './model.js';
+import {dateKey,heatLevelRanges} from './model.js';
 // Filtering only changes emphasis; records, date selection and totals remain intact.
 export function setupEffortLegend(legend,calendar,getEstimates){
  const selected=new Set(),buttons=[];let tip=null,frame=0;
  let preview=null;
  function paintDays(){
+  const today=dateKey(new Date());
   for(const day of calendar.querySelectorAll('[data-date][data-level]')){
    const target=day.closest('.month-day-wrap')||day,level=Number(day.dataset.level);
-   target.classList.toggle('effort-preview',preview===level);
+   target.classList.toggle('effort-preview',preview===level&&day.dataset.date<=today);
    target.classList.toggle('effort-muted',selected.size>0&&!selected.has(level));
   }
  }
