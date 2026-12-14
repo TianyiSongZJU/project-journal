@@ -63,3 +63,12 @@
 .merge-period-changes strong{color:var(--green)}
 .merge-swatch{display:inline-block;width:9px;height:9px;margin-right:6px;border-radius:3px;background:var(--merge-swatch)}
 .merge-lane-track>b{position:absolute;inset-block:0;left:var(--tick-left);width:1px;background:var(--line)}
+
+#cloud-panel [hidden]{display:none!important}
+#cloud-panel .cloud-row,#cloud-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}
+#cloud-panel p{line-height:1.6;overflow-wrap:anywhere;margin:6px 0}
+#cloud-form{align-items:flex-start;flex-direction:column}
+#cloud-form label{display:flex;align-items:center;gap:10px;max-width:100%;font-size:13px}
+#cloud-form input:not([type=checkbox]){width:min(320px,45vw);min-width:0}
+#cloud-code{width:min(100%,580px);font-family:monospace}
+#cloud-panel button{min-height:30px}

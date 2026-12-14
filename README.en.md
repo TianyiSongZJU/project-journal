@@ -98,7 +98,7 @@ These measurements cover the macOS collection components. Main-window resource u
 
 The app stores records in a sibling data/ folder. Keep the entire folder, including .english-layout, notes/, time/, activity/, history-content/ and backups/. Older installations may use a legacy layout. Do not manually rename files referenced by old indexes.
 
-To share records between Mac and Windows, sync **all of data/** with your own sync tool. The app has no built-in cloud service. Source documents are stored separately, so bind their local folder on each device. Keep local preferences, monitoring settings and absolute folder paths specific to each device.
+For one Mac and one Windows PC, see [encrypted Jianguoyun sync](docs/cloud-sync.md). Back up both data folders and disable directory sync before pairing. Source documents are stored separately, so bind their local folder on each device. Keep local preferences, monitoring settings and absolute folder paths specific to each device.
 
 Finish saving and syncing on one device before editing on the next. The app checks revisions, warns about conflict copies and merges activity clues. Editing on multiple devices at once through a file-sync service can still cause conflicts. Keep independent backups. Local files are not encrypted. When updating, preserve your data and device settings and replace only the application files.
 

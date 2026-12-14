@@ -893,8 +893,9 @@ func (a *AutoCollector) ingestActivity(v AutoActivity) {
 	a.dirty = true
 	a.scheduleLocked()
 }
-func (a *AutoCollector) logs() []AutoLog { logs, _ := a.logsChecked(); return logs }
-func (a *AutoCollector) logsChecked() ([]AutoLog, []string) {
+func (a *AutoCollector) logs() []AutoLog                    { logs, _ := a.logsChecked(); return logs }
+func (a *AutoCollector) logsChecked() ([]AutoLog, []string) { return a.collectLogs(true) }
+func (a *AutoCollector) collectLogs(expand bool) ([]AutoLog, []string) {
 	warnings := []string{}
 	a.mu.Lock()
 	b, _ := json.Marshal(a.log)
@@ -965,7 +966,11 @@ func (a *AutoCollector) logsChecked() ([]AutoLog, []string) {
 	sort.Strings(ids)
 	result := []AutoLog{}
 	for _, id := range ids {
-		result = append(result, expandAutoUsage(*merged[id]))
+		item := *merged[id]
+		if expand {
+			item = expandAutoUsage(item)
+		}
+		result = append(result, item)
 	}
 	return result, warnings
 }

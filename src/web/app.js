@@ -1,3 +1,4 @@
+import {setupCloud} from './cloud.js';
 import {setupEffortLegend} from './effort-legend.js';
 import {setupBoundedMenus} from './bounded-menus.js';
 import {toolbarIcon,setupToolbarActions} from './toolbar-icons.js';
@@ -1081,3 +1082,5 @@ window.journalOpenTodayDeadlines=async()=>{
  const due=deadlineRows(state.projects,false).find(x=>x.d.date===date&&isCalendarDeadline(x.d));if(due)inspectorProject=due.p.id;
  viewYear=Number(date.slice(0,4));viewMonth=date.slice(0,7);renderReview(true);revealInspectorDate({fraction:2/3});return true;
 };
+
+if(state)setupCloud({load,revision:()=>revision,confirmAction,toast,refreshCopies:async()=>{const r=await fetch('/api/state');if(r.ok){syncCopies=(await r.json()).syncCopies||[];renderSyncCopies()}}});
