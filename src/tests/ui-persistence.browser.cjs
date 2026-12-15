@@ -26,8 +26,8 @@ const {chromium}=require(process.env.JOURNAL_PLAYWRIGHT_MODULE||process.env.JOUR
   let {context,page}=await open(url,'mac');const baseline=(await call(url,'/api/state')).state;
   assert.equal(await page.locator('html').getAttribute('data-highlights'),'on');
   await click(page,'.workspace-header [data-page="settings"]');
-  const lit=await page.locator('.settings-panel').first().evaluate(el=>getComputedStyle(el).boxShadow),size=await page.locator('.settings-panel').first().boundingBox();
-  await page.locator('#interface-highlights').uncheck();assert.equal(await page.locator('html').getAttribute('data-highlights'),'off');assert.notEqual(await page.locator('.settings-panel').first().evaluate(el=>getComputedStyle(el).boxShadow),lit);const unlitSize=await page.locator('.settings-panel').first().boundingBox();assert.equal(unlitSize.width,size.width);assert.equal(unlitSize.height,size.height);
+  const lit=await page.locator('.settings-sections').evaluate(el=>getComputedStyle(el).boxShadow),size=await page.locator('.settings-sections').boundingBox();
+  await page.locator('#interface-highlights').uncheck();assert.equal(await page.locator('html').getAttribute('data-highlights'),'off');assert.notEqual(await page.locator('.settings-sections').evaluate(el=>getComputedStyle(el).boxShadow),lit);const unlitSize=await page.locator('.settings-sections').boundingBox();assert.equal(unlitSize.width,size.width);assert.equal(unlitSize.height,size.height);
 
   await click(page,'.workspace-nav [data-page="projects"]');await page.waitForSelector('#project-list .project-group-heading');
   await click(page,'#project-list [data-fold-group="科研"]');await click(page,'#project-list .project-completed-toggle');await click(page,'#project-list .project-list-group-toggle');

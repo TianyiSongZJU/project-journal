@@ -1,6 +1,6 @@
 /* Light comes from above; emphasis belongs to surfaces and deliberate actions. */
-html[data-highlights="on"] :is(.settings-panel,.tr-paper,.dt-surface,.dt-allocations,#project-detail,.month-inspector){box-shadow:inset 0 1px 0 var(--tone-shadow-ffffffc2,#ffffffc2),0 2px 9px var(--tone-shadow-3b4c3005,#3b4c3005)}
-html[data-highlights="on"] #page-projects .project-layout>aside{box-shadow:inset 0 1px 0 var(--tone-shadow-ffffff9e,#ffffff9e)}
+html[data-highlights="on"] :is(.settings-sections,.tr-paper,.dt-surface,.dt-allocations,#project-detail,.month-inspector){box-shadow:inset 0 1px 0 var(--tone-shadow-ffffffc2,#ffffffc2),0 2px 9px var(--tone-shadow-3b4c3005,#3b4c3005)}
+html[data-highlights="on"] :is(#page-projects .project-layout>aside,.settings-nav){box-shadow:inset 0 1px 0 var(--tone-shadow-ffffff9e,#ffffff9e)}
 html[data-highlights="on"] #page-review .review-analytics>.fold-panel{box-shadow:inset 0 1px 0 var(--tone-shadow-ffffffc2,#ffffffc2)}
 html[data-highlights="on"] :is(.workspace-nav,.segmented,.tr-presets).sliding-choice::before,html[data-highlights="on"] .segmented:not(.sliding-choice) button.active{box-shadow:inset 0 1px 0 var(--tone-shadow-ffffffed,#ffffffed),0 1px 3px var(--tone-shadow-3b4c3014,#3b4c3014)}
 html[data-highlights="on"] #page-projects .project-item.active{box-shadow:inset 2px 0 0 var(--green),inset 0 1px 0 var(--tone-shadow-ffffff94,#ffffff94)}
