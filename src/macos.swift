@@ -42,6 +42,7 @@ final class JournalLaunchSurface:NSView {
  let backdrop=CAGradientLayer()
  let light=CAGradientLayer()
  let cold:Bool
+ let warmReadyEstimate:Double
  let began=CACurrentMediaTime()
  let reduceMotion=NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
  var finishing=false
@@ -62,9 +63,41 @@ final class JournalLaunchSurface:NSView {
    return radii[upper-1]+(radii[upper]-radii[upper-1])*fraction
   }
  }
+ struct ExitMotion{
+  let start:CGFloat
+  let velocity:CGFloat
+  let target:CGFloat
+  let duration:Double
+  func height(at elapsed:Double)->CGFloat{
+   let t=CGFloat(min(1,max(0,elapsed/duration))),t2=t*t,t3=t2*t
+   return max(0,(2*t3-3*t2+1)*start+(t3-2*t2+t)*CGFloat(duration)*velocity+(-2*t3+3*t2)*target)
+  }
+ }
+ var settlingMotions:[ExitMotion]=[]
+ static func exitMotion(height:CGFloat,velocity initial:CGFloat,budget:Double)->ExitMotion{
+  let velocity=height<0.0001 ? 0:initial
+  let distance=min(height,min(4,1.2+abs(velocity)*CGFloat(budget)*0.25))
+  var duration=budget
+  if velocity<0 && distance>0{duration=min(duration,Double(2*distance / -velocity))}
+  if velocity>0{duration=min(duration,Double(4/velocity))}
+  return ExitMotion(start:height,velocity:velocity,target:height-distance,duration:max(0.001,duration))
+ }
+ private func rippleHeight(_ index:Int,at time:Double)->CGFloat{
+  let age=time-waveStarts[index],cycle=floor(max(0,age)/waveCycleDuration)
+  let t=min(1,max(0,(age-cycle*waveCycleDuration)/wavePeriod))
+  func ease(_ value:Double)->Double{
+   let x=min(1,max(0,value));if x==0 || x==1{return x}
+   var lo=0.0,hi=1.0,u=x
+   for _ in 0..<18{u=(lo+hi)/2;let y=3*(1-u)*(1-u)*u*0.37+3*(1-u)*u*u*0.63+u*u*u;if y<x{lo=u}else{hi=u}}
+   return 3*(1-u)*u*u+u*u*u
+  }
+  return CGFloat(11*(t<0.5 ? ease(t*2):1-ease((t-0.5)*2)))
+ }
  var revealMasks:[CALayer]=[]
  var revealPlans:[RevealPlan]=[]
  var revealTimer:Timer?
+ var revealBegan:CFTimeInterval=0
+ var revealDeadline:CFTimeInterval=0
  var revealGray:CGContext?
  var revealRGBA:CGContext?
  // A reusable soft rounded-square field, drawn in the same oblique plane
@@ -86,14 +119,17 @@ final class JournalLaunchSurface:NSView {
  let restingOpacity:Float=0.28
  let crestOpacity:Float=0.64
  var wavePeriod:CFTimeInterval{cold ? 1.6:1.0}
- var initialPhase:Double{cold ? 0.48:1.0}
+ var initialPhase:Double{cold ? 0.48:0.90+4*phaseGap-warmReadyEstimate/wavePeriod}
  var phaseGap:Double{cold ? 0.08:0.13}
  // A short rest connects successive waves without changing each tile’s travel speed.
  var waveCycleDuration:CFTimeInterval{wavePeriod*1.4}
  let liftX=sin(31 * Double.pi/180)/cos(52 * Double.pi/180)
  let liftY=cos(31 * Double.pi/180)/cos(52 * Double.pi/180)
- init(frame:NSRect,cold:Bool){
-  self.cold=cold;super.init(frame:frame)
+ init(frame:NSRect,cold:Bool,predictedReady:Double?=nil){
+  self.cold=cold
+  let saved=predictedReady ?? UserDefaults.standard.double(forKey:"JournalWarmContentSeconds")
+  warmReadyEstimate=min(1.2,max(0.15,saved>0 ? saved:0.55))
+  super.init(frame:frame)
   autoresizingMask=[.width,.height];wantsLayer=true;layer?.masksToBounds=true
   setAccessibilityElement(true);setAccessibilityRole(.progressIndicator);setAccessibilityLabel("正在打开")
   func color(_ r:CGFloat,_ g:CGFloat,_ b:CGFloat,_ a:CGFloat=1)->CGColor{
@@ -212,9 +248,14 @@ final class JournalLaunchSurface:NSView {
   }
   gray.restoreGState()
   let input=gray.data!.assumingMemoryBound(to:UInt8.self),output=rgba.data!.assumingMemoryBound(to:UInt8.self)
+  // Keep a soft global floor under the local fields so several overlapping
+  // sources cannot make the final background disappear in one or two frames.
+  let progress=revealDeadline>revealBegan ? min(1,max(0,(time-revealBegan-0.04)/(revealDeadline-revealBegan-0.04))):1
+  let floor=UInt8((255*(1-progress*progress*(3-2*progress))).rounded())
   for y in 0..<height{for x in 0..<width{
    let offset=y*rgba.bytesPerRow+x*4
-   output[offset]=0;output[offset+1]=0;output[offset+2]=0;output[offset+3]=input[y*gray.bytesPerRow+x]
+   let index=y*gray.bytesPerRow+x;input[index]=max(input[index],floor)
+   output[offset]=0;output[offset+1]=0;output[offset+2]=0;output[offset+3]=input[index]
   }}
   if let image=rgba.makeImage(){
    CATransaction.begin();CATransaction.setDisableActions(true)
@@ -225,35 +266,29 @@ final class JournalLaunchSurface:NSView {
  func finish(_ completion:@escaping()->Void){
   guard !finishing else{return};finishing=true
   if reduceMotion{pieces.forEach{$0.removeAllAnimations()};removeFromSuperview();completion();return}
-  let now=CACurrentMediaTime(),half=wavePeriod/2
-  // With this easing, 61% of descent time is approximately two thirds of its travel.
-  let fadePoint=half+half*0.61
-  let sweep=floor(max(0,now-waveStarts[0])/waveCycleDuration)
+  let now=CACurrentMediaTime()
+  // Carry the current position and velocity into a shorter adaptive sink. A
+  // small diagonal fade handoff remains visible without waiting for a full wave.
   let projectedRects=pieces.map{tiles.convert($0.frame,to:layer).insetBy(dx:-12,dy:-12)}
   revealSources=pieces.indices.filter{bounds.intersects(projectedRects[$0])}
-  let firstVisibleDiagonal=revealSources.map{$0/5+$0%5}.min() ?? 0
+  let firstDiagonal=revealSources.map{$0/5+$0%5}.min() ?? 0
+  let lastDiagonal=revealSources.map{$0/5+$0%5}.max() ?? firstDiagonal
+  let diagonalSpan=Double(max(1,lastDiagonal-firstDiagonal))
   CATransaction.begin();CATransaction.setDisableActions(true)
-  for (i,tile) in pieces.enumerated(){
-   // A longer background diffusion must not restart an already landed tile.
-   if let wave=tile.animation(forKey:"ripple")?.copy() as? CAAnimation{
-    wave.repeatCount=Float(sweep+1);tile.add(wave,forKey:"ripple")
-   }
-   // Finish this shared sweep, including tiles that have already landed. Never
-   // wrap an early diagonal into the following sweep while later ones fade.
-   let elapsed=now-(waveStarts[i]+sweep*waveCycleDuration)
-   let reachedFadePoint=elapsed>=fadePoint
-   let naturalWait=max(0,fadePoint-elapsed)
-   let visible=revealSources.contains(i)
-   let stagger=visible ? Double(max(0,i/5+i%5-firstVisibleDiagonal))*0.08:0
-   let wait=max(naturalWait,stagger)
-   let remainingFall=max(0,wavePeriod-max(elapsed,fadePoint))
-   let duration=visible ? max(cold ? 0.44:0.33,min(0.32,remainingFall)):min(0.32,remainingFall)
-   let opacity=reachedFadePoint ? (tile.presentation()?.opacity ?? tile.opacity):crestOpacity
+  for (index,tile) in pieces.enumerated(){
+   let shown=tile.presentation(),opacity=shown?.opacity ?? tile.opacity
+   let height=max(0,(shown?.transform.m42 ?? tile.transform.m42)/liftY)
+   let velocity=(rippleHeight(index,at:now+0.002)-rippleHeight(index,at:now-0.002))/0.004
+   let wait=min(1,max(0,Double(index/5+index%5-firstDiagonal)/diagonalSpan))*0.12
+   let fadeDuration=cold ? 0.24:0.22,motion=Self.exitMotion(height:height,velocity:velocity,budget:wait+fadeDuration)
+   settlingMotions.append(motion)
+   let settle=CAKeyframeAnimation(keyPath:"transform")
+   settle.values=(0...60).map{step in let h=motion.height(at:motion.duration*Double(step)/60);return NSValue(caTransform3D:CATransform3DMakeTranslation(liftX*h,liftY*h,0))}
+   settle.calculationMode = .linear;settle.beginTime=now;settle.duration=motion.duration;settle.fillMode = .forwards;settle.isRemovedOnCompletion=false
+   tile.removeAnimation(forKey:"ripple");tile.transform=CATransform3DMakeTranslation(liftX*motion.target,liftY*motion.target,0);tile.add(settle,forKey:"settlingMotion")
    let fade=CABasicAnimation(keyPath:"opacity");fade.fromValue=opacity;fade.toValue=0
-   fade.beginTime=now+wait;fade.duration=max(0.001,duration);fade.timingFunction=CAMediaTimingFunction(name:.easeInEaseOut)
-   // The ripple rests flat after its descent until the next shared sweep.
-   // Visible tiles retain a readable fade even if loading ends after they land.
-   fade.fillMode = .forwards;fade.isRemovedOnCompletion=false;tile.opacity=0;tile.add(fade,forKey:"fallingFade")
+   fade.beginTime=now+wait;fade.duration=fadeDuration;fade.timingFunction=CAMediaTimingFunction(name:.easeInEaseOut)
+   fade.fillMode = .both;fade.isRemovedOnCompletion=false;tile.opacity=0;tile.add(fade,forKey:"fallingFade")
   }
   layoutRevealMasks()
   let fades=pieces.map{$0.animation(forKey:"fallingFade")!}
@@ -263,8 +298,9 @@ final class JournalLaunchSurface:NSView {
   let inverse=revealProjection().inverted()
   let protectedRects=revealSources.map{pieces[$0].frame.insetBy(dx:-12,dy:-12)}
   let protectedUntil=revealSources.map{protectionEnds[$0]}
-  let diffusion:CFTimeInterval=cold ? 0.62:0.5
-  let revealEnd=protectedUntil.max()!+diffusion
+  let diffusion:CFTimeInterval=cold ? 0.13:0.12
+  let revealEnd=(protectedUntil.max() ?? now)+diffusion
+  revealBegan=now;revealDeadline=revealEnd
   for index in revealSources{
     // Prepare the local dissolve early in the tile fade, with a short
     // protection overlap so the center opens as the tile's tail disappears.
@@ -545,6 +581,8 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
  var openingTiming:JournalStartupTiming?
  let backgroundLaunch=CommandLine.arguments.contains("--background")
  var launchSurface:JournalLaunchSurface?
+ var startupDocumentReady=false
+ var launchCompletions:[()->Void]=[]
  var window: NSWindow!
  var titleDragArea:JournalWindowDragView?
  var headerControlRects:[NSRect]=[]
@@ -591,6 +629,7 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
   startupTimer=Timer.scheduledTimer(withTimeInterval:20,repeats:false){ [weak self] _ in guard let self=self,!self.loaded else{return};self.showError("启动超时，请检查文件夹权限。\n\(self.outputBuffer)") }
  }
  func createWindow(){
+  startupDocumentReady=false
   let config=WKWebViewConfiguration(); config.websiteDataStore = .nonPersistent()
   config.userContentController.addUserScript(WKUserScript(source:"""
   (()=>{
@@ -787,18 +826,34 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
  func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool{showJournal(source:"dock");return true}
  @objc func toggleTracking(){guard let observer=observer else{return};var request=URLRequest(url:observer.server.appendingPathComponent("api/auto/status"));request.setValue(observer.token,forHTTPHeaderField:"X-Journal-Token");URLSession.shared.dataTask(with:request){data,_,_ in guard let data=data,let root=(try? JSONSerialization.jsonObject(with:data))as?[String:Any],var config=root["config"]as?[String:Any]else{return};config["enabled"] = !(config["enabled"]as?Bool ?? false);var update=URLRequest(url:observer.server.appendingPathComponent("api/auto/config"));update.httpMethod="PUT";update.setValue(observer.token,forHTTPHeaderField:"X-Journal-Token");update.setValue("application/json",forHTTPHeaderField:"Content-Type");update.httpBody=try? JSONSerialization.data(withJSONObject:["config":config,"revision":root["configRevision"] ?? ""]);URLSession.shared.dataTask(with:update){_,_,_ in DispatchQueue.main.async{observer.reload()}}.resume()}.resume()}
  func flushWindow(_ completion:@escaping(Bool)->Void){guard let view=webView else{completion(true);return};view.callAsyncJavaScript("return window.journalFlush ? await window.journalFlush() : true;",arguments:[:],in:nil,in:.page){result in if case .success(let value)=result{completion(value as?Bool == true)}else{completion(false)}}}
+ // One readiness event per document/open request; pageReady remains the legacy
+ // visible-page event, while contentReady and animationFinished expose the gap.
+ func finishLaunch(timing:JournalStartupTiming?,page:String?,pageMS:Double?){
+  if timing?.recorded.contains("contentReady")==true{return}
+  timing?.mark("contentReady",page:page,pageMS:pageMS)
+  let complete:()->Void={timing?.mark("animationFinished",page:page);timing?.mark("pageReady",page:page,pageMS:pageMS)}
+  guard let surface=launchSurface else{complete();return}
+  launchCompletions.append(complete)
+  if surface.finishing{return}
+  if !surface.cold{
+   let sample=min(1.2,max(0.15,CACurrentMediaTime()-surface.began))
+   UserDefaults.standard.set(surface.warmReadyEstimate*0.65+sample*0.35,forKey:"JournalWarmContentSeconds")
+  }
+  surface.finish{[weak self] in
+   guard let self=self else{return};self.launchSurface=nil
+   let callbacks=self.launchCompletions;self.launchCompletions=[];callbacks.forEach{$0()}
+  }
+ }
  func userContentController(_ userContentController:WKUserContentController,didReceive message:WKScriptMessage){guard let body=message.body as?[String:Any],let action=body["action"]as?String else{return};let id=body["id"]as?String ?? "";func reply(_ result:[String:Any]){self.webView?.callAsyncJavaScript("window.journalNativeReply && window.journalNativeReply(id,result)",arguments:["id":id,"result":result],in:nil,in:.page,completionHandler:nil)}
   if action=="startupReady",message.webView === webView{
+   guard !startupDocumentReady else{return};startupDocumentReady=true
    routeTodayDeadlinesIfReady()
-   let timing=openingTiming ?? startupTiming
-   let complete:()->Void={timing?.mark("pageReady",page:body["page"] as? String,pageMS:body["pageMs"] as? Double)}
-   if let surface=launchSurface{launchSurface=nil;surface.finish(complete)}else{complete()}
+   finishLaunch(timing:openingTiming ?? startupTiming,page:body["page"] as? String,pageMS:body["pageMs"] as? Double)
    if openingTiming?.windowMode == "newWindow"{openingTiming=nil}
    navigatePendingReminder()
   }
   else if action=="openReady",message.webView === webView,let timing=openingTiming,body["measurementID"] as? String == timing.launchID{
-   let complete:()->Void={timing.mark("pageReady",page:body["page"] as? String)}
-   if let surface=launchSurface{launchSurface=nil;surface.finish(complete)}else{complete()}
+   finishLaunch(timing:timing,page:body["page"] as? String,pageMS:nil)
    openingTiming=nil;navigatePendingReminder()
   }
   else if action=="appearance",message.webView === webView {
@@ -862,7 +917,7 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
  func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){alignTitlebar();webView.evaluateJavaScript("window.journalSyncHeaderDragRegions && window.journalSyncHeaderDragRegions()",completionHandler:nil)}
  func handleOutput(_ text:String){outputBuffer+=text;guard !loaded else{return};for line in outputBuffer.components(separatedBy:.newlines){if line.hasPrefix("http://127.0.0.1:"),line.contains("?token="),let url=URL(string:line){loaded=true;startupTiming?.mark("backendReady");launchURL=url;startupTimer?.invalidate();webView?.load(URLRequest(url:url));if var components=URLComponents(url:url,resolvingAgainstBaseURL:false),let token=components.queryItems?.first(where:{$0.name=="token"})?.value{components.query=nil;components.path="/";if let base=components.url{observer=JournalObserver(server:base,token:token);observer?.onStatus={ [weak self] state in self?.updateTrackingMenu(state) };refreshDaySummary();schedulePendingSuggestions();observer?.reload{ [weak self] in guard let self=self,self.backgroundLaunch,self.observer?.networkError.isEmpty==true else{return};self.startupTiming?.mark("monitorReady") }}};return}}}
  func showError(_ text:String){startupTimer?.invalidate();let alert=NSAlert();alert.messageText="项目手记暂时无法启动";alert.informativeText=String(text.prefix(1600));alert.runModal();terminating=true;if task?.isRunning==true{task?.terminate()};NSApp.terminate(nil)}
- func windowShouldClose(_ sender:NSWindow)->Bool{flushWindow{[weak self] ok in guard let self=self,ok else{return};self.webView?.configuration.userContentController.removeScriptMessageHandler(forName:"journalNative");self.webView?.navigationDelegate=nil;self.webView?.uiDelegate=nil;self.window?.delegate=nil;self.window?.contentView=nil;self.window?.close();self.window=nil;self.webView=nil;self.launchSurface=nil;self.titleDragArea=nil;self.headerControlRects=[];NSApp.setActivationPolicy(.accessory)};return false}
+ func windowShouldClose(_ sender:NSWindow)->Bool{flushWindow{[weak self] ok in guard let self=self,ok else{return};self.webView?.configuration.userContentController.removeScriptMessageHandler(forName:"journalNative");self.webView?.navigationDelegate=nil;self.webView?.uiDelegate=nil;self.window?.delegate=nil;self.window?.contentView=nil;self.window?.close();self.window=nil;self.webView=nil;self.launchSurface=nil;self.launchCompletions=[];self.titleDragArea=nil;self.headerControlRects=[];NSApp.setActivationPolicy(.accessory)};return false}
  func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool{return false}
  func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply{if terminating || !loaded{return .terminateNow};flushWindow{[weak self] ok in guard let self=self else{return};if !ok{let alert=NSAlert();alert.messageText="自动保存尚未完成";alert.informativeText="内容仍保留在窗口中。请检查填写内容或同步提示，再退出。";alert.runModal();NSApp.reply(toApplicationShouldTerminate:false);return};self.terminating=true;if let observer=self.observer{observer.flush{NSApp.reply(toApplicationShouldTerminate:true)}}else{NSApp.reply(toApplicationShouldTerminate:true)}};return .terminateLater}
 

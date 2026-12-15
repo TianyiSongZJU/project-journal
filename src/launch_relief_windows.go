@@ -9,11 +9,11 @@ import (
 
 type reliefPoint struct{ x, y float64 }
 type reliefTile struct {
-	row, col       int
-	x, y, start    float64
-	center, source reliefPoint
-	exit, opacity  float64
-	exitSweep      float64
+	row, col                                                       int
+	x, y, start                                                    float64
+	center, source                                                 reliefPoint
+	exit, opacity                                                  float64
+	motionStart, liftStart, liftVelocity, liftTarget, liftDuration float64
 }
 type reliefPlan struct {
 	tile         reliefTile
@@ -21,15 +21,15 @@ type reliefPlan struct {
 	times, radii []float64
 }
 type nativeReliefScene struct {
-	w, h                           int
-	a, b, c, d, det, scale         float64
-	period, fade, diffusion, outer float64
-	tiles                          []reliefTile
+	w, h                                  int
+	a, b, c, d, det, scale                float64
+	period, cycle, fade, diffusion, outer float64
+	tiles                                 []reliefTile
 }
 type nativeReliefExit struct {
-	tiles []reliefTile
-	plans []reliefPlan
-	end   float64
+	tiles             []reliefTile
+	plans             []reliefPlan
+	end, sweep, ready float64
 }
 
 func reliefClamp(v float64) float64  { return math.Max(0, math.Min(1, v)) }
@@ -57,12 +57,13 @@ func (s *nativeReliefScene) inverse(x, y float64) reliefPoint {
 	return reliefPoint{(s.d*x - s.c*y) / s.det, (s.a*y - s.b*x) / s.det}
 }
 func newNativeReliefScene(w, h int, warm bool) *nativeReliefScene {
-	s := &nativeReliefScene{w: w, h: h, period: 1900, fade: 440, diffusion: 470}
+	s := &nativeReliefScene{w: w, h: h, period: 1600, fade: 240, diffusion: 130}
 	gap, initial := .08, .48
 	if warm {
-		s.period, s.fade, s.diffusion = 1200, 330, 420
-		gap, initial = .13, 1
+		s.period, s.fade, s.diffusion = 1000, 220, 120
+		gap, initial = .13, .90+4*.13-.55
 	}
+	s.cycle = s.period
 	s.scale = math.Max(float64(w)/1024, float64(h)/710) * 1.05
 	angle, tilt := 31*math.Pi/180, math.Cos(52*math.Pi/180)
 	s.a, s.b, s.c, s.d = math.Cos(angle)*s.scale, -math.Sin(angle)*tilt*s.scale, -math.Sin(angle)*s.scale, -math.Cos(angle)*tilt*s.scale
@@ -108,9 +109,9 @@ func newNativeReliefScene(w, h int, warm bool) *nativeReliefScene {
 }
 func (s *nativeReliefScene) wave(tile reliefTile, time, sweep float64) (float64, float64) {
 	if sweep < 0 {
-		sweep = s.waveSweep(tile, time)
+		sweep = math.Floor(math.Max(0, time-tile.start) / s.cycle)
 	}
-	t := reliefClamp((time - tile.start - sweep*s.period) / s.period)
+	t := reliefClamp((time - tile.start - sweep*s.cycle) / s.period)
 	lift := 11 * (1 - reliefEase((t-.5)*2, .37, .63))
 	if t < .5 {
 		lift = 11 * reliefEase(t*2, .37, .63)
@@ -123,35 +124,45 @@ func (s *nativeReliefScene) wave(tile reliefTile, time, sweep float64) (float64,
 	}
 	return lift, opacity
 }
-func (s *nativeReliefScene) waveSweep(tile reliefTile, time float64) float64 {
-	// Each diagonal repeats as soon as it settles, overlapping the trailing diagonals.
-	return math.Floor(math.Max(0, time-tile.start) / s.period)
-}
 func (s *nativeReliefScene) finish(time float64) *nativeReliefExit {
-	e := &nativeReliefExit{tiles: append([]reliefTile(nil), s.tiles...)}
-	order := make([]int, len(e.tiles))
+	// Keep the existing wave clock; readiness only starts a short opacity exit.
+	e := &nativeReliefExit{sweep: -1, ready: time}
+	order := make([]int, len(s.tiles))
 	for i := range order {
 		order[i] = i
 	}
-	// Rank visible positions from bottom left to top right. Preserve the original
-	// paint order since neighboring relief sprites can overlap.
-	position := func(i int) float64 {
-		source := e.tiles[i].source
-		p := s.project(source.x, source.y)
-		return p.x/float64(s.w) - p.y/float64(s.h)
+	sort.SliceStable(order, func(i, j int) bool {
+		a, b := s.project(s.tiles[order[i]].source.x, s.tiles[order[i]].source.y), s.project(s.tiles[order[j]].source.x, s.tiles[order[j]].source.y)
+		return a.x-a.y < b.x-b.y
+	})
+	ranks := make([]int, len(order))
+	for rank, i := range order {
+		ranks[i] = rank
 	}
-	sort.SliceStable(order, func(i, j int) bool { return position(order[i]) < position(order[j]) })
-	// The page is ready. Start the reveal now, regardless of the wave phase.
-	nextExit := time
-	for _, i := range order {
-		tile := &e.tiles[i]
-		// Freeze the sweep each tile is actually in so readiness cannot reset its pose.
-		tile.exitSweep = s.waveSweep(*tile, time)
-		tile.exit = nextExit
-		_, tile.opacity = s.wave(*tile, tile.exit, tile.exitSweep)
-		nextExit = tile.exit + 18
-		e.end = math.Max(e.end, tile.exit+s.fade*.5+s.diffusion)
+	for i, tile := range s.tiles {
+		wait := float64(ranks[i]) / float64(max(1, len(s.tiles)-1)) * 120
+		tile.exit = time + wait
+		tile.motionStart = time
+		tile.liftStart, tile.opacity = s.wave(tile, time, -1)
+		ahead, _ := s.wave(tile, time+2, -1)
+		behind, _ := s.wave(tile, time-2, -1)
+		tile.liftVelocity = (ahead - behind) / 4
+		if tile.liftStart < .0001 {
+			tile.liftVelocity = 0
+		}
+		distance := math.Min(tile.liftStart, math.Min(4, 1.2+math.Abs(tile.liftVelocity)*(wait+s.fade)*.25))
+		tile.liftTarget = tile.liftStart - distance
+		tile.liftDuration = wait + s.fade
+		if tile.liftVelocity < 0 && distance > 0 {
+			tile.liftDuration = math.Min(tile.liftDuration, 2*distance/-tile.liftVelocity)
+		}
+		if tile.liftVelocity > 0 {
+			tile.liftDuration = math.Min(tile.liftDuration, 4/tile.liftVelocity)
+		}
+		tile.liftDuration = math.Max(.001, tile.liftDuration)
+		e.tiles = append(e.tiles, tile)
 	}
+	e.end = time + 120 + s.fade*.5 + s.diffusion
 	for _, tile := range e.tiles {
 		p := reliefPlan{tile: tile, begin: tile.exit + s.fade*.35}
 		for i := 0; i <= 80; i++ {
@@ -194,4 +205,10 @@ func (p *reliefPlan) radius(time float64) float64 {
 		i++
 	}
 	return p.radii[i-1] + (p.radii[i]-p.radii[i-1])*(time-p.times[i-1])/(p.times[i]-p.times[i-1])
+}
+
+func (tile reliefTile) exitLift(time float64) float64 {
+	t := reliefClamp((time - tile.motionStart) / tile.liftDuration)
+	t2, t3 := t*t, t*t*t
+	return math.Max(0, (2*t3-3*t2+1)*tile.liftStart+(t3-2*t2+t)*tile.liftDuration*tile.liftVelocity+(-2*t3+3*t2)*tile.liftTarget)
 }

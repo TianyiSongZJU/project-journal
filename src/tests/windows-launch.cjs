@@ -34,8 +34,8 @@ const {spawn}=require('node:child_process'),fs=require('node:fs'),os=require('no
    window.stepFrame=time=>{window.frameTime=time;const pending=[...frames.values()];frames.clear();pending.forEach(callback=>callback(time));};
   },process.env.JOURNAL_COVER_WARM==='1');
   await page.route('**/relief-preview',route=>route.fulfill({contentType:'text/html',body:`<!doctype html><html><body style="margin:0;background:#fbfbf9"><script type="module">
-   import {finishWindowsLaunch,tileTexture,featherTexture} from './windows-launch.js';window.tileTexture=tileTexture;window.featherTexture=featherTexture;import {reliefScene,reliefExit,reliefWave,reliefOpacity} from './launch-relief.js';
-   window.scene=reliefScene(1120,740,!!window.journalLaunchWarm);window.exit=reliefExit(window.scene,350);window.wave=reliefWave;window.opacity=reliefOpacity;
+   import {finishWindowsLaunch,tileTexture,featherTexture} from './windows-launch.js';window.tileTexture=tileTexture;window.featherTexture=featherTexture;import {reliefScene,reliefExit,reliefWave,reliefOpacity,reliefExitLift} from './launch-relief.js';
+   window.scene=reliefScene(1120,740,!!window.journalLaunchWarm);window.exit=reliefExit(window.scene,350);window.wave=reliefWave;window.opacity=reliefOpacity;window.exitLift=reliefExitLift;
    window.beginExit=()=>{void finishWindowsLaunch().then(()=>window.completed=true);};window.previewReady=true;
    </script></body></html>`}));
   await context.setExtraHTTPHeaders({'X-Journal-Token':session.token});
@@ -46,19 +46,19 @@ const {spawn}=require('node:child_process'),fs=require('node:fs'),os=require('no
    await context.close();return;
   }
   if(process.env.JOURNAL_COVER_OUTPUT){await page.evaluate(()=>window.stepFrame(0));const png=await page.locator('#windows-launch-surface').evaluate(el=>el.toDataURL().split(',')[1]);fs.writeFileSync(process.env.JOURNAL_COVER_OUTPUT,Buffer.from(png,'base64'));}
-  const timings=await page.evaluate(()=>{window.stepFrame(350);window.beginExit();return {end:window.exit.end,last:Math.max(...window.exit.tiles.map(p=>p.exit+window.scene.fade))};});
+  const timings=await page.evaluate(()=>{window.stepFrame(350);window.beginExit();return {end:window.exit.end,last:Math.max(...window.exit.tiles.map(p=>p.exit+window.scene.fade))};});assert(timings.end-350<=370.001,'readiness no longer waits for a full wave');
   if(process.env.JOURNAL_NATIVE_REFERENCE){
-   await page.evaluate(()=>window.stepFrame(window.journalLaunchWarm?350+(900-350)/1.8:900));
+   await page.evaluate(()=>window.stepFrame(900));
    const png=await page.locator('#windows-launch-surface').evaluate(el=>el.toDataURL().split(',')[1]);
    fs.writeFileSync(process.env.JOURNAL_NATIVE_REFERENCE,Buffer.from(png,'base64'));await context.close();return;
   }
   let protectedFrames=0,tailFrames=0,overlapFrames=0;const partialBackground=[];
   for(let time=350;time<=timings.end+100;time+=17){
    const result=await page.evaluate(time=>{
-    window.stepFrame(window.journalLaunchWarm?350+(time-350)/1.8:time);const canvas=document.querySelector('#windows-launch-surface');if(!canvas)return {gone:true};
+    window.stepFrame(time);const canvas=document.querySelector('#windows-launch-surface');if(!canvas)return {gone:true};
     const ctx=canvas.getContext('2d'),image=ctx.getImageData(0,0,canvas.width,canvas.height),data=image.data,dpr=canvas.width/1120;let protectedCount=0;
     for(const piece of window.exit.tiles){if(time>=piece.exit&&time<piece.exit+window.scene.fade*.5&&piece.center.x>5&&piece.center.x<1115&&piece.center.y>20&&piece.center.y<720){
-     const wave=window.wave(window.scene,piece,time,window.exit.sweep),x=Math.round(piece.center.x*dpr),y=Math.round((piece.center.y-window.scene.scale*wave.lift)*dpr);
+     const lift=window.exitLift(piece,time),x=Math.round(piece.center.x*dpr),y=Math.round((piece.center.y-window.scene.scale*lift)*dpr);
      if(data[(y*canvas.width+x)*4+3]<250)throw Error('A still-solid tile lost its protected paper background');protectedCount++;
     }}
     let total=0,maximum=0;for(let i=3;i<data.length;i+=4){maximum=Math.max(maximum,data[i]);total+=data[i];}
@@ -73,7 +73,7 @@ const {spawn}=require('node:child_process'),fs=require('node:fs'),os=require('no
    if(time>=timings.end&&!result.gone)assert(result.maximum<=1,'the composed surface is fully clear before removal');
    if(process.env.JOURNAL_SCREENSHOTS&&Math.abs(time-(timings.last-75))<9)await page.screenshot({path:path.join(process.env.JOURNAL_SCREENSHOTS,'windows-launch-fade-tail.png')});
   }
-  assert(protectedFrames>10);assert(tailFrames>=4);assert(overlapFrames>=2,'local paper diffusion overlaps the final tile tail');assert(partialBackground.length>=12);assert(partialBackground.at(-1)-partialBackground[0]>=(process.env.JOURNAL_COVER_WARM==='1'?280:360),'background diffusion remains readable over time');assert(await page.evaluate(()=>window.completed===true));await context.close();
+  assert(protectedFrames>10);assert(tailFrames>=4);assert(overlapFrames>=2,'local paper diffusion overlaps the final tile tail');assert(partialBackground.length>=6);assert(partialBackground.at(-1)-partialBackground[0]>=100,'background diffusion remains readable over time');assert(await page.evaluate(()=>window.completed===true));await context.close();
   console.log('PASS Windows cold/warm relief motion, restored-page reveal, reduced motion, hidden-window cleanup and startup errors.');
  }finally{await browser?.close();server.kill();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

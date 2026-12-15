@@ -26,9 +26,11 @@ var cloudName = regexp.MustCompile("^[a-zA-Z0-9_.-]+$")
 var missingCloud = errors.New("云端文件缺失，请检查坚果云回收站")
 
 type cloudUsage struct {
-	Month    string
-	Up, Down int64
-	Requests []int64
+	Month                           string
+	Up, Down                        int64
+	Requests                        []int64
+	PriorUp, PriorDown, LastSuccess int64
+	Recent                          []cloudCheck
 }
 type cloudAuth struct{ Email, Password, Key string }
 type cloudDAV struct {
@@ -67,11 +69,7 @@ func randomKey() string { b := make([]byte, 32); rand.Read(b); return hex.Encode
 func (d *cloudDAV) meter(up, down int64, request bool) error {
 	now := time.Now()
 	u := &d.usage
-	if month := now.Format("2006-01"); month != u.Month {
-		u.Month = month
-		u.Up = 0
-		u.Down = 0
-	}
+	u.rollMonth(now)
 	for len(u.Requests) > 0 && u.Requests[0] <= now.Unix()-1800 {
 		u.Requests = u.Requests[1:]
 	}
@@ -86,7 +84,7 @@ func (d *cloudDAV) meter(up, down int64, request bool) error {
 	}
 	u.Up += up
 	u.Down += down
-	return atomicWrite(filepath.Join(d.home, "usage.json"), []byte(encoded(u)))
+	return d.saveUsage()
 }
 func (d *cloudDAV) request(ctx context.Context, method, name string, data []byte) ([]byte, error) {
 	if !(method == "MKCOL" && name == "") && !validCloudPath(name) {

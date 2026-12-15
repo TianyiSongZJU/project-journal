@@ -1,5 +1,15 @@
 // Shared toolbar language: one optical size, rounded strokes and accessible labels.
 const paths={
+ calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/>',
+ info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/>',
+ palette:'<path d="M12 3a9 9 0 1 0 0 18c2 0 3-1.5 2-3s0-3 2-3h2c5 0 3-12-6-12Z"/><path d="M7 11h.5M10 7.5h.5m4.5 1h.5"/>',
+
+ cloud:'<path d="M6.5 18.5a4.5 4.5 0 0 1-.7-8.94A6.5 6.5 0 0 1 18.5 11a3.75 3.75 0 1 1-.25 7.5z"/>',
+ chart:'<path d="M4 19V5m0 14h16M9 15v-4m5 4V5m5 10V8"/>',
+ power:'<path d="M12 3v9m-5-6a8 8 0 1 0 10 0"/>',
+ close:'<path d="m6 6 12 12M6 18 18 6"/>',
+ upload:'<path d="M12 17V4m-5 5 5-5 5 5M4 16v4h16v-4"/>',
+ download:'<path d="M12 3v13m-5-5 5 5 5-5M4 16v4h16v-4"/>',
  flag:'<path d="M5 21V4c5-3 9 3 14 0v10c-5 3-9-3-14 0"/>',
  more:'<circle cx="6.5" cy="12" r="1.05" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.05" fill="currentColor" stroke="none"/><circle cx="17.5" cy="12" r="1.05" fill="currentColor" stroke="none"/>',
  plus:'<path d="M12 5v14M5 12h14"/>',
@@ -17,6 +27,34 @@ const paths={
 };
 export const toolbarIcon=name=>`<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name]||''}</svg>`;
 export function setupToolbarActions(root=document){
+ for(const [selector,icon] of [['#date-filter summary','calendar'],['#review-stat-details h3','chart'],['#review-more .usage-help h3','info']]){
+  root.querySelector(selector)?.insertAdjacentHTML('afterbegin',toolbarIcon(icon));
+ }
+ const nav=root.querySelector('.settings-nav');
+ if(nav){
+  const items=[...nav.querySelectorAll('[data-section]')];
+  const icons={'appearance-panel':'palette','estimate-panel':'clock','alias-panel':'groups','cloud-panel':'cloud','backup-panel':'folder','about-panel':'info'};
+  const main=nav.closest('main');
+  const highlight=active=>items.forEach(b=>b.setAttribute('aria-current',b===active?'location':'false'));
+  items.forEach(b=>{
+   b.insertAdjacentHTML('afterbegin',toolbarIcon(icons[b.dataset.section]));
+   b.onclick=()=>{
+    const target=document.getElementById(b.dataset.section);
+    target.scrollIntoView({block:'start'});
+    highlight(b);
+   };
+  });
+  highlight(items[0]);
+  main.addEventListener('scroll',()=>{
+   if(!nav.offsetWidth)return;
+   const top=nav.getBoundingClientRect().top+30;
+   const active=items.filter(b=>document.getElementById(b.dataset.section).getBoundingClientRect().top<=top).pop();
+   const current=nav.querySelector('[aria-current=location]');
+   if(main.scrollHeight-main.clientHeight-main.scrollTop<2 && current&&document.getElementById(current.dataset.section).getBoundingClientRect().top>=top-32)return;
+   highlight(active||items[0]);
+  },{passive:true});
+ }
+
  for(const [selector,name,label]of [
   ['#review-more>summary','more','更多回顾选项'],['#manage-groups','groups','管理分组'],['#new-project','plus','新建项目'],['#project-sort-menu>summary','sort','项目排序'],['#auto-refresh','refresh','刷新记录'],['#auto-open-settings','settings','记录设置']
  ]){const el=root.querySelector(selector);if(!el)continue;el.classList.add('ui-action');el.classList.toggle('ui-quiet',!el.classList.contains('primary'));el.innerHTML=toolbarIcon(name);el.title=label;el.setAttribute('aria-label',label)}

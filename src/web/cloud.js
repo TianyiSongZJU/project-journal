@@ -68,6 +68,6 @@ export function setupCloud({load,revision,confirmAction,toast,refreshCopies}){
  q('pause').onclick=()=>act(paused?'resume':'pause');
  q('history').onclick=()=>act('archives');q('restore').onclick=()=>act('restore',{Archive:q('list').value});
  q('resolve').onclick=async()=>{const Resolve=lastConflict;if(await confirmAction('确认已核对冲突项','冲突项将采用本机当前内容，其他记录继续合并。请先在同步副本中保留需要的修改。'))act('sync',{Resolve})};
- setupCloudIndicator(()=>act('sync'));
+ setupCloudIndicator(()=>act('sync'),()=>post('details'));
  act('status');setInterval(()=>{if(configured||!panel.closest('[hidden]'))act('status')},5000)
 }

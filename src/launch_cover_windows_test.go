@@ -26,7 +26,7 @@ func TestNativeLaunchWaveContinuesBetweenSweeps(t *testing.T) {
 			at := 1.25 * scene.period
 			for _, tile := range scene.finish(at).tiles {
 				lift, opacity := scene.wave(tile, at, -1)
-				exitLift, exitOpacity := scene.wave(tile, at, tile.exitSweep)
+				exitLift, exitOpacity := tile.exitLift(at), tile.opacity
 				if lift != exitLift || opacity != exitOpacity {
 					t.Fatal("readiness changed a tile's position or opacity")
 				}

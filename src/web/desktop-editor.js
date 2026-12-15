@@ -68,7 +68,7 @@ export function refineDesktopInspector(project) {
       view=document.createElement('div');view.className='windows-inspector-view';
       const summary=document.createElement('button');summary.type='button';summary.className='windows-inspector-view-trigger';summary.setAttribute('aria-label','切换记录视图');summary.setAttribute('aria-haspopup','true');summary.setAttribute('aria-expanded','false');
       const close=()=>{view.classList.remove('is-open');summary.setAttribute('aria-expanded','false');};
-      const menu=document.createElement('div');menu.className='windows-inspector-view-menu';
+      const menu=document.createElement('div');menu.className='windows-inspector-view-menu sliding-choice';
       menu.append(...tabs.querySelectorAll('button'));view.append(summary,menu);tabs.append(view);
       view.addEventListener('click',event=>{if(event.target.closest('.windows-inspector-view-trigger')){const open=view.classList.toggle('is-open');summary.setAttribute('aria-expanded',String(open));}else if(event.target.closest('button'))close();});
       document.addEventListener('keydown',event=>{if(event.key==='Escape'&&view.classList.contains('is-open')){event.preventDefault();event.stopImmediatePropagation();const restoreFocus=view.contains(document.activeElement);close();if(restoreFocus)summary.focus();}},true);
@@ -93,19 +93,6 @@ export function refineDesktopInspector(project) {
       field.addEventListener('input',()=>{clear.disabled=!field.value;});
     }
   }
-  refineDesktopNotes();
-}
-
-let noteLayoutListening=false;
-function fitNotePane(){
-  const pane=$('#month-inspector');
-  if(!pane||!pane.offsetParent)return;
-  const top=pane.getBoundingClientRect().top+($('main')?.scrollTop||0);
-  pane.style.minHeight=Math.max(320,innerHeight-top-20)+'px';
-}
-export function refineDesktopNotes(){
-  if(!noteLayoutListening){window.addEventListener('resize',fitNotePane);noteLayoutListening=true;}
-  requestAnimationFrame(fitNotePane);
 }
 
 export function refineDesktopTime(container,context,row=$('.inspector-project-row')) {
@@ -149,5 +136,4 @@ export function refineDesktopRecord(){
   }
   form.querySelector('[data-clear-note="record-note"]').disabled=!$('#record-note').value;
   refineDesktopTime($('#record-duration'),$('#record-project').value+'/'+$('#record-date').value,row);
-  refineDesktopNotes();
 }

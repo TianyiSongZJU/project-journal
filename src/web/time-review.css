@@ -117,7 +117,7 @@
 
 .tr-chart{position:relative}
 /* Keep the date tools beside the view switch; give the graph range a quiet heading. */
-#tr-controls-host{margin-left:8px}
+#tr-controls-host{margin-left:0}
 #tr-controls-host .tr-controls{justify-content:flex-start}
 .tr-range-caption{font:500 15px/1.4 Georgia,'Times New Roman',var(--serif);color:var(--tone-ink-466a43,#466a43);gap:12px;letter-spacing:.015em;font-variant-numeric:tabular-nums}
 .tr-range-caption>span{font:400 12px/1 system-ui;color:var(--tone-ink-9dae90,#9dae90)}
@@ -284,7 +284,8 @@ html.native-mac:has(#page-review.time-view:not([hidden])){border-radius:0 0 16px
 }
 
 /* Match the month stepper's paper tint, unframed dates and arrow glyphs. */
-.tr-presets{height:32px;padding:2px;border-radius:8px;background:var(--tone-surface-e4e6da,#e4e6da)}
+.tr-navigation{display:contents}
+.tr-presets{--switch-width:45px;height:32px;padding:2px;border-radius:8px;background:var(--tone-surface-e4e6da,#e4e6da)}
 .tr-presets button{height:28px;min-height:28px;color:var(--tone-ink-69715b,#69715b);border-radius:6px}
 .tr-presets button.active{background:var(--panel);color:var(--ink)}
 .tr-date-fields{height:32px;border:0;background:var(--tone-surface-e4e6da,#e4e6da);grid-template-columns:26px 104px 10px 104px 26px;padding:2px;gap:3px;border-radius:8px}
@@ -299,7 +300,9 @@ html.native-mac:has(#page-review.time-view:not([hidden])){border-radius:0 0 16px
 #page-review .review-context-tools .tr-display-controls>button[aria-pressed=true]{background:color-mix(in srgb,var(--green) 10%,transparent);color:var(--green)}
 #page-review .tr-days-count,#page-review .tr-overview-metrics>p{border-left:0;padding-left:0}
 
-#page-review.time-view>.toolbar{margin-bottom:5px}
-#page-review #time-workspace{margin-top:3px}
-#page-review .tr-overview{align-items:flex-end;margin-bottom:9px}
-#page-review .tr-overview>.review-context-tools{margin-bottom:-2px}
+#page-review #time-workspace{margin-top:0}
+#page-review .tr-overview{align-items:baseline;padding-top:8px;margin-bottom:13px}
+#page-review .tr-overview-metrics{column-gap:6px;font:400 11px/1.4 system-ui}
+#page-review .tr-overview-metrics strong{display:inline-flex;align-items:baseline;font:400 28px/1 Georgia,var(--serif)}
+#page-review .tr-overview-metrics strong small{font:400 11px/1.4 system-ui}
+#page-review .tr-days-count{margin-left:8px}

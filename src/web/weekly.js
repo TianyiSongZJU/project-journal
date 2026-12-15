@@ -1,7 +1,6 @@
 import {setChecklistToggle,mountChecklistMenu} from './checklist-controls.js';
 import {uiPreferences} from './ui-preferences.js';
 import {renderDesktopSaveStatus} from './desktop-icons.js';
-import {refineDesktopNotes} from './desktop-editor.js';
 import {addDays,dateKey,parseDate,summarize,fmt} from './model.js';
 export function weekStart(date){const d=parseDate(date);return addDays(date,-(d.getDay()+6)%7)}
 export function weekNumber(date){const d=new Date(date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+3);const year=d.getUTCFullYear(),first=new Date(Date.UTC(year,0,4,12));first.setUTCDate(first.getUTCDate()-(first.getUTCDay()+6)%7);return {year,number:Math.round((d-first)/604800000)+1}}
@@ -51,7 +50,7 @@ export function createWeekly(host,{getState,commit,flush,schedule,onViewChange,o
 
   const rows=state.entries.filter(e=>e.date>=selected&&e.date<=addDays(selected,6)),summary=summarize(rows,state.settings.estimates||{});
   $('.weekly-summary').innerHTML=`<span>投入 <strong><span class="weekly-hours-number">${fmt(summary.total)}</span><small>小时</small></strong>${summary.estimated?'<small>含估算</small>':''}</span>${summary.missing?`<span class="weekly-estimate-hint">${summary.missing} 条记录待配置估算</span>`:''}`;
-  refineDesktopNotes();alignWeekHeader(host);
+  alignWeekHeader(host);
   host.querySelectorAll('[data-week-step]').forEach(b=>b.disabled=addDays(selected,Number(b.dataset.weekStep)*7)<'1900-01-01'||addDays(selected,Number(b.dataset.weekStep)*7)>'2200-12-31');
  }
  async function select(date){if(!await flush())return false;selected=weekStart(date);render();onViewChange();return true}

@@ -20,7 +20,7 @@ const {chromium}=require(process.env.JOURNAL_PLAYWRIGHT_MODULE||process.env.JOUR
  const flush=async page=>assert.equal(await page.evaluate(()=>window.journalFlush()),true);
  try{
   let url=await start();const envelope=await call(url,'/api/state');
-  envelope.state.projects=[{id:'p-a',name:'论文',group:'科研',color:'#315c46',note:'fixture note',completed:false,deadlines:[{id:'d-a',name:'初稿',date:'2026-12-01',priority:'高',done:false},{id:'d-b',name:'提纲',date:'2026-10-01',priority:'低',done:true}]},{id:'p-b',name:'实验',group:'科研',color:'#849b77',note:'',completed:true,deadlines:[]},{id:'p-c',name:'申请书',group:'申报',color:'#a991a4',note:'',completed:false,deadlines:[]}];
+  envelope.state.projects=[{id:'p-a',name:'论文',group:'科研',color:'#315c46',note:'fixture note',completed:false,deadlines:[{id:'d-a',name:'初稿',date:'2026-12-01',priority:'高',done:false},{id:'d-b',name:'提纲',date:'2026-10-01',priority:'中',done:true}]},{id:'p-b',name:'实验',group:'科研',color:'#849b77',note:'',completed:true,deadlines:[]},{id:'p-c',name:'申请书',group:'申报',color:'#a991a4',note:'',completed:false,deadlines:[]}];
   envelope.state.settings.projectGroups=['科研','申报'];envelope.state.entries=[{projectId:'p-a',date:'2026-10-22',kind:'hours',hours:1,note:'fixture daily'}];await call(url,'/api/state',envelope);
   browser=await chromium.launch({...(process.env.JOURNAL_BROWSER?{executablePath:process.env.JOURNAL_BROWSER}:{channel:process.env.JOURNAL_BROWSER_CHANNEL||'msedge'}),headless:true});
   let {context,page}=await open(url,'mac');const baseline=(await call(url,'/api/state')).state;
