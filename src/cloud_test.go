@@ -392,3 +392,26 @@ func TestCloudStatsRollOverAndPersist(t *testing.T) {
 		t.Fatal("stats lost after restart")
 	}
 }
+
+func TestNextAutoSync(t *testing.T) {
+	start := time.Date(2026, 12, 31, 23, 43, 0, 0, time.Local)
+	c := &cloudSync{dav: &cloudDAV{}, autoEpoch: start, lastRun: start.Add(2 * time.Minute)}
+	check := func(now, want int) {
+		t.Helper()
+		got := c.nextAutoSync(start.Add(time.Duration(now) * time.Minute))
+		if got != start.Add(time.Duration(want)*time.Minute).Unix() {
+			t.Fatalf("at +%dm: got %v, want +%dm", now, time.Unix(got, 0), want)
+		}
+	}
+	check(3, 5)
+	check(5, 10)
+	c.dav.usage = cloudUsage{Month: "2026-12", Up: 350000000}
+	c.lastRun = start
+	check(3, 15)
+	c.lastRun = start.Add(12 * time.Minute)
+	check(13, 20) // new month resets the upload threshold
+	c.paused = true
+	if c.nextAutoSync(start) != 0 {
+		t.Fatal("paused sync has no scheduled run")
+	}
+}

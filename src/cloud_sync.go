@@ -29,6 +29,7 @@ type cloudPending struct {
 type cloudSync struct {
 	sent          uint64
 	lastRun       time.Time
+	autoEpoch     time.Time
 	mu            sync.Mutex
 	a             *AutoCollector
 	home, id      string
