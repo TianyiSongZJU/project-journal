@@ -34,23 +34,28 @@ export function setupToolbarActions(root=document){
  if(nav){
   const items=[...nav.querySelectorAll('[data-section]')];
   const icons={'appearance-panel':'palette','estimate-panel':'clock','alias-panel':'groups','cloud-panel':'cloud','backup-panel':'folder','about-panel':'info'};
-  const main=nav.closest('main');
+  const sections=nav.parentElement.querySelector('.settings-sections');
+  const contentTop=()=>sections.getBoundingClientRect().top+parseFloat(getComputedStyle(sections).paddingTop);
   const highlight=active=>items.forEach(b=>b.setAttribute('aria-current',b===active?'location':'false'));
   items.forEach(b=>{
    b.insertAdjacentHTML('afterbegin',toolbarIcon(icons[b.dataset.section]));
    b.onclick=()=>{
     const target=document.getElementById(b.dataset.section);
-    target.scrollIntoView({block:'start'});
+    sections.scrollTop=b===items[0]?0:sections.scrollTop+target.getBoundingClientRect().top-contentTop();
     highlight(b);
    };
   });
   highlight(items[0]);
-  main.addEventListener('scroll',()=>{
+  sections.addEventListener('scroll',()=>{
    if(!nav.offsetWidth)return;
-   const top=nav.getBoundingClientRect().top+30;
+   const top=contentTop()+30;
    const active=items.filter(b=>document.getElementById(b.dataset.section).getBoundingClientRect().top<=top).pop();
    const current=nav.querySelector('[aria-current=location]');
-   if(main.scrollHeight-main.clientHeight-main.scrollTop<2 && current&&document.getElementById(current.dataset.section).getBoundingClientRect().top>=top-32)return;
+   if(sections.scrollHeight-sections.clientHeight-sections.scrollTop<2){
+    if(current&&document.getElementById(current.dataset.section).getBoundingClientRect().top>=top-32)return;
+    highlight(items.at(-1));
+    return;
+   }
    highlight(active||items[0]);
   },{passive:true});
  }

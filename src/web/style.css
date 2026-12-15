@@ -212,7 +212,7 @@ dialog #record-info{margin:0 0 0 auto;font-size:9px}
 .deadline-card,.deadline-cards .deadline-card{grid-template-columns:max-content minmax(0,1fr);gap:12px;padding:0;background:transparent;border:0;border-radius:0}.deadline-surface{display:grid;grid-template-columns:42px minmax(0,1fr);gap:10px;align-items:center;min-width:0;padding:9px 10px;background:var(--tone-surface-f1f3eb,#f1f3eb);border:1px solid var(--tone-line-e3e7da,#e3e7da);border-radius:9px}.deadline-card.is-done .deadline-surface{background:var(--tone-surface-f5f5ef,#f5f5ef)}.deadline-card>.deadline-state{min-width:65px;justify-content:flex-end}.month-view .deadline-card{gap:8px}.month-view .deadline-card>.deadline-state{min-width:60px}
 /* Each project surface follows its own content, with a complete rounded gradient. */
 #page-projects,.native-mac #page-projects{flex:1 0 auto;min-height:0}#page-projects .project-layout{flex:none;align-items:start;min-height:0}#page-projects .project-layout>aside,#page-projects #project-detail{height:auto;min-height:0;overflow:visible;border-radius:16px}
-#page-projects .project-layout>aside{background:linear-gradient(115deg,var(--tone-surface-e5e7dd,#e5e7dd) 0%,var(--tone-surface-e8e9e1,#e8e9e1) 32%,var(--paper) 100%);background-size:100% 100%;background-repeat:no-repeat}
+#page-projects .project-layout>aside,.settings-nav{background:linear-gradient(115deg,var(--tone-surface-e5e7dd,#e5e7dd) 0%,var(--tone-surface-e8e9e1,#e8e9e1) 32%,var(--paper) 100%);background-size:100% 100%;background-repeat:no-repeat}
 /* A surface fills the available window at minimum, and grows with its own contents. */
 #page-projects{--project-surface-min:calc(100vh - 132px)}.native-mac #page-projects{--project-surface-min:calc(100vh - 86px)}#page-projects .project-layout>aside,#page-projects #project-detail{min-height:var(--project-surface-min)}@media(max-width:600px){#page-projects,.native-mac #page-projects{--project-surface-min:0px}}
 #project-detail:has(>#delete-project){display:flex;flex-direction:column}
@@ -1393,7 +1393,7 @@ html[data-scheme=dark] #inspector-ddl-panel:not(.all-done) .inspector-deadline-f
 @media(max-width:600px){
  :is(#page-settings,#auto-settings-dialog){--settings-inset:16px;--settings-indent:0px}
 }
-#page-settings{padding:var(--settings-inset)}
+#page-settings{padding:0;background:transparent;box-shadow:none}
 #page-settings .settings-panel{padding-inline:var(--settings-indent) 0}
 #page-settings .settings-panel>h2{margin-inline-start:calc(-1 * var(--settings-indent))}
 #page-settings .settings-panel :is(input:not([type=checkbox],[type=range]),select,button:not(.app-alias-row button,.ui-action),.file-button),
@@ -1421,14 +1421,15 @@ html[data-scheme=dark] #inspector-ddl-panel:not(.all-done) .inspector-deadline-f
 .project-scoped .auto-project-types{margin-top:var(--settings-row);padding-top:var(--settings-row)}
 .project-scoped .auto-settings-footer{padding-block:12px;background:var(--panel)}
 .project-scoped #auto-folder-context{display:none}
-#page-settings:not([hidden]){display:grid;grid-template-columns:clamp(144px,17vw,208px) minmax(0,1fr);align-items:start;gap:32px}
-.settings-nav{display:grid;position:sticky;top:68px;gap:4px}
+#page-settings:not([hidden]){display:grid;flex:1 1 0;grid-template-columns:clamp(176px,20vw,256px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:14px}
+.settings-nav,.settings-sections{min-height:0;min-width:0;border-radius:16px;overflow:auto;overscroll-behavior:contain}
+.settings-nav{display:grid;align-content:start;gap:4px;padding:var(--settings-inset) 12px}
 .settings-nav h1{margin:0 0 12px 12px;font-size:var(--settings-title);line-height:24px}
 .settings-nav button{background:transparent;color:var(--ink);display:flex;gap:var(--settings-gap);align-items:center;justify-content:flex-start;padding:8px 12px;min-height:36px;border:0;box-shadow:none;font:500 var(--settings-body)/1.5 system-ui}
 .settings-nav button:hover{background:var(--editor-bg)}
 .settings-nav button[aria-current=location]{color:var(--green);background:color-mix(in srgb,var(--green) 11%,var(--panel))}
-.settings-sections{min-width:0}
-#page-settings .settings-panel{max-width:none;margin:0;padding-block:24px;border:0;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none;background:transparent;scroll-margin-top:58px}
+.settings-sections{background:var(--panel);padding:var(--settings-inset)}
+#page-settings .settings-panel{max-width:none;margin:0;padding-block:24px;border:0;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none;background:transparent}
 #page-settings .settings-panel:first-child{padding-top:0}
 #page-settings .settings-panel:last-child{border:0}
 #page-settings .settings-panel h2{margin-block:0 12px;font:600 var(--settings-section)/24px system-ui}
@@ -1436,8 +1437,8 @@ html[data-scheme=dark] #inspector-ddl-panel:not(.all-done) .inspector-deadline-f
 #page-settings .estimate-fields{margin:12px 0}
 #page-settings .estimate-fields input{width:100%;min-width:0}
 @media(max-width:820px){
- #page-settings:not([hidden]){display:block}
- .settings-nav{position:static;display:flex;align-items:center;flex-wrap:wrap;margin-bottom:16px;gap:4px}
+ #page-settings:not([hidden]){grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:10px}
+ .settings-nav{display:flex;align-items:center;flex-wrap:wrap;max-height:35vh;padding:12px;gap:4px}
  .settings-nav h1{width:100%;margin:0 0 6px}
  .settings-nav button{font-size:var(--settings-body);min-height:28px;padding:4px 7px;gap:4px}
 }

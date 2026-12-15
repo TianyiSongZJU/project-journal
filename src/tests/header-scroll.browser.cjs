@@ -16,6 +16,23 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
    await page.locator(`.workspace-header [data-page="${name}"]`).click();
    await page.evaluate(()=>document.querySelector('main').scrollTop=0);
    const initial=await page.locator('.workspace-header').boundingBox();
+   if(name==='settings'){
+    const nav=page.locator('.settings-nav'),position=await nav.boundingBox();
+    const pane=await page.locator('.settings-sections').boundingBox();
+    assert.equal(position.y,pane.y);assert.equal(position.height,pane.height);
+    await page.locator('[data-section="about-panel"]').click();
+    await page.waitForFunction(()=>document.querySelector('.settings-sections').scrollTop>0);
+    assert.equal(await page.evaluate(()=>window.scrollY),0);
+    assert.equal((await page.locator('.workspace-header').boundingBox()).y,initial.y);
+    assert.deepEqual(await nav.boundingBox(),position);
+    assert.equal(await page.locator('main').evaluate(el=>el.scrollTop),0);
+    assert(await page.locator('#about-panel').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+    await page.mouse.move(650,420);
+    await page.mouse.wheel(0,-300);
+    await page.waitForFunction(()=>{const m=document.querySelector('.settings-sections');return m.scrollTop+m.clientHeight<m.scrollHeight-1});
+    await page.locator('[data-section="appearance-panel"]').click();
+    assert.equal(await page.locator('.settings-sections').evaluate(el=>el.scrollTop),0);
+   }
    // A temporary layout probe guarantees scrollable content even in an empty journal.
    await page.evaluate(()=>{const probe=document.createElement('div');probe.id='scroll-probe';probe.style.cssText='height:1200px;flex:none';document.querySelector('main').append(probe);document.querySelector('main').scrollTop=400});
    await page.waitForTimeout(60);const after=await page.locator('.workspace-header').boundingBox();
