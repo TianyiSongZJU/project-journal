@@ -255,6 +255,12 @@ func (c *cloudSync) sync(ctx context.Context, resolve string) error {
 		return errors.New("本机主数据缺失，已阻止向云端传播删除")
 	}
 	now := cloudRecords(st, logs)
+	// Only the collector owning a device may publish changes to its activity.
+	for key := range now {
+		if strings.HasPrefix(key, "log/") && !strings.HasPrefix(key, "log/"+c.id+"/") {
+			delete(now, key)
+		}
+	}
 	first := l.Book == nil
 	if first && len(st.Projects) == 0 && len(st.Entries) == 0 && (books[0] != nil || books[1] != nil) && encoded(st.Settings) == encoded(emptyState().Settings) {
 		delete(now, "settings")

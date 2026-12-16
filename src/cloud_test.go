@@ -109,6 +109,32 @@ func TestCloudPair(t *testing.T) {
 	if len(b.a.logs()) != 2 {
 		t.Fatal("missing activity")
 	}
+	t.Run("foreign activity is read only", func(t *testing.T) {
+		// Simulate an external folder sync changing our local copy of Mac activity.
+		foreign := emptyAutoLog("mac", "mac")
+		foreign.Evidence["foreign-only"] = AutoEvidence{ID: "foreign-only", Date: "2026-12-14", Kind: "file", Name: "must not publish"}
+		path := storagePath(b.a.store.dir, "自动记录", "mac", "2026-12.json")
+		os.MkdirAll(filepath.Dir(path), 0700)
+		raw, e := diskJSON(foreign)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = os.WriteFile(path, raw, 0600); e != nil {
+			t.Fatal(e)
+		}
+		runDevice(t, b)
+		progress, e := b.local()
+		if e != nil {
+			t.Fatal(e)
+		}
+		if _, ok := progress.Book["log/mac/e/foreign-only"]; ok {
+			t.Fatal("published another device's local file changes")
+		}
+		after, e := os.ReadFile(path)
+		if e != nil || string(after) != string(raw) {
+			t.Fatal("cloud sync rewrote foreign shared file")
+		}
+	})
 	t.Run("encrypted image on demand", func(t *testing.T) {
 		data := []byte("\x89PNG\r\n\x1a\nprivate image payload")
 		name := revision(data) + ".png"

@@ -42,7 +42,7 @@ func TestCloudRoundtripCopy(t *testing.T) {
 	if _, e = fresh.save(restored, "new"); e != nil {
 		t.Fatal(e)
 	}
-	second := &AutoCollector{store: fresh, log: emptyAutoLog("test", "test")}
+	second := &AutoCollector{home: t.TempDir(), store: fresh, log: emptyAutoLog("test", "test")}
 	if e = second.importCloudLogs(other, "test"); e != nil {
 		t.Fatal(e)
 	}

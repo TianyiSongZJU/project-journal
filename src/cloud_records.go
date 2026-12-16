@@ -210,6 +210,12 @@ func cloudMerge(local, peer cloudBook, slot int, own, other string, resolve, rej
 		if r == l {
 			continue
 		}
+		// A peer may relay a stale copy of our activity, but cannot revise it.
+		if own != other && strings.HasPrefix(k, "log/"+own+"/") && l.Value != "" {
+			l.Clock = [2]uint64{max(l.Clock[0], r.Clock[0]), max(l.Clock[1], r.Clock[1])}
+			out[k] = l
+			continue
+		}
 		a, b := l.Clock, r.Clock
 		if a[0] >= b[0] && a[1] >= b[1] && a != b {
 			continue
@@ -269,37 +275,33 @@ func cloudMerge(local, peer cloudBook, slot int, own, other string, resolve, rej
 	return out, conflict && !resolve
 }
 
-// Never write the running collector's files. Import remote partitions atomically.
+// Remote activity is a local cache, never a second writer in the shared device directory.
 func (a *AutoCollector) importCloudLogs(logs map[string]*AutoLog, own string) error {
+	if a.home == "" {
+		return errors.New("本机线索缓存目录未配置")
+	}
 	for id, l := range logs {
-		if id == own {
+		if id == own || id == a.log.DeviceID {
 			continue
 		}
-		for name, part := range partitionAutoLog(*l) {
-			path := storagePath(a.store.dir, "自动记录", id, name+".json")
-			old, e := os.ReadFile(path)
-			if e == nil {
-				var prev AutoLog
-				if json.Unmarshal(old, &prev) != nil || prev.DeviceID != id {
-					return errConflict
-				}
-				part.UpdatedAt = prev.UpdatedAt
-				if encoded(prev) == encoded(part) {
-					continue
-				}
-			} else if !os.IsNotExist(e) {
-				return e
-			}
-			if e = os.MkdirAll(filepath.Dir(path), 0700); e != nil {
-				return e
-			}
-			data, e := diskJSON(part)
-			if e != nil {
-				return e
-			}
-			if e = atomicWrite(path, data); e != nil {
-				return e
-			}
+		if !validID.MatchString(id) || l == nil || l.DeviceID != id || l.Version != 1 {
+			return errConflict
+		}
+		path := filepath.Join(a.home, "cloud-activity", id+".json")
+		data, e := diskJSON(l)
+		if e != nil {
+			return e
+		}
+		if old, e := os.ReadFile(path); e == nil && string(old) == string(data) {
+			continue
+		} else if e != nil && !os.IsNotExist(e) {
+			return e
+		}
+		if e = os.MkdirAll(filepath.Dir(path), 0700); e != nil {
+			return e
+		}
+		if e = atomicWrite(path, data); e != nil {
+			return e
 		}
 	}
 	return nil
