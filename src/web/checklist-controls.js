@@ -96,9 +96,11 @@ function mountPendingChoice(menu,heading,host){
   const show=uiPreferences.flag(scope.key,true);if(button.getAttribute('aria-pressed')!==String(show))button.setAttribute('aria-pressed',String(show));button.title=(show?'隐藏':'显示')+'进行中';
   const rows=[...scope.root.querySelectorAll(scope.rows)];
   rows.forEach(row=>row.classList.toggle('checklist-pending-hidden',!show&&!row.matches('.is-done,.is-cancelled')));
+  // The weekly header already shows progress and keeps both actions available.
+  if(scope.key==='weeklyGoalsPending')return;
   let empty=scope.root.querySelector('.checklist-filter-empty');
   const noRows=rows.length>0&&rows.every(row=>row.hidden||row.classList.contains('checklist-pending-hidden'));
-  if(noRows&&!empty){empty=document.createElement('p');empty.className='empty checklist-filter-empty';empty.textContent='当前筛选下暂无内容';const content=scope.root.querySelector('.fold-content,.weekly-goals,#inspector-project-deadlines,#inspector-tasks')||scope.root;content.append(empty)}
+  if(noRows&&!empty){empty=document.createElement('p');empty.className='empty checklist-filter-empty';empty.textContent='当前筛选下暂无内容';const content=scope.root.querySelector('.fold-content,#inspector-project-deadlines,#inspector-tasks')||scope.root;content.append(empty)}
   if(empty)empty.hidden=!noRows;
  }
  button.onclick=e=>{e.preventDefault();e.stopPropagation();uiPreferences.setFlag(scope.key,!uiPreferences.flag(scope.key,true));paint()};

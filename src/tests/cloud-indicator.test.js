@@ -12,11 +12,22 @@ test('sync dots rise left to right and stay within 2.5 CSS pixels at 20px',()=>{
  }
 });
 
-import {traffic,localStamp} from '../web/cloud-details.js';
+import {traffic,localStamp,syncEstimate} from '../web/cloud-details.js';
 test('sync details retain small checks and use the local clock',()=>{
  assert.equal(traffic(0),'0 B');
  assert.equal(traffic(307),'307 B');
  assert.equal(traffic(1350000000),'1.35 GB');
  assert.equal(traffic(2990873),'2.99 MB');
  assert.equal(localStamp(new Date(2026,0,2,5,9,17).getTime()/1000),'01-02 05:09:17');
+});
+
+test('sync estimate uses local time, marks midnight and hides stale schedules',()=>{
+ const now=new Date(2026,11,31,23,58,0);
+ const seconds=now.getTime()/1000;
+ assert.equal(syncEstimate(seconds+65,now),'预计 23:59:05');
+ assert.equal(syncEstimate(seconds+65,now,'synced'),'下次检查 23:59:05');
+ assert.equal(syncEstimate(seconds+125,now,'synced'),'下次检查 明天 00:00:05');
+ for(const state of ['syncing','paused','offline','error','incoming','disabled','checking'])assert.equal(syncEstimate(seconds+65,now,state),'');
+ assert.equal(syncEstimate(seconds+125,now),'预计 明天 00:00:05');
+ for(const value of [undefined,0,seconds,seconds-1])assert.equal(syncEstimate(value,now),'');
 });

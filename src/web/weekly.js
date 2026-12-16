@@ -1,3 +1,4 @@
+import {toolbarIcon} from './toolbar-icons.js';
 import {setChecklistToggle,mountChecklistMenu} from './checklist-controls.js';
 import {uiPreferences} from './ui-preferences.js';
 import {renderDesktopSaveStatus} from './desktop-icons.js';
@@ -5,7 +6,7 @@ import {addDays,dateKey,parseDate,summarize,fmt} from './model.js';
 export function weekStart(date){const d=parseDate(date);return addDays(date,-(d.getDay()+6)%7)}
 export function weekNumber(date){const d=new Date(date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+3);const year=d.getUTCFullYear(),first=new Date(Date.UTC(year,0,4,12));first.setUTCDate(first.getUTCDate()-(first.getUTCDay()+6)%7);return {year,number:Math.round((d-first)/604800000)+1}}
 export function weekRange(date){const end=addDays(date,6),month=Number(date.slice(5,7)),day=Number(date.slice(8));return `${date.slice(0,4)}年${month}月${day}日 — ${end.slice(0,4)!==date.slice(0,4)?end.slice(0,4)+'年':''}${end.slice(0,7)!==date.slice(0,7)?Number(end.slice(5,7))+'月':''}${Number(end.slice(8))}日`}
-// Keep the date's natural numeral rhythm; only align the time summary to its bottom line.
+// Align the visible numeral and date glyphs, including old-style numeral descenders.
 function alignWeekHeader(host){
  const context=host.querySelector('.weekly-week-context');
  if(!context?.getClientRects().length)return;
@@ -16,7 +17,11 @@ function alignWeekHeader(host){
  const numberInk=canvas.measureText(number.textContent),outer=host.getBoundingClientRect(),inset=number.getBoundingClientRect().left-numberInk.actualBoundingBoxLeft-outer.left;
  const correction=inset-(dateInk.top-outer.top+host.scrollTop);
  if(Math.abs(correction)>.25)host.style.setProperty('--weekly-top-inset',`${Math.round((parseFloat(getComputedStyle(host).paddingTop)+correction)*2)/2}px`);
- const year=ink(host.querySelector('.weekly-range-year'));
+ number.style.transform='none';
+ const year=ink(host.querySelector('.weekly-range-year')),digits=ink(number);
+ const dateTop=ink(host.querySelector('.weekly-range-dates time')).top;
+ const offset=(dateTop+year.bottom-digits.top-digits.bottom)/2+1;
+ number.style.transform=`translateY(${Math.round(offset*2)/2}px)`;
  const summary=host.querySelector('.weekly-summary'),stepper=host.querySelector('.weekly-stepper');
  if(summary){
   summary.style.transform='none';
@@ -32,7 +37,7 @@ function alignWeekHeader(host){
 const empty=()=>({title:'',goals:[],note:''}),copy=(value={})=>({title:value?.title||'',goals:structuredClone(value?.goals||[]),note:value?.note||''});
 export function createWeekly(host,{getState,commit,flush,schedule,onViewChange,onSelect,esc,today=dateKey(new Date())}){
  const current=weekStart(today);let selected=current,dirty=false,version=0,draft=empty(),loaded='',rendered='';
- host.innerHTML=`<article class="weekly-page paper-panel"><header class="weekly-page-heading"><div class="weekly-period-row weekly-heading"><div class="weekly-date-title"><strong class="weekly-week-number selected-day-number"></strong><div class="weekly-week-context"><span class="weekly-range"></span></div></div><div class="weekly-summary" aria-label="本周投入摘要"></div><div class="weekly-stepper"><button type="button" data-week-step="-1" aria-label="上一周"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 4-4 4 4 4"/></svg></button><button type="button" data-week-step="1" aria-label="下一周"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg></button></div></div><div class="weekly-title-row"><label class="weekly-title-label"><span class="sr-only">每周标题</span><input id="weekly-title" maxlength="120" placeholder="给这一周起个名字" autocomplete="off"></label></div></header><section class="weekly-goals-section node-section"><div class="weekly-section-heading win-node-heading"><h2 class="win-node-title">本周目标</h2><span class="weekly-goal-count win-node-count"></span><button type="button" class="checklist-visibility-toggle weekly-show-done checklist-show-done" aria-pressed="false">已完成</button><button type="button" class="weekly-add-goal quiet win-node-add"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg><span>添加目标</span></button></div><div class="weekly-goals"></div></section><section class="weekly-note-section"><label class="editor-label journal-note-editor" for="weekly-note"><span class="editor-heading"><strong>本周手记</strong><span class="weekly-save-status" role="status" aria-live="polite"></span></span><textarea id="weekly-note" rows="12" maxlength="200000" placeholder="这一周的进展、感受，或下一步的想法…"></textarea></label></section></article>`;
+ host.innerHTML=`<article class="weekly-page paper-panel"><header class="weekly-page-heading"><div class="weekly-period-row weekly-heading inspector-heading"><div class="weekly-date-title"><strong class="weekly-week-number selected-day-number"></strong><div class="weekly-week-context"><span class="weekly-range"></span></div></div><div class="weekly-summary" aria-label="本周投入摘要"></div><div class="weekly-stepper button-row"><button type="button" data-week-step="-1" aria-label="上一周">‹</button><button type="button" data-week-step="1" aria-label="下一周">›</button></div></div><div class="weekly-title-row"><label class="weekly-title-label"><span class="sr-only">每周标题</span><input id="weekly-title" maxlength="120" placeholder="给这一周起个名字" autocomplete="off"></label></div></header><section class="weekly-goals-section node-section inspector-card"><div class="weekly-section-heading win-node-heading"><h2 class="win-node-title checklist-caption"><i class="checklist-symbol" aria-hidden="true">${toolbarIcon('target')}</i>本周目标</h2><small class="weekly-goal-count win-node-count"></small><button type="button" class="checklist-visibility-toggle weekly-show-done checklist-show-done" aria-pressed="false">已完成</button><button type="button" class="weekly-add-goal quiet win-node-add"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg><span>添加目标</span></button></div><div class="weekly-goals"></div></section><section class="weekly-note-section"><label class="editor-label journal-note-editor" for="weekly-note"><span class="editor-heading"><strong>本周手记</strong><span class="weekly-save-status" role="status" aria-live="polite"></span></span><textarea id="weekly-note" rows="12" maxlength="200000" placeholder="这一周的进展、感受，或下一步的想法…"></textarea></label></section></article>`;
  window.addEventListener('resize',()=>alignWeekHeader(host));document.fonts?.ready.then(()=>alignWeekHeader(host));
  const $=s=>host.querySelector(s),status=text=>{const el=$('.weekly-save-status');renderDesktopSaveStatus(el,text);const label=document.createElement('span');label.className='sr-only';label.textContent=text;el.append(label)};
  function changed(){dirty=true;version++;status('保存中…');schedule();updateGoalCount()}
@@ -57,7 +62,9 @@ export function createWeekly(host,{getState,commit,flush,schedule,onViewChange,o
 
  $('#weekly-title').oninput=e=>{draft.title=e.target.value;changed()};$('#weekly-note').addEventListener('input',e=>{draft.note=e.target.value;changed()});
  $('.weekly-show-done').onclick=()=>{uiPreferences.setFlag('weeklyGoalsDone',!uiPreferences.flag('weeklyGoalsDone'));applyGoalVisibility()};
- $('.weekly-add-goal').onclick=()=>{draft.goals.push({id:crypto.randomUUID(),text:'',done:false});renderGoals();changed();$('.weekly-goal:last-child [type=text]')?.focus()};
+ $('.weekly-add-goal').onclick=()=>{
+  if(!uiPreferences.flag('weeklyGoalsPending',true))uiPreferences.setFlag('weeklyGoalsPending',true);
+  draft.goals.push({id:crypto.randomUUID(),text:'',done:false});renderGoals();changed();$('.weekly-goal:last-child [type=text]')?.focus()};
  host.querySelectorAll('[data-week-step]').forEach(button=>button.onclick=()=>onSelect(addDays(selected,Number(button.dataset.weekStep)*7)));
  return {render,select,writeDraft(next){if(!dirty)return;next.weekly??={};next.weekly[selected]=copy(draft)},isDirty:()=>dirty,getView:()=>selected,restore(date){if(/^\d{4}-\d{2}-\d{2}$/.test(date||''))selected=weekStart(date)},async save(){if(!dirty)return true;const edit=version,key=selected,value=copy(draft),next=structuredClone(getState());next.weekly??={};if(value.title.trim()||value.note.trim()||value.goals.length)next.weekly[key]=value;else delete next.weekly[key];status('保存中…');const ok=await commit(next);if(ok&&version===edit){dirty=false;rendered=JSON.stringify(value);status('已保存')}else if(!ok)status('保存失败，内容仍保留在这里');return ok}};
 }

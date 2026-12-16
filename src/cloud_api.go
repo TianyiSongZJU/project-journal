@@ -29,22 +29,40 @@ func (c *cloudSync) run(ctx context.Context, resolve, trigger string) {
 	}
 	c.report(e)
 }
+
+const cloudCheckInterval = 5 * time.Minute
+
+func (c *cloudSync) autoDue(at time.Time) bool {
+	u := &c.dav.usage
+	return u.Up < 350000000 || u.Month != at.Format("2006-01") || at.Sub(c.lastRun) >= 15*time.Minute
+}
+
+// Manual runs affect the upload cooldown, but never reset the periodic ticker.
+func (c *cloudSync) nextAutoSync(now time.Time) int64 {
+	if c.autoEpoch.IsZero() || c.paused || c.dav == nil || c.pending != nil {
+		return 0
+	}
+	next := now.Add(cloudCheckInterval - now.Sub(c.autoEpoch)%cloudCheckInterval)
+	for !c.autoDue(next) {
+		next = next.Add(cloudCheckInterval)
+	}
+	return next.Unix()
+}
+
 func (c *cloudSync) start() func() {
+	c.autoEpoch = time.Now()
+	ticker := time.NewTicker(cloudCheckInterval)
 	c.report(nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		ticker := time.NewTicker(5 * time.Minute)
 		defer ticker.Stop()
 		trigger := "启动"
 		for {
 			c.mu.Lock()
-			if c.dav != nil {
-				u := c.dav.usage
-				if u.Up < 350000000 || u.Month != time.Now().Format("2006-01") || time.Since(c.lastRun) >= 15*time.Minute {
-					c.run(ctx, "", trigger)
-				}
+			if c.dav != nil && c.autoDue(time.Now()) {
+				c.run(ctx, "", trigger)
 			}
 			c.mu.Unlock()
 			select {
@@ -104,9 +122,10 @@ func (c *cloudSync) handle(w http.ResponseWriter, r *http.Request) {
 	case "details":
 		if c.dav != nil {
 			usage := c.dav.usage
-			usage.rollMonth(time.Now())
+			now := time.Now()
+			usage.rollMonth(now)
 			up, down := usage.totals()
-			json.NewEncoder(w).Encode(map[string]any{"Up": usage.Up, "Down": usage.Down, "TotalUp": up, "TotalDown": down, "Recent": usage.Recent, "LastSuccess": usage.LastSuccess, "Paused": c.paused})
+			json.NewEncoder(w).Encode(map[string]any{"Up": usage.Up, "Down": usage.Down, "TotalUp": up, "TotalDown": down, "Recent": usage.Recent, "LastSuccess": usage.LastSuccess, "Paused": c.paused, "NextSync": c.nextAutoSync(now)})
 			return
 		}
 		e = errors.New("尚未连接坚果云")

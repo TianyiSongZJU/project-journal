@@ -14,6 +14,15 @@ function assertOpticalInset(el){const svg=el.querySelector('svg'),b=svg.querySel
   await page.goto(session.url+'/?token='+session.token);await page.waitForFunction(()=>window.journalViewReady);
   await page.evaluate(async()=>{const e=await(await fetch('/api/state')).json();e.state.projects=[{id:'p',name:'Research project',color:'#799b98',note:'',deadlines:[{id:'d1',name:'Pending task',date:'2026-12-08',priority:'低',done:false},{id:'d2',name:'Completed task',date:'2026-12-08',priority:'低',done:true,completedDate:'2026-12-08'},{id:'d3',name:'Cancelled task',date:'2026-12-08',priority:'低',cancelled:true,cancelReason:'Cancelled',done:false},{id:'d4',name:'Medium task',date:'2026-12-08',priority:'中',done:false},{id:'d5',name:'High task',date:'2026-12-08',priority:'高',done:false}]}];e.state.entries=[{projectId:'p',date:'2026-12-08',kind:'hours',hours:1,note:''}];e.state.weekly={'2026-12-07':{title:'Weekly plan',note:'',goals:[{id:'g',text:'Completed goal',done:true}]}};const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(e)});if(!r.ok)throw Error(await r.text())});
   await page.reload();await page.waitForFunction(()=>window.journalViewReady);await page.locator('#year-calendar [data-date="2026-12-08"]').click();
+  for(const mode of ['month','year']){
+   await page.click('#mode-'+mode);await page.click('#period-today');
+   await page.click('#'+mode+'-calendar [data-date="2026-12-10"]');
+   await page.click('#inspector-add-deadline');
+   await page.locator('#deadline-dialog').waitFor();
+   assert.equal(await page.inputValue('#deadline-date'),'2026-12-10');
+   await page.click('#deadline-dialog .dialog-heading .close-dialog');
+  }
+  await page.click('#year-calendar [data-date="2026-12-08"]');
   const tasks=page.locator('#inspector-task-panel');
   assert(await tasks.isVisible());
   await page.locator('#inspector-next').click();
@@ -43,6 +52,15 @@ function assertOpticalInset(el){const svg=el.querySelector('svg'),b=svg.querySel
   await page.waitForFunction(()=>document.querySelector('#inspector-note').parentElement.offsetHeight<1200);
   const daily=page.locator('.daily-tasks-heading>.checklist-menu');assert.equal(await daily.count(),1);await daily.locator('summary').click();await page.locator('#inspector-tasks-show-done').click();assert(await page.locator('.daily-task.is-done').isVisible());await page.locator('#inspector-task-panel [data-show-cancelled-deadlines]').click();assert(await page.locator('.daily-task.is-cancelled').isVisible());await daily.locator('[data-pending-filter=dayTasksPending]').click();assert(!(await page.locator('.daily-task:not(.is-done):not(.is-cancelled)').isVisible()));assert(await page.locator('.daily-task.is-done').isVisible());await page.keyboard.press('Escape');assert(!(await daily.evaluate(el=>el.open)));assert(await page.locator('#month-inspector').isVisible());
   assert(await page.locator('#inspector-add-deadline').evaluate(assertOpticalInset));
+  const nodeCaption=page.locator('#windows-project-nodes .win-node-title');
+  assert(await nodeCaption.locator('.checklist-symbol svg').isVisible());
+  const gaps=await page.locator('#month-inspector .checklist-caption:visible').evaluateAll(labels=>labels.map(label=>{
+   const icon=label.querySelector('svg'),box=icon.getBBox(),matrix=icon.getScreenCTM();
+   const range=document.createRange();range.selectNodeContents(label.lastChild);
+   return range.getBoundingClientRect().left-(matrix.e+matrix.a*(box.x+box.width));
+  }));
+  assert.equal(gaps.length,3);
+  assert(Math.max(...gaps)-Math.min(...gaps)<0.5&&Math.max(...gaps)<8,JSON.stringify(gaps));
   const addTask=page.locator('#inspector-add-task');
   assert(await addTask.evaluate(assertOpticalInset));
   await addTask.click();
@@ -59,7 +77,16 @@ function assertOpticalInset(el){const svg=el.querySelector('svg'),b=svg.querySel
   assert(await page.locator('#new-deadline').evaluate(assertOpticalInset));
   const alignment=await page.locator('#project-deadline-panel>summary').evaluate(el=>{const r=el.getBoundingClientRect(),menu=el.querySelector('.checklist-menu').getBoundingClientRect(),add=el.querySelector('#new-deadline').getBoundingClientRect();return {menu:menu.right,add:add.right,right:r.right}});assert(alignment.menu<=alignment.add&&alignment.right-alignment.add<20);
   if(process.env.JOURNAL_UI_SHOTS){fs.mkdirSync(process.env.JOURNAL_UI_SHOTS,{recursive:true});await projectMenu.locator('summary').click();await page.screenshot({path:path.join(process.env.JOURNAL_UI_SHOTS,'project-options.png')});await page.locator('.checklist-menu-popover:popover-open').screenshot({path:path.join(process.env.JOURNAL_UI_SHOTS,'menu-light.png')});await page.emulateMedia({colorScheme:'dark'});await page.locator('.checklist-menu-popover:popover-open').screenshot({path:path.join(process.env.JOURNAL_UI_SHOTS,'menu-dark.png')});await page.emulateMedia({colorScheme:'light'});await page.keyboard.press('Escape')}
-  await page.locator('[data-page="review"]').click();await page.locator('#mode-year').click();await page.locator('#period-today').click();await page.locator('#weekly-overview').evaluate(el=>el.open=true);await page.locator('[data-overview-week="2026-12-07"]').click();const goalMenu=page.locator('.weekly-section-heading>.checklist-menu');await goalMenu.locator('summary').click();await page.locator('.weekly-show-done').click();assert(await page.locator('.weekly-goal.is-done').isVisible());await page.keyboard.press('Escape');assert(await page.locator('#weekly-workspace').isVisible());
+  await page.locator('[data-page="review"]').click();await page.locator('#mode-year').click();await page.locator('#period-week').click();
+  for(const mode of ['month','year']){
+   await page.click('#mode-'+mode);await page.click('#period-prev');await page.click('#period-week');
+   await page.locator('#weekly-workspace').waitFor();
+   assert.equal(await page.inputValue('#weekly-title'),'Weekly plan');
+   assert.equal(await page.locator('.weekly-goals-section .checklist-filter-empty:visible').count(),0);
+   assert((await page.locator('.weekly-goals-section').boundingBox()).height<=46);
+  }
+  assert.equal(await page.locator('.weekly-section-heading .checklist-symbol svg').count(),1);
+  const goalMenu=page.locator('.weekly-section-heading>.checklist-menu');await goalMenu.locator('summary').click();await page.locator('.weekly-show-done').click();assert(await page.locator('.weekly-goal.is-done').isVisible());await page.keyboard.press('Escape');assert(await page.locator('#weekly-workspace').isVisible());
   assert(await page.locator('.weekly-add-goal').evaluate(assertOpticalInset));
   assert.equal(await page.locator('.weekly-add-goal').textContent(),'');assert.deepEqual(errors,[]);console.log('PASS shared right-aligned menus for daily tasks, sidebar nodes, project nodes, daily records and weekly goals, working controls and layered Escape');
  }finally{if(browser)await browser.close();if(server.exitCode===null){server.kill();await new Promise(r=>server.once('exit',r))}fs.rmSync(dir,{recursive:true,force:true})}

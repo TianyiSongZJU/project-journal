@@ -12,6 +12,14 @@ export function localStamp(seconds){
  return pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+[d.getHours(),d.getMinutes(),d.getSeconds()].map(pad).join(':');
 }
 
+export function syncEstimate(seconds,now=new Date(),state='waiting'){
+ if(state!=='waiting'&&state!=='synced')return '';
+ if(!Number.isFinite(seconds)||seconds*1000<=now.getTime())return '';
+ const next=new Date(seconds*1000);
+ const day=next.toDateString()===now.toDateString()?'':'明天 ';
+ return (state==='synced'?'下次检查 ':'预计 ')+day+localStamp(seconds).slice(-8);
+}
+
 export function setupCloudDetails(read,trigger){
  const dialog=document.createElement('dialog');
  dialog.id='cloud-details';
@@ -20,7 +28,7 @@ export function setupCloudDetails(read,trigger){
   <div class="dialog-heading"><h2 id="cloud-details-title">同步详情</h2>
    <button type="button" class="quiet" aria-label="关闭同步详情" title="关闭">${toolbarIcon('close')}</button>
   </div>
-  <div class="sync-summary"><strong role="status"></strong><span></span></div>
+  <div class="sync-summary"><div><strong role="status"></strong><span class="sync-estimate"></span></div><span></span></div>
   <p class="sync-message" hidden></p>
   <div class="sync-stats" hidden>
    <div class="sync-totals">
@@ -38,7 +46,17 @@ export function setupCloudDetails(read,trigger){
  const find=s=>dialog.querySelector(s);
  find('button').onclick=()=>dialog.close();
  let serial=0,latest='',notice='';
- dialog.onclose=()=>{serial++;trigger.focus({preventScroll:true})};
+ const estimate=find('.sync-estimate');
+ let expiry;
+ function showEstimate(seconds){
+  clearTimeout(expiry);
+  estimate.textContent=syncEstimate(seconds,new Date(),dialog.dataset.cloud);
+  if(estimate.textContent)expiry=setTimeout(()=>{
+   showEstimate();
+   if(dialog.open)refresh();
+  },Math.max(0,seconds*1000-Date.now())+1000);
+ }
+ dialog.onclose=()=>{serial++;showEstimate();trigger.focus({preventScroll:true})};
  function message(text){
   const el=find('.sync-message');
   el.hidden=!text;el.textContent=text;
@@ -46,7 +64,8 @@ export function setupCloudDetails(read,trigger){
  function render(v){
   const {Up,Down,TotalUp,TotalDown,Recent,LastSuccess}=v;
   find('.sync-stats').hidden=false;
-  find('.sync-summary span').textContent=LastSuccess?'上次成功 '+localStamp(LastSuccess):'暂无成功记录';
+  showEstimate(v.Paused?0:v.NextSync);
+  find('.sync-summary>span').textContent=LastSuccess?'上次成功 '+localStamp(LastSuccess):'暂无成功记录';
   dialog.querySelectorAll('.sync-totals b').forEach((el,i)=>el.textContent=traffic([TotalUp,TotalDown][i]));
   dialog.querySelectorAll('progress').forEach((bar,i)=>{
    const bytes=[Up,Down][i];
@@ -79,6 +98,7 @@ export function setupCloudDetails(read,trigger){
  return {
   open(){dialog.showModal();if(find('.sync-stats').hidden)message('正在读取本机统计…');refresh()},
   update(state,label,detail){
+   if(state!==dialog.dataset.cloud)showEstimate();
    dialog.dataset.cloud=state;
    find('.sync-summary strong').textContent=label;
    notice=detail;
