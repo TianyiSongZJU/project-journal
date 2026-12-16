@@ -906,12 +906,15 @@ func (a *AutoCollector) collectLogs(expand bool) ([]AutoLog, []string) {
 	paths, _ := filepath.Glob(storagePath(a.store.dir, "自动记录", "*.json"))
 	monthly, _ := filepath.Glob(storagePath(a.store.dir, "自动记录", "*", "*.json"))
 	paths = append(paths, monthly...)
+	cacheRoot := filepath.Join(a.home, "cloud-activity")
+	cached, _ := filepath.Glob(filepath.Join(cacheRoot, "*.json"))
+	paths = append(paths, cached...)
 	for _, p := range paths {
 		if filepath.Clean(p) == a.logPath() || filepath.Base(filepath.Dir(p)) == a.log.DeviceID {
 			continue
 		}
 		name := strings.TrimSuffix(filepath.Base(p), ".json")
-		if filepath.Dir(p) != storagePath(a.store.dir, "自动记录") && name != "索引" && !validDate(name+"-01") {
+		if filepath.Dir(p) != cacheRoot && filepath.Dir(p) != storagePath(a.store.dir, "自动记录") && name != "索引" && !validDate(name+"-01") {
 			continue
 		}
 		b, e := os.ReadFile(p)
@@ -924,7 +927,7 @@ func (a *AutoCollector) collectLogs(expand bool) ([]AutoLog, []string) {
 			warnings = append(warnings, filepath.Base(p)+" 无法读取")
 			continue
 		}
-		if filepath.Dir(p) == storagePath(a.store.dir, "自动记录") {
+		if filepath.Dir(p) == storagePath(a.store.dir, "自动记录") || filepath.Dir(p) == cacheRoot {
 			if filepath.Base(p) != v.DeviceID+".json" {
 				continue
 			}
@@ -946,6 +949,9 @@ func (a *AutoCollector) collectLogs(expand bool) ([]AutoLog, []string) {
 					continue
 				}
 			}
+		}
+		if v.DeviceID == a.log.DeviceID {
+			continue
 		}
 		logs = append(logs, v)
 	}

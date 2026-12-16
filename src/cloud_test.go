@@ -72,7 +72,7 @@ func TestCloudPair(t *testing.T) {
 	}
 	a, b := device(0), device(1)
 	ctx := context.Background()
-	run := func(c *cloudSync) {
+	runDevice := func(t *testing.T, c *cloudSync) {
 		t.Helper()
 		for range 3 {
 			if e := c.sync(ctx, ""); e != nil {
@@ -87,6 +87,7 @@ func TestCloudPair(t *testing.T) {
 		}
 		t.Fatal("pending loop")
 	}
+	run := func(c *cloudSync) { runDevice(t, c) }
 	edit := func(c *cloudSync, fn func(*State)) {
 		s := c.a.store
 		st, r, e := s.read()
@@ -108,6 +109,59 @@ func TestCloudPair(t *testing.T) {
 	if len(b.a.logs()) != 2 {
 		t.Fatal("missing activity")
 	}
+	t.Run("foreign activity is read only", func(t *testing.T) {
+		// Simulate an external folder sync changing our local copy of Mac activity.
+		foreign := emptyAutoLog("mac", "mac")
+		foreign.Evidence["foreign-only"] = AutoEvidence{ID: "foreign-only", Date: "2026-12-14", Kind: "file", Name: "must not publish"}
+		path := storagePath(b.a.store.dir, "自动记录", "mac", "2026-12.json")
+		os.MkdirAll(filepath.Dir(path), 0700)
+		raw, e := diskJSON(foreign)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = os.WriteFile(path, raw, 0600); e != nil {
+			t.Fatal(e)
+		}
+		runDevice(t, b)
+		progress, e := b.local()
+		if e != nil {
+			t.Fatal(e)
+		}
+		if _, ok := progress.Book["log/mac/e/foreign-only"]; ok {
+			t.Fatal("published another device's local file changes")
+		}
+		after, e := os.ReadFile(path)
+		if e != nil || string(after) != string(raw) {
+			t.Fatal("cloud sync rewrote foreign shared file")
+		}
+	})
+	t.Run("encrypted image on demand", func(t *testing.T) {
+		data := []byte("\x89PNG\r\n\x1a\nprivate image payload")
+		name := revision(data) + ".png"
+		dir := filepath.Join(a.a.store.dir, "images")
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		runDevice(t, a)
+		runDevice(t, b)
+		blob := files[imagePath(name)]
+		if blob == "" || strings.Contains(blob, "private image payload") {
+			t.Fatal("missing or unencrypted image")
+		}
+		path := filepath.Join(b.a.store.dir, "images", name)
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("image fetched before requested")
+		}
+		if err := b.fetchImage(ctx, name); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(path); err != nil || revision(got) != revision(data) {
+			t.Fatal("image mismatch", err)
+		}
+	})
 	before := maps.Clone(files)
 	run(a)
 	run(b)
