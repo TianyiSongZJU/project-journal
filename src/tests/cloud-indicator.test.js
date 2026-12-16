@@ -25,6 +25,9 @@ test('sync estimate uses local time, marks midnight and hides stale schedules',(
  const now=new Date(2026,11,31,23,58,0);
  const seconds=now.getTime()/1000;
  assert.equal(syncEstimate(seconds+65,now),'预计 23:59:05');
+ assert.equal(syncEstimate(seconds+65,now,'synced'),'下次检查 23:59:05');
+ assert.equal(syncEstimate(seconds+125,now,'synced'),'下次检查 明天 00:00:05');
+ for(const state of ['syncing','paused','offline','error','incoming','disabled','checking'])assert.equal(syncEstimate(seconds+65,now,state),'');
  assert.equal(syncEstimate(seconds+125,now),'预计 明天 00:00:05');
  for(const value of [undefined,0,seconds,seconds-1])assert.equal(syncEstimate(value,now),'');
 });

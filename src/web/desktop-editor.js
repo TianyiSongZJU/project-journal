@@ -43,7 +43,8 @@ export function refineDesktopNodes(project) {
     section=document.createElement('section');section.id='windows-project-nodes';section.className='inspector-card';
     panel.classList.remove('inspector-card');
     const heading=document.createElement('div');heading.className='win-node-heading';
-    const title=document.createElement('span');title.className='win-node-title';title.textContent='\u9879\u76ee\u8282\u70b9';
+    const title=panel.querySelector('.inspector-context-heading>.checklist-caption');
+    title.classList.add('win-node-title');
     const count=document.createElement('small');count.className='win-node-count';
     heading.append(title,count,panel.querySelector('.inspector-node-actions'));
     heading.querySelector('#inspector-add-deadline').classList.add('quiet','win-node-add');

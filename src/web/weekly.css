@@ -1,15 +1,14 @@
 .weekly-page{display:flex;flex-direction:column;box-sizing:border-box;min-width:0;padding:26px 30px 18px;min-height:calc(100vh - 125px);border:0;border-radius:16px;background:var(--panel);box-shadow:none;color:var(--ink)}
 .weekly-page-heading{padding-bottom:22px;border-bottom:1px solid var(--line)}.weekly-period-row{display:flex;align-items:center;gap:10px;min-height:26px}.weekly-range{font:400 11px/1.5 system-ui;margin:0;color:var(--muted);font-variant-numeric:tabular-nums}.weekly-eyebrow{padding-left:10px;border-left:1px solid var(--line);font:500 10px/1.4 system-ui;color:var(--green);white-space:nowrap}
-.weekly-stepper{display:flex;gap:4px;margin-left:auto}.weekly-stepper button{display:grid;place-items:center;width:25px;height:25px;min-height:25px;padding:0;background:transparent;border:0;border-radius:6px;box-shadow:none;color:var(--muted)}.weekly-stepper button:hover{color:var(--green);background:var(--editor-bg)}
 .weekly-title-row{display:flex;align-items:center;gap:24px;margin-top:11px}.weekly-title-label{display:block;flex:1;min-width:0;margin:0}.weekly-title-label input{display:block;box-sizing:border-box;width:100%;min-height:36px;height:36px;padding:6px 10px;border:1px solid var(--tone-line-dde4d4,#dde4d4);border-radius:8px;background:transparent;box-shadow:none;color:var(--ink);font:400 12px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;letter-spacing:normal}.weekly-title-label input::placeholder{color:var(--muted);opacity:.6}.weekly-title-label input:focus{outline:none;border-color:var(--tone-line-99ac91,#99ac91);box-shadow:0 0 0 2px var(--tone-shadow-315c4612,#315c4612)}
 .weekly-summary{display:flex;flex:none;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:7px 14px;color:var(--muted);font:400 10px/1.5 system-ui;max-width:40%}.weekly-summary>span{display:flex;align-items:baseline;gap:5px;white-space:nowrap}.weekly-summary strong{font:500 13px/1.5 system-ui;color:var(--ink);font-variant-numeric:tabular-nums}.weekly-summary strong small{font:400 10px/1.5 system-ui;margin-left:2px;color:var(--muted)}.weekly-summary>span>small,.weekly-estimate-hint{font-size:9px}
-.weekly-goals-section{padding-top:20px}.weekly-section-heading{display:flex;align-items:center;gap:10px;min-height:27px;margin-bottom:9px}.weekly-section-heading h2{font:600 12px/1.5 system-ui;margin:0;color:var(--ink)}.weekly-goal-count{font:400 9px/1.5 system-ui;color:var(--muted);font-variant-numeric:tabular-nums}.weekly-add-goal{display:flex;align-items:center;gap:5px;font:400 10px/1.5 system-ui;min-height:25px;padding:4px 8px;border:0;border-radius:6px;box-shadow:none;color:var(--green);background:var(--editor-bg);margin:0 0 0 auto}
+.weekly-section-heading{display:flex;align-items:center;gap:10px;min-height:27px;margin-bottom:9px}.weekly-section-heading h2{font:600 12px/1.5 system-ui;margin:0;color:var(--ink)}.weekly-goal-count{font:400 9px/1.5 system-ui;color:var(--muted);font-variant-numeric:tabular-nums}.weekly-add-goal{display:flex;align-items:center;gap:5px;font:400 10px/1.5 system-ui;min-height:25px;padding:4px 8px;border:0;border-radius:6px;box-shadow:none;color:var(--green);background:var(--editor-bg);margin:0}
 .weekly-section-hint{padding:12px 14px;margin:0;border:1px dashed var(--line);border-radius:9px;font:400 11px/1.6 system-ui;color:var(--muted)}
 .weekly-goal{display:grid;grid-template-columns:18px minmax(0,1fr) 24px;gap:10px;align-items:center;box-sizing:border-box;min-height:43px;padding:7px 10px 7px 12px;margin-top:6px;border:1px solid color-mix(in srgb,var(--line) 70%,transparent);border-radius:8px;background:color-mix(in srgb,var(--editor-bg) 45%,var(--panel))}
 .weekly-goal [type=checkbox]{appearance:none;-webkit-appearance:none;position:relative;box-sizing:border-box;margin:0;padding:0;width:16px;height:16px;min-height:16px;border:1.5px solid var(--muted);border-radius:50%;background:transparent;cursor:pointer;box-shadow:none}.weekly-goal [type=checkbox]:checked{background:var(--accent-solid);border-color:var(--accent-solid)}.weekly-goal [type=checkbox]:checked::after{content:"";position:absolute;left:4px;top:2px;width:4px;height:7px;border:solid white;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)}.weekly-goal [type=checkbox]:focus-visible{outline:2px solid var(--green);outline-offset:3px}
 .weekly-goal [type=text]{width:100%;box-sizing:border-box;padding:2px 0;border:0;border-radius:0;background:transparent;box-shadow:none;color:var(--ink);font:400 12px/1.7 system-ui}.weekly-goal [type=text]:focus{outline:none}.weekly-goal.is-done [type=text]{text-decoration:line-through;color:var(--muted)}.weekly-goal.is-done{background:var(--panel)}.weekly-goal button{display:grid;place-items:center;padding:0;width:24px;height:24px;min-height:24px;border:0;background:transparent;box-shadow:none;color:var(--muted);opacity:.4}.weekly-goal:hover button,.weekly-goal:focus-within button{opacity:1}
 .weekly-note-section{padding-top:22px}.weekly-save-status{display:block;margin-top:auto;padding-top:15px;color:var(--muted);font:400 9px/1.5 system-ui;text-align:right}
-.weekly-stepper svg,.weekly-add-goal svg,.weekly-goal button svg{display:block;flex:none;width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.weekly-goal button svg{display:block;flex:none;width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 html[data-highlights="on"] #weekly-workspace{box-shadow:inset 0 1px 0 var(--surface-sheen)}
 .weekly-note-section{display:flex;flex:1;flex-direction:column}.weekly-note-section>.editor-label{display:flex;flex:1;flex-direction:column;gap:0}
 /* Stretch the rail to the week without a cyclic percentage minimum.
@@ -26,29 +25,25 @@ html[data-highlights="on"] #weekly-workspace{box-shadow:inset 0 1px 0 var(--surf
 @media(max-width:800px){.month-week.week-inspected::after{left:27px}}
 #weekly-workspace[hidden],#month-inspector[hidden]{display:none!important}
 #weekly-workspace{overflow-y:auto;overscroll-behavior:contain}
-#weekly-workspace .weekly-page{padding:0;flex-shrink:0;min-height:100%;border-radius:0;background:transparent}
+#weekly-workspace .weekly-page{padding:0;flex-shrink:0;min-height:0;border-radius:0;background:transparent}
 #weekly-workspace .weekly-period-row{flex-wrap:wrap;gap:7px}
 #weekly-workspace .weekly-title-row{gap:12px;flex-wrap:wrap;margin-top:12px}
 #weekly-workspace .weekly-title-label{flex:1 1 160px}
-#weekly-workspace .weekly-title-label input{font-size:12px}
+#weekly-workspace .weekly-title-label input{font-size:12px;height:38px;padding-inline:10px}
 #weekly-workspace .weekly-summary{max-width:none;gap:10px}
-#weekly-workspace .weekly-page-heading{padding-bottom:10px;border-bottom:0}
-#weekly-workspace .weekly-goals-section{padding-top:6px}
-#weekly-workspace .weekly-note-section{padding-top:10px}
+#weekly-workspace .weekly-page-heading{padding-bottom:12px;border-bottom:0}
+#weekly-workspace .weekly-note-section{padding-top:0}
 @media(hover:none){.week-journal-trigger{opacity:1}}
 
 /* The same writing tools and surface belong to daily and weekly notes. */
 #weekly-workspace{--note-panel-inset:22px;padding:var(--weekly-top-inset,17px) var(--note-panel-inset);background:var(--panel);border:0;border-radius:16px;min-width:0}
-#page-review:not(.month-view) #weekly-workspace{min-height:540px;display:flex;flex-direction:column}
+#page-review:not(.month-view) #weekly-workspace{display:flex;flex-direction:column}
 #page-review:not(.month-view) #weekly-workspace .weekly-page{flex:1 0 auto}
-#weekly-workspace .weekly-goals-section{flex:none;padding:0;border-radius:7px;background:var(--tone-surface-f3f5ef,#f3f5ef)}
-#weekly-workspace .weekly-section-heading{min-height:32px;height:32px;padding:0 10px;margin:0;align-items:center;gap:7px}
-#weekly-workspace .weekly-section-heading h2{display:flex;align-items:center;margin:0;font:400 10px/24px system-ui;color:var(--tone-ink-6b7b5e,#6b7b5e)}
-#weekly-workspace .weekly-goal-count{display:flex;align-items:center;font:400 9px/24px system-ui;color:var(--tone-ink-9ba38e,#9ba38e)}
-#weekly-workspace .weekly-add-goal{height:24px;min-height:24px;margin:0 0 0 auto;padding:0;gap:4px;background:transparent;font:400 9px/24px system-ui;color:var(--tone-ink-6b7b5e,#6b7b5e)}
+#weekly-workspace .weekly-section-heading h2{display:flex;align-items:center;margin:0;font:inherit;color:inherit}
+#weekly-workspace .weekly-add-goal{height:24px;min-height:24px;padding:0;gap:4px;background:transparent;font:400 9px/24px system-ui;color:var(--tone-ink-6b7b5e,#6b7b5e)}
 #weekly-workspace .weekly-section-hint{border:0;padding:0 0 7px;font-size:10px;margin:0;color:var(--muted)}
-#weekly-workspace .weekly-goal{grid-template-columns:16px minmax(0,1fr) 24px;min-height:32px;margin:0;padding:2px 0;border:0;border-radius:4px;background:transparent;gap:8px}
-#weekly-workspace .weekly-goal [type=text]{font:400 11px/24px system-ui;min-height:26px;height:26px;margin:0;padding:0;border:0;vertical-align:middle}
+#weekly-workspace .weekly-goal{grid-template-columns:var(--task-marker) minmax(0,1fr) 24px;margin:0;padding:0;border:0;border-radius:4px;background:transparent;gap:var(--task-gap)}
+#weekly-workspace .weekly-goal [type=text]{min-height:26px;height:26px;margin:0;padding:0;border:0;vertical-align:middle}
 #weekly-workspace .weekly-goal [type=checkbox]{width:13px;height:13px;min-height:13px;border-radius:3px;border-width:1px}
 #weekly-workspace .weekly-goal [type=checkbox]:checked::after{left:3px;top:1px;width:3px;height:6px}
 #weekly-workspace .weekly-save-status{margin:0;padding:0;text-align:center}
@@ -72,19 +67,16 @@ html[data-highlights="on"] #weekly-workspace{box-shadow:inset 0 1px 0 var(--surf
 .weekly-overview-item small{font:400 10px/16px system-ui;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* Week identity uses the same serif numerals and compact metadata as daily review. */
-#weekly-workspace .weekly-heading{display:flex;align-items:center;flex-wrap:wrap;gap:12px;min-height:34px}
-.weekly-date-title{display:flex;align-items:center;gap:10px;flex:1;min-width:170px}
+#weekly-workspace .weekly-heading{flex-wrap:wrap;gap:14px;min-height:34px;margin:0}
+.weekly-date-title{display:flex;align-items:center;gap:9px;flex:1;min-width:170px}
 /* Week and day numerals share .selected-day-number typography. */
 .weekly-week-context{display:flex;flex-direction:column;gap:5px;min-width:0}
 .weekly-week-context>strong{font:500 12px/1 system-ui;color:var(--ink)}
 #weekly-workspace .weekly-range{font:400 9px/1.4 system-ui;color:var(--tone-ink-969b8e,#969b8e);font-variant-numeric:tabular-nums}
 #weekly-workspace .weekly-summary{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;max-width:none;gap:10px;color:var(--tone-ink-8d9982,#8d9982);font:400 9px/1.4 system-ui}
-#weekly-workspace .weekly-summary>span{gap:5px;align-items:baseline}
-#weekly-workspace .weekly-summary strong{font:500 23px/1.2 var(--serif);color:var(--green);font-variant-numeric:tabular-nums}
+#weekly-workspace .weekly-summary>span{gap:7px;align-items:baseline}
 #weekly-workspace .weekly-summary strong small{font:400 9px/1.4 system-ui;color:var(--tone-ink-8d9982,#8d9982);margin-left:4px}
-#weekly-workspace .weekly-stepper{margin-left:0;flex:none;gap:4px}
 #weekly-workspace .weekly-title-row{margin-top:16px;flex-wrap:nowrap}
-#weekly-workspace .weekly-goals{padding:0 10px 4px 18px}
 #weekly-workspace .weekly-goals:empty{padding:0}
 
 /* Reserve glow space without changing the width or alignment of the date grid. */
@@ -94,7 +86,7 @@ html[data-scheme=dark] .month-week.week-inspected::after{box-shadow:0 0 0 2px #f
 #weekly-workspace .weekly-range{display:flex;flex-direction:column;align-items:flex-start;gap:5px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .weekly-range-dates{display:flex;align-items:baseline;gap:5px;font:500 12px/1 system-ui;color:var(--ink)}
 .weekly-range-dates>span{font:400 10px/1 system-ui;color:var(--muted)}
-.weekly-range-year{font:400 9px/1 system-ui;letter-spacing:.02em;color:var(--tone-ink-969b8e,#969b8e)}
+.weekly-range-year{font:500 9px/1 system-ui;letter-spacing:.02em;color:var(--tone-ink-969b8e,#969b8e)}
 
 /* Match the soft white edge of the period summary selection. */
 :root{--week-selection-glow:0 0 0 1px var(--tone-shadow-fffffff2,#fffffff2),0 0 7px 2px var(--tone-shadow-ffffffd9,#ffffffd9),inset 0 0 0 1px var(--tone-shadow-ffffffa6,#ffffffa6)}
@@ -122,13 +114,9 @@ html[data-scheme=dark] .month-week.week-inspected::after{box-shadow:0 0 0 2px #f
 #inspector-deadline-priority-host[hidden]{display:none}
 #month-inspector #windows-project-nodes .win-node-heading:has(#inspector-deadline-priority-host:not([hidden]))>.win-node-add{margin-left:0}
 
-/* Match the title/list insets in both dated and weekly checklists. */
-#weekly-workspace .weekly-goals-section{--checklist-pad-top:11px;--checklist-pad-side:18px;padding:var(--checklist-pad-top) var(--checklist-pad-side) 10px}
-#weekly-workspace .weekly-section-heading{min-height:24px;height:24px;padding:0;margin:0;gap:7px}
-#weekly-workspace .weekly-goals{padding:0}
+
 .checklist-show-done,#weekly-workspace .checklist-show-done{display:inline-flex;align-items:center;justify-content:center;text-align:center;min-height:24px;height:24px;padding:0 5px;margin-left:auto;border:0;border-radius:4px;background:transparent;box-shadow:none;color:var(--muted);font:400 9px/24px system-ui;white-space:nowrap}
 .checklist-show-done[aria-pressed=true]{color:var(--green)}
-#weekly-workspace .weekly-show-done+.weekly-add-goal{margin-left:4px}
 .deadline-priority-filter{appearance:none;-webkit-appearance:none;min-width:46px;padding:0 7px;text-align:center;text-align-last:center}
 .daily-task[hidden],.weekly-goal[hidden]{display:none!important}
 select.deadline-priority-filter{background-image:none!important;padding:0 7px!important;text-align:center;text-align-last:center}

@@ -12,11 +12,12 @@ export function localStamp(seconds){
  return pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+[d.getHours(),d.getMinutes(),d.getSeconds()].map(pad).join(':');
 }
 
-export function syncEstimate(seconds,now=new Date()){
+export function syncEstimate(seconds,now=new Date(),state='waiting'){
+ if(state!=='waiting'&&state!=='synced')return '';
  if(!Number.isFinite(seconds)||seconds*1000<=now.getTime())return '';
  const next=new Date(seconds*1000);
  const day=next.toDateString()===now.toDateString()?'':'明天 ';
- return '预计 '+day+localStamp(seconds).slice(-8);
+ return (state==='synced'?'下次检查 ':'预计 ')+day+localStamp(seconds).slice(-8);
 }
 
 export function setupCloudDetails(read,trigger){
@@ -49,8 +50,11 @@ export function setupCloudDetails(read,trigger){
  let expiry;
  function showEstimate(seconds){
   clearTimeout(expiry);
-  estimate.textContent=dialog.dataset.cloud==='waiting'?syncEstimate(seconds):'';
-  if(estimate.textContent)expiry=setTimeout(()=>showEstimate(),Math.max(0,seconds*1000-Date.now()));
+  estimate.textContent=syncEstimate(seconds,new Date(),dialog.dataset.cloud);
+  if(estimate.textContent)expiry=setTimeout(()=>{
+   showEstimate();
+   if(dialog.open)refresh();
+  },Math.max(0,seconds*1000-Date.now())+1000);
  }
  dialog.onclose=()=>{serial++;showEstimate();trigger.focus({preventScroll:true})};
  function message(text){
@@ -94,7 +98,7 @@ export function setupCloudDetails(read,trigger){
  return {
   open(){dialog.showModal();if(find('.sync-stats').hidden)message('正在读取本机统计…');refresh()},
   update(state,label,detail){
-   if(state!=='waiting')showEstimate();
+   if(state!==dialog.dataset.cloud)showEstimate();
    dialog.dataset.cloud=state;
    find('.sync-summary strong').textContent=label;
    notice=detail;

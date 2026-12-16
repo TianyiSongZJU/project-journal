@@ -27,7 +27,7 @@ export function mountNoteHeight(input, wrap) {
  wrap.classList.add('has-note-height');
 
  let key, height, drag;
- const pane = input.closest('#month-inspector');
+ const pane = input.closest('.month-inspector');
  let layout;
  function display(value) {
   height = Math.max(noteHeightRange.min, Math.min(noteHeightRange.max, Math.round(value)));
@@ -94,7 +94,7 @@ export function mountNoteHeight(input, wrap) {
  }
  if (pane) {
   const observer = new ResizeObserver(scheduleFit);
-  for (const node of [pane,pane.closest('main'),pane.querySelector('#inspector-content'),document.querySelector('.calendar-surface'),document.querySelector('.review-analytics')]) {
+  for (const node of [pane,pane.closest('main'),pane.querySelector('#inspector-content, .weekly-page'),document.querySelector('.calendar-surface'),document.querySelector('.review-analytics')]) {
    if (node) observer.observe(node);
   }
   pane.closest('main').addEventListener('scroll', () => {
