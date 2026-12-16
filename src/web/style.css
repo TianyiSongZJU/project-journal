@@ -475,7 +475,7 @@ dialog #record-info{margin:0 0 0 auto;font-size:9px}
 #inspector-ddl-panel .inspector-context-heading>span{font:500 11px/18px system-ui;color:var(--ink)}
 .inspector-card .checklist-caption{display:flex;align-items:center;gap:5px}
 .inspector-deadline-flag{color:var(--clay)}
-:is(.inspector-deadline-flag,.checklist-symbol){display:flex;align-items:center;justify-content:center;width:var(--task-marker)}
+:is(.inspector-deadline-flag,.checklist-symbol){display:flex;align-items:center;justify-content:center;width:var(--task-marker,16px)}
 :is(.inspector-deadline-flag,.checklist-symbol) svg{flex:none;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #inspector-deadlines{display:grid}
 .inspector-due-row{display:flex;align-items:center;gap:8px;min-width:0;min-height:27px}
@@ -976,7 +976,6 @@ button.inspector-due-row:focus-visible{outline:1px solid var(--green);outline-of
 @media(max-width:650px){.year-range-pie-layout{gap:13px}.year-range-pie{width:92px;height:92px}.year-range-pie::after{inset:19px}.year-range-bar{grid-template-columns:70px minmax(0,1fr) 43px;gap:6px}}
 /* One scroll region lets project menus use the available window height. */
 #filter-project-list .project-results,.shared-project-picker .project-results{max-height:none;overflow:visible}
-html .note-header .desktop-save-state[data-state=pending]{color:var(--muted)}
 .dt-apply-row>.dt-settlement-line{display:flex;align-items:baseline;justify-content:space-between;width:100%;gap:12px}
 .dt-settlement-line #dt-project-totals{width:auto;flex:none}
 .dt-settlement-line .dt-settlement-heading{margin:0}
@@ -1541,5 +1540,58 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
  &:active{
   box-shadow:inset 0 0 0 100px color-mix(in srgb,var(--ink) 12%,transparent)!important;
   transition-duration:0s
+ }
+}
+
+@keyframes share-settle{from{width:var(--previous-share)}}
+@media(prefers-reduced-motion:no-preference){
+ html:not(.app-starting) .allocation .share-changed{animation:share-settle 200ms var(--motion-settle)}
+}
+
+/* One soft pool of light spreads under the labels, without a hard ripple edge. */
+@property --dt-spread{syntax:"<percentage>";inherits:false;initial-value:0%}
+@keyframes dt-sweep{
+ from{--dt-spread:0%;opacity:1}
+ 30%{opacity:.96;animation-timing-function:cubic-bezier(.39,.04,.66,1)}
+ 52%{--dt-spread:100%}
+ to{--dt-spread:100%;opacity:0}
+}
+@media(prefers-reduced-motion:no-preference){
+ .dt-allocation[data-sweep]::before{
+  --glow:rgb(255 255 255 / .98);
+  --warm:rgb(255 253 248 / .82);
+  --cool:rgb(224 238 255 / .57);
+  --veil:transparent;
+  --origin:circle farthest-corner at var(--sweep-x) var(--sweep-y);
+  /* Start the faint outer falloff at the pointer. Keep the white crest
+     crossing the far corner at the same time as the softer edge widens. */
+  --front:calc(3.25 * var(--dt-spread) - 50%);
+  --dt-spread:100%;opacity:0;
+  content:"";position:absolute;pointer-events:none;z-index:-1;
+  inset:var(--sweep-top,0%) 0 var(--sweep-bottom,0%);
+  border-radius:4px;
+  background-image:
+   radial-gradient(var(--origin),
+    var(--warm) calc(var(--front) - 48%),
+    var(--glow) calc(var(--front) - 8%),
+    color-mix(in srgb,var(--glow) 80%,var(--cool)) var(--front),
+    var(--cool) calc(var(--front) + 14%),
+    color-mix(in srgb,var(--cool) 37%,transparent) calc(var(--front) + 28%),
+    color-mix(in srgb,var(--cool) 8%,transparent) calc(var(--front) + 41%),
+    transparent calc(var(--front) + 50%)),
+   radial-gradient(var(--origin),transparent calc(var(--front) - 26%),var(--veil) calc(var(--front) + 18%));
+  /* Start at rest, then carry the light past the edge at near-constant speed. */
+  animation:dt-sweep var(--sweep-time) cubic-bezier(.18,0,.59,.5);
+ }
+ .dt-allocation[data-sweep=adopt]::before{
+  --veil:color-mix(in srgb,var(--project-color) 6%,var(--tone-surface-fafbf5,#fafbf5));
+ }
+ html[data-scheme=dark] .dt-allocation[data-sweep]::before{
+  --glow:rgb(255 255 255 / .27);
+  --warm:rgb(255 246 238 / .165);
+  --cool:rgb(194 220 255 / .12);
+ }
+ html[data-highlights=off] .dt-allocation[data-sweep]::before{
+  --glow:transparent;--warm:transparent;--cool:transparent;
  }
 }

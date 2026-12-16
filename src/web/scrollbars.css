@@ -12,5 +12,5 @@ html,html *{scrollbar-width:thin!important;scrollbar-color:var(--scrollbar-thumb
 /* Preserve deliberately invisible viewport bars while allowing wheel/trackpad scrolling. */
 html :is(main,.year-scroll,.month-scroll,.tr-days,.month-project-rows),html:is(.native-mac,.native-windows) :is(.dt-scroll,.month-inspector),html .month-view .review-analytics .fold-content{scrollbar-width:none!important;scrollbar-gutter:auto}
 html :is(main,.year-scroll,.month-scroll,.tr-days,.month-project-rows)::-webkit-scrollbar,html:is(.native-mac,.native-windows) :is(.dt-scroll,.month-inspector)::-webkit-scrollbar,html .month-view .review-analytics .fold-content::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
-/* Note borders retain their existing visual inset in both rich-text and source mode. */
-#month-inspector .markdown-editor.has-note-height>:is(.markdown-live,textarea){--scrollbar-inline-inset:var(--note-scroll-inset,0px)}
+/* Stop the vertical track above the shared resize handle, including source mode. */
+.markdown-editor.has-note-height>:is(.markdown-live,textarea)::-webkit-scrollbar-track:vertical{margin-bottom:calc(var(--grip-size) + var(--grip-inset))}

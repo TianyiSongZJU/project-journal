@@ -20,58 +20,60 @@ const fs=require('fs'),os=require('os'),path=require('path'),crypto=require('cry
   async function assertTools(id){
    const input=page.locator(id),header=input.locator(id==='#project-note'?'xpath=ancestor::section[contains(@class,"project-detail-section")]/div[contains(@class,"editor-heading")]':'xpath=ancestor::label/span');
    assert(await header.evaluate(el=>el.classList.contains('note-header')));
+   const caption=header.locator('.note-header-title');
+   assert.equal(await caption.evaluate(el=>getComputedStyle(el).fontSize),'11px');
+   assert.equal(await caption.locator('.checklist-symbol svg').evaluate(svg=>svg.getBoundingClientRect().width),14);
    const icons=await header.locator('.markdown-mode button').evaluateAll(buttons=>buttons.map(el=>{const svg=el.querySelector('svg'),r=svg.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,width:r.width,stroke:svg.getAttribute('stroke-width')}}));
    assert.equal(icons.length,3);for(let i=0;i<icons.length;i++){assert.equal(icons[i].width,16);assert.equal(icons[i].stroke,'1.55');assert(Math.abs(icons[i].y-icons[0].y)<.5);if(i)assert(Math.abs(icons[i].x-icons[i-1].x-30)<.5)}assert.equal(await header.locator('button:visible').count(),3);
-   const save=header.locator('.desktop-save-state');if(await save.count()){
-    await page.waitForFunction(id=>document.querySelector(id).closest('label,.project-detail-section').querySelector('.desktop-save-state').style.getPropertyValue('--note-status-size'),id);
-    const geometry=await header.evaluate(el=>{const label=el.querySelector('.note-header-label'),status=el.querySelector('.desktop-save-state'),svg=status.querySelector('svg'),probe=document.createElement('span');probe.style.cssText='display:inline-block;width:0;height:0;padding:0;border:0;vertical-align:baseline';label.append(probe);const baseline=probe.getBoundingClientRect().top;probe.remove();const s=getComputedStyle(label),c=document.createElement('canvas').getContext('2d');c.font=`${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;const m=c.measureText(label.textContent),r=status.getBoundingClientRect();return {error:Math.abs(r.y+r.height/2-baseline-(m.actualBoundingBoxDescent-m.actualBoundingBoxAscent)/2),size:r.height,ink:m.actualBoundingBoxAscent+m.actualBoundingBoxDescent,title:status.parentElement.classList.contains('note-header-title')}});
-    assert(geometry.error<.6,JSON.stringify({id,geometry}));assert(Math.abs(geometry.size-geometry.ink)<.2);assert(geometry.title);
-   }
+   const layout=await caption.evaluate(el=>{
+    const label=el.querySelector('.note-header-label'),status=el.querySelector('.desktop-save-state'),svg=status.querySelector('svg');
+    const probe=document.createElement('span');probe.style.cssText='display:inline-block;width:0;height:0;padding:0;vertical-align:baseline';label.append(probe);
+    const baseline=probe.getBoundingClientRect().top;probe.remove();
+    const style=getComputedStyle(label),canvas=document.createElement('canvas').getContext('2d');
+    canvas.font=style.fontWeight+' '+style.fontSize+' '+style.fontFamily;
+    const metrics=canvas.measureText(label.textContent),bounds=svg.getBBox(),matrix=svg.getScreenCTM();
+    const center=matrix.f+matrix.d*(bounds.y+bounds.height/2);
+    return {error:Math.abs(center-baseline-(metrics.actualBoundingBoxDescent-metrics.actualBoundingBoxAscent)/2),title:status.title,left:svg.getBoundingClientRect().right<label.getBoundingClientRect().left,fill:getComputedStyle(svg).fill};
+   });
+   assert(layout.left&&layout.title&&layout.fill==='none'&&layout.error<=1,JSON.stringify({id,layout}));
    const toggle=header.locator('.markdown-source-toggle'),off=await toggle.innerHTML(),background=await toggle.evaluate(el=>getComputedStyle(el).backgroundColor);await toggle.click();assert.equal(await toggle.getAttribute('aria-pressed'),'true');assert.notEqual(await toggle.innerHTML(),off);assert.notEqual(await toggle.evaluate(el=>getComputedStyle(el).backgroundColor),background);await toggle.click();assert.equal(await toggle.getAttribute('aria-pressed'),'false');assert.equal(await page.locator('.markdown-preview-toggle').count(),0);
   }
   await assertTools('#project-note');
-  const saveMotion=await page.evaluate(async()=>{
+  assert(await page.evaluate(()=>window.journalFlush()));
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  const motion=await page.evaluate(async()=>{
    const {renderDesktopSaveStatus}=await import('/desktop-icons.js');
-   const status=document.body.appendChild(document.createElement('span'));
+   const copy=document.querySelector('#note-status').parentElement.cloneNode(true);
+   document.body.append(copy);
+   const status=copy.querySelector('#note-status'),ink=status.querySelector('[data-note-ink]');
+   status.removeAttribute('id');
+   renderDesktopSaveStatus(status,'尚未保存');renderDesktopSaveStatus(status,'已保存');
+   const read=()=>ink.getAttribute('d'),rest=read(),label=status.nextElementSibling;
+   const start=label.getBoundingClientRect().x;
    const render=text=>renderDesktopSaveStatus(status,text);
-   const frame=()=>new Promise(requestAnimationFrame);
-   const read=path=>path.getAttribute('d');
-   try{
-    render('已保存');
-    const path=status.querySelector('svg path'),check=read(path);
-    render('正在保存');
-    const start=performance.now();
-    let leftFirst=false, sameWidth=true;
-    const frames=[];
-    while(performance.now()-start<540){
-     await frame();
-     const d=read(path),coords=d.match(/-?\d+(?:\.\d+)?/g).map(Number);
-     sameWidth&&=coords[0]===4.3&&coords.at(-2)===15.7;
-     leftFirst||=Math.abs(coords[1]-10.1)>.12&&coords.at(-1)===6.4;
-     if(performance.now()-start>350)frames.push(d);
-    }
-    const wave=read(path);
-    render('已保存');
-    const handoff=read(path);
-    const sweepStart=performance.now();
-    while(performance.now()-sweepStart<60)await frame();
-    const beforeResuming=read(path);
-    render('正在保存');
-    const resumed=read(path);
-    render('已保存');
-    const interrupted=read(path);
-    const deadline=performance.now()+900;
-    while(read(path)!==check&&performance.now()<deadline)await frame();
-    return {
-     samePath:status.querySelectorAll('svg *').length===1&&status.querySelector('svg path')===path,
-     opacity:getComputedStyle(path).opacity,
-     sameWidth,leftFirst,waveChanges:new Set(frames).size,handoff:handoff===wave,resumed:resumed===beforeResuming&&resumed===interrupted,
-     settled:read(path)===check
-    };
-   }finally{status.remove()}
+   const delay=ms=>new Promise(r=>setTimeout(r,ms));
+   render('正在保存');await delay(260);const first=read();
+   render('正在保存');const repeated=read();await delay(330);const second=read();
+   render('已保存');const handoff=read();await delay(155);const page=read();
+   render('保存中…');const resumed=read();await delay(460);const after=read();
+   render('已保存');await delay(570);
+   const settled=read()===rest;
+   render('尚未保存');const pending=read();render('保存失败');const error=read();
+   render('已保存');
+   const result={same:ink===status.querySelector('[data-note-ink]'),settled,stable:label.getBoundingClientRect().x===start,
+    continuous:repeated===first&&handoff===second&&page===resumed,
+    different:new Set([rest,first,second,page,after,pending,error]).size};
+   copy.remove();return result;
   });
-  assert(saveMotion.samePath&&saveMotion.opacity==='1'&&saveMotion.handoff&&saveMotion.resumed&&saveMotion.settled);
-  assert(saveMotion.sameWidth&&saveMotion.leftFirst&&saveMotion.waveChanges>2,JSON.stringify(saveMotion));
+  assert.deepEqual(motion,{same:true,settled:true,stable:true,continuous:true,different:7});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert(await page.evaluate(async()=>{
+   const {renderDesktopSaveStatus:render}=await import('/desktop-icons.js'),status=document.querySelector('#note-status');
+   const read=()=>status.querySelector('[data-note-ink]').getAttribute('d'),rest=read();
+   render(status,'正在保存');const writing=read();await new Promise(r=>setTimeout(r,140));const paused=writing===read();
+   render(status,'已保存');return paused&&rest!==writing&&read()===rest;
+  }));
+  await page.emulateMedia({reducedMotion:'no-preference'});
   {
    console.log('CHECK Paste formats, editor height and folded lists');
    const grip=wrap.locator('.note-height-grip'),pasteMenu=wrap.locator('.note-paste-menu');
@@ -489,6 +491,21 @@ const fs=require('fs'),os=require('os'),path=require('path'),crypto=require('cry
   // Image upload, drag-resize, persistence, captions and alt-text retention.
   await setDoc('图片');const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=320;c.height=180;const g=c.getContext('2d');g.fillStyle='#b6c8bd';g.fillRect(0,0,320,180);return c.toDataURL('image/png').split(',')[1]});
   await wrap.locator('input[type=file]').setInputFiles({name:'实验图片.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});await editor.locator('.milkdown-image-block img').waitFor();await page.waitForFunction(()=>document.querySelector('#project-note').value.includes('/api/note-images/'));
+  const preview=page.locator('.note-image-viewer[open]'),picture=preview.locator('img');
+  const originalImage=await readSource();
+  await editor.locator('.milkdown-image-block .image-wrapper').dblclick();
+  await preview.waitFor();
+  const initial=await picture.boundingBox();
+  await page.mouse.move(660,480);await page.mouse.wheel(0,-100);
+  await page.waitForFunction(w=>document.querySelector('.note-image-viewer img').getBoundingClientRect().width>w,initial.width);
+  for(let i=0;i<4;i++)await preview.getByRole('button',{name:'放大'}).click();
+  const zoomed=await picture.boundingBox();
+  await page.mouse.move(660,480);await page.mouse.down();await page.mouse.move(720,480,{steps:5});await page.mouse.up();
+  assert((await picture.boundingBox()).x>zoomed.x+40);
+  await preview.getByRole('button',{name:'适应窗口'}).click();
+  assert.equal((await picture.boundingBox()).width,initial.width);
+  await page.keyboard.press('Escape');await preview.waitFor({state:'hidden'});
+  assert.equal(await readSource(),originalImage);
   const img=editor.locator('.milkdown-image-block img');await editor.locator('.milkdown-image-block .image-wrapper').hover();const handle=editor.locator('.image-resize-handle');await handle.waitFor({state:'visible'});const oldWidth=await img.evaluate(el=>el.getBoundingClientRect().width),box=await handle.boundingBox();await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x-80,box.y-45,{steps:12});await page.mouse.up();await page.waitForTimeout(100);assert((await img.evaluate(el=>el.getBoundingClientRect().width))<oldWidth-20);assert((await readSource()).includes('zoom:'));assert((await readSource()).includes('实验图片'));
   await editor.focus();await editor.press('ControlOrMeta+z');assert(!(await readSource()).includes('zoom:'));await editor.press('ControlOrMeta+Shift+z');assert((await readSource()).includes('zoom:'));const saved=await readSource();assert(await page.evaluate(()=>window.journalFlush()));await page.locator('[data-select-project="b"]').click();await page.waitForFunction(()=>document.querySelector('#project-note').value==='另一个项目的笔记');await page.locator('[data-select-project="a"]').click();await waitReady('#project-note');assert.equal(await readSource(),saved);await img.waitFor({timeout:5000});assert((await img.evaluate(el=>el.getBoundingClientRect().width))<oldWidth-20);
   console.log('CHECK Switching projects');
@@ -541,12 +558,20 @@ const fs=require('fs'),os=require('os'),path=require('path'),crypto=require('cry
   await dailyGrip.waitFor();
   assert.equal(Number(await dailyGrip.getAttribute('aria-valuenow')),dailyBefore+10);
   await page.locator('#inspector-note-tab').click();
-  assert.equal(Number(await reviewGrip.getAttribute('aria-valuenow')),before+10);
+  // Height restoration runs on the next layout frame when this editor becomes visible.
+  await page.waitForFunction(expected=>Number(document.querySelector('#inspector-project-note').parentElement.querySelector('.note-height-grip').getAttribute('aria-valuenow'))===expected,before+10,{timeout:3000});
   await page.locator('[data-open-week]').first().evaluate(el=>el.click());await assertEntry('#weekly-note','本周记录');await assertCaretAtLineStart('#weekly-note');assert(await page.evaluate(()=>window.journalFlush()));
-  await page.locator('[data-page="projects"]').first().click();await page.locator('#project-add-record').click();await assertEntry('#record-note','每日记录');await page.locator('#record-dialog .close-dialog').click();assert(await page.evaluate(()=>window.journalFlush()));
+  await page.locator('[data-page="projects"]').first().click();await page.locator('#project-add-record').click();await assertEntry('#record-note','每日记录');
+  const record=page.locator('#record-dialog');
+  await record.locator('.markdown-editor input[type=file]').setInputFiles({name:'截图.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  await record.locator('.image-wrapper').first().dblclick();await preview.waitFor();
+  await page.keyboard.press('Escape');await preview.waitFor({state:'hidden'});
+  assert(await record.isVisible(),'Escape must leave the record editor open');
+  await page.locator('#record-dialog .close-dialog').click();assert(await page.evaluate(()=>window.journalFlush()));
   await page.locator('#new-deadline').click();
-  // New drafts show text until their first explicit save. Reopen to measure the icon.
-  assert(await page.locator('#deadline-note-status .note-pending-label').isVisible());
+  // A new draft has the same footprint, with its status in the paper.
+  assert(await page.locator('#deadline-note-status[data-state=pending] svg').isVisible());
+  assert.equal(await page.locator('#deadline-note-status').getAttribute('title'),'尚未保存');
   await page.locator('#deadline-name').fill('测试节点');
   await page.locator('#deadline-form').evaluate(el=>el.requestSubmit());
   await page.locator('#deadline-dialog').waitFor({state:'hidden'});

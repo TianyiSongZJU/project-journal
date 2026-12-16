@@ -30,6 +30,26 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   });
   await page.reload();await page.waitForFunction(()=>window.journalViewReady);
   const year=page.locator('#year-calendar'),band=year.locator('.year-week-range'),panel=page.locator('#distribution-panel');
+  // Check the actual rendered shares, including a repeat unit switch and reduced motion.
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await panel.evaluate(el=>el.open=true);
+  await page.click('#mode-month');
+  const share=page.locator('.allocation[data-project=p1] span').first();
+  assert.equal(await share.evaluate(el=>el.style.getPropertyValue('--previous-share')),'80%');
+  assert.equal(await share.evaluate(el=>getComputedStyle(el).animationName),'share-settle');
+  for(const unit of ['天','小时']){
+   const change=await page.evaluate(()=>{
+    const button=document.querySelector('#total-unit-toggle');button.click();
+    return [button.querySelector('small').textContent,button.querySelector('strong').getAnimations().length];
+   });
+   assert.deepEqual(change,[unit,0]);
+  }
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.click('#mode-year');
+  assert.equal(await share.evaluate(el=>getComputedStyle(el).animationName),'none');
+  assert.equal(await page.locator('#total-unit-toggle strong').evaluate(el=>getComputedStyle(el).animationName),'none');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await panel.evaluate(el=>el.open=false);
   const cell=date=>year.locator('.heat-day[data-date="'+date+'"]');
   await cell('2026-11-30').scrollIntoViewIfNeeded();
   const drag=async(from,to)=>{

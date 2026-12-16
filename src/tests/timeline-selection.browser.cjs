@@ -13,7 +13,24 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await p.locator('.dt-scroll').evaluate(el=>{const g=el.querySelector('.dt-grid');el.scrollTop=(600-Number(g.dataset.start))*Number(g.dataset.scale)});
   await p.waitForTimeout(180);
   const coords=await p.locator('.dt-select-lane').evaluate(el=>{const g=el.closest('.dt-grid'),r=el.getBoundingClientRect(),scale=Number(g.dataset.scale),start=Number(g.dataset.start);return {x:r.left+r.width*.6,from:r.top+(665-start)*scale,to:r.top+(630-start)*scale}});
-  await p.mouse.move(coords.x,coords.from);await p.mouse.down();await p.mouse.move(coords.x,coords.to,{steps:8});await p.mouse.up();await p.evaluate(()=>window.journalFlush());
+  await p.mouse.move(coords.x,coords.from);await p.mouse.down();await p.mouse.move(coords.x,coords.to,{steps:8});await p.mouse.up();
+  const sweep=await p.locator('.dt-allocation[data-sweep=manual]').evaluate(el=>({
+   name:getComputedStyle(el,'::before').animationName,
+   x:parseFloat(el.style.getPropertyValue('--sweep-x')),y:parseFloat(el.style.getPropertyValue('--sweep-y'))
+  }));
+  assert.equal(sweep.name,'dt-sweep');
+  assert.ok(sweep.x>50&&sweep.y<10,'reverse drag starts the glow at the top release point');
+  const block=await p.locator('[data-sweep]').elementHandle();
+  const duration=await block.evaluate(el=>{
+   const animation=el.getAnimations({subtree:true}).find(a=>a.animationName==='dt-sweep');
+   animation.pause();animation.currentTime=690;
+   return animation.effect.getTiming().duration;
+  });
+  assert.ok(duration>=1050&&duration<=1150);
+  await p.evaluate(()=>window.journalFlush());
+  assert.ok(await block.evaluate(el=>el.isConnected&&Number(getComputedStyle(el,'::before').opacity)>.2));
+  await block.evaluate(el=>el.getAnimations({subtree:true}).find(a=>a.animationName==='dt-sweep').play());
+  await p.waitForFunction(()=>!document.querySelector('[data-sweep]'));
   let st=await p.evaluate(async()=>(await(await fetch('/api/state')).json()).state);assert.deepEqual(st.timelineDays['2026-10-28'].blocks.map(b=>[b.start,b.end]),[[540,600],[630,675]]);assert.equal(st.entries[0].hours,1.75);
   await p.evaluate(()=>window.journalFlush());st=await p.evaluate(async()=>(await(await fetch('/api/state')).json()).state);assert.equal(st.entries[0].hours,1.75);assert.equal(st.entries[0].note,'原笔记');
   await p.locator('.workspace-nav [data-page="review"]').click();await open();assert.equal(await p.locator('#dt-apply').count(),0);

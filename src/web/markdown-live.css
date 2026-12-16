@@ -102,13 +102,18 @@ html .markdown-live .milkdown .journal-block-math-source{display:block;box-sizin
 .markdown-live .journal-block-math.is-editing .journal-block-math-preview{margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}
 .markdown-live .journal-math-empty{font:400 12px/20px var(--crepe-font-default);color:var(--muted)}
 
-/* Shared note heading: title/status on the left, actions on the right.
-   Baseline and ink metrics are supplied by note-header.js for all surfaces. */
-html .markdown-heading.note-header{display:flex;align-items:center;column-gap:6px!important}
-html .note-header .note-header-title{display:inline-flex;align-items:baseline;flex:none;gap:6px;font:400 10px/1.2 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;color:var(--muted)}
+/* The leading note glyph carries save state; actions stay at the trailing edge. */
+html .markdown-heading.note-header{display:flex;align-items:center;column-gap:6px!important;padding-inline:12px 9px!important;box-sizing:border-box}
+html .note-header .note-header-title{display:inline-flex;align-items:center;flex:none;gap:5px;font:500 11px/1.2 system-ui;color:var(--tone-ink-6b7b5e,#6b7b5e)}
+html .note-header-title>.checklist-symbol{align-self:center}
+html .note-header .markdown-mode>button:not([aria-pressed=true]):is(:hover,:focus-visible){background:color-mix(in srgb,var(--green) 10%,transparent);color:var(--green)}
 html .note-header .note-header-title>.note-header-label{display:inline;margin:0!important;padding:0!important;font:inherit!important;line-height:inherit!important;color:inherit!important}
-html .note-header .note-header-title>.desktop-save-state{position:relative;top:var(--note-status-drop,0px);display:inline-flex;align-items:center;justify-content:center;flex:none;box-sizing:content-box;width:var(--note-status-size,10px);height:var(--note-status-size,10px);min-height:0;margin:0!important;padding:0!important;border:0;line-height:0;font:inherit;color:inherit;transform:none}
-html .note-header .note-header-title>.desktop-save-state>svg{display:block;flex:none;width:100%;height:100%}
+html .note-header .note-header-title>.desktop-save-state{
+ display:inline-flex;align-items:center;justify-content:center;flex:none;
+ width:16px;height:16px;min-height:0;padding:0;margin:0!important;color:inherit
+}
+html .note-header .desktop-save-state>svg{display:block;width:14px;height:14px}
+@media(prefers-reduced-motion:no-preference){html .note-header .desktop-save-state{transition:color 180ms var(--motion-settle)}}
 html .note-header>.markdown-mode{margin-left:auto!important;align-items:center;gap:6px}
 html .note-obsolete-action{display:none!important}
 html .note-header .markdown-mode>.markdown-source-toggle[aria-pressed=true]{background:var(--green);color:var(--panel);box-shadow:0 0 0 1px var(--green)}
@@ -125,14 +130,14 @@ html:not(.native-windows,.native-mac) #month-inspector{--note-panel-inset:24px}
 @media(max-width:850px){html:not(.native-windows,.native-mac) #month-inspector{--note-panel-inset:16px}}
 
 /* The scroll area and resize grip are shared by source and live modes. */
-html[data-scheme] .markdown-editor.has-note-height{--note-scroll-inset:3px;flex:none!important}
+html[data-scheme] .markdown-editor.has-note-height{--grip-size:20px;--grip-inset:3px;flex:none!important}
 html[data-scheme] .markdown-editor.has-note-height>:is(.markdown-live,textarea){box-sizing:border-box;flex:none!important;height:var(--note-height)!important;min-height:0!important;overflow:auto;scrollbar-gutter:stable}
 html[data-scheme] .markdown-editor.has-note-height>.markdown-live{overflow-x:hidden;overscroll-behavior-inline:none;padding-bottom:16px}
 .markdown-editor.has-note-height .markdown-live .milkdown>.ProseMirror{overflow-x:clip;overflow-clip-margin:2px}
-html[data-scheme] .project-detail-section:has(#project-note)>.markdown-editor.has-note-height{--note-frame-block-padding:11px;padding-block:var(--note-frame-block-padding);padding-inline:0 var(--note-scroll-inset)}
+html[data-scheme] .project-detail-section:has(#project-note)>.markdown-editor.has-note-height{--note-frame-block-padding:11px;padding-block:var(--note-frame-block-padding);padding-inline:0}
 html[data-scheme] .project-detail-section:has(#project-note) .markdown-editor.has-note-height>.markdown-live{padding-inline:14px 11px}
 html[data-scheme] .project-detail-section:has(#project-note) .markdown-editor.has-note-height>textarea{padding-inline:14px 11px!important;padding-bottom:16px!important}
-.note-height-grip{position:absolute;z-index:1;inset-inline-end:3px;inset-block-start:calc(var(--note-height) + 2 * var(--note-frame-block-padding,0px) - 23px);width:20px;height:20px;display:grid;place-items:center;color:var(--muted);cursor:ns-resize;touch-action:none;border-radius:5px}
+.note-height-grip{position:absolute;z-index:1;inset-inline-end:var(--grip-inset);inset-block-start:calc(var(--note-height) + 2 * var(--note-frame-block-padding,0px) - var(--grip-size) - var(--grip-inset));width:var(--grip-size);height:var(--grip-size);display:grid;place-items:center;color:var(--muted);cursor:ns-resize;touch-action:none;border-radius:5px}
 .note-height-grip>svg{width:16px;height:16px;display:block;opacity:.75}
 .note-height-grip:is(:hover,:active,:focus-visible){color:var(--green);background:var(--editor-bg)}
 .note-height-grip:focus-visible{outline:1px solid var(--green);outline-offset:-2px}
@@ -233,8 +238,20 @@ html .markdown-live .journal-table-folded>.journal-table-expand{
 
 
 .markdown-live .journal-table-scroll table:has(col[style*="width"]) :is(th,td){min-inline-size:0}
-/* Unsaved manual forms need an explicit state, rather than an ambiguous dash. */
-html .desktop-save-state[data-state=pending]>svg{display:none!important}
-html .note-header .note-header-title>.desktop-save-state[data-state=pending]{width:auto!important;height:auto!important;top:0!important;line-height:1.4!important;color:var(--muted)}
-.note-pending-label{font:400 9px/1.4 system-ui;color:var(--muted);white-space:nowrap}
-.note-pending-label[hidden]{display:none!important}
+/* Rendered notes share a preview above the current editor or modal. */
+:is(.markdown-live,.markdown-preview) img,img.md-image{cursor:zoom-in}
+dialog.note-image-viewer{
+ position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;
+ padding:0;border:0;border-radius:0;overflow:hidden;overscroll-behavior:none;
+ background:color-mix(in srgb,var(--panel) 94%,transparent);box-shadow:none;user-select:none;
+}
+.note-image-viewer[open]{display:grid;grid-template:100% / 100%;place-items:center}
+.note-image-viewer>img{display:block;max-width:none;max-height:none;touch-action:none}
+.note-image-tools{
+ position:absolute;bottom:14px;display:flex;align-items:center;gap:2px;padding:4px;
+ background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 3px 16px #0002
+}
+.note-image-tools button{display:grid;place-items:center;width:32px;height:30px;padding:0;border:0;box-shadow:none;background:transparent;color:var(--ink);font:18px/1 system-ui}
+.note-image-tools button:nth-child(2){width:54px;font:500 12px/1 system-ui;font-variant-numeric:tabular-nums}
+.note-image-tools button:hover:not(:disabled){background:color-mix(in srgb,var(--green) 12%,transparent)}
+.note-image-tools svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}

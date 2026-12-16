@@ -53,6 +53,15 @@ const fs=require('fs'),os=require('os'),path=require('path'),crypto=require('cry
  await page.locator('#deadline-form .dialog-actions .close-dialog').click();
  await page.evaluate(async()=>{const d=await(await fetch('/api/state')).json();for(let i=0;i<26;i++){const date=new Date(Date.UTC(2026,0,5+i*7)).toISOString().slice(0,10);d.state.weekly[date]={title:'这一周的研究记录与下一步计划'.repeat(3),goals:[],note:'完成资料整理，核对实验数据，并准备下一阶段的研究。'.repeat(500)}}await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:d.revision,state:d.state})})});await page.reload();await page.waitForFunction(()=>window.journalViewReady);await page.locator('#mode-year').click();await page.locator('#weekly-overview').evaluate(el=>el.open=true);
  const overview=await page.locator('#weekly-overview-list').evaluate(el=>({height:el.clientHeight,total:el.scrollHeight,count:el.querySelectorAll('[data-overview-week]').length}));assert(overview.count>=27);assert(overview.height<=360&&overview.total>overview.height);
+ const list=page.locator('#weekly-overview-list');
+ await list.evaluate(el=>{el.scrollIntoView({block:'center'});el.scrollTop=0});
+ await list.hover();
+ const mainTop=()=>page.locator('main').evaluate(el=>el.scrollTop);
+ const startTop=await mainTop();
+ assert(startTop>0);
+ await page.mouse.wheel(0,-120);
+ await page.waitForFunction(top=>document.querySelector('main').scrollTop<top,startTop,{timeout:3000});
+ assert.equal(await page.locator('#weekly-workspace').evaluate(el=>getComputedStyle(el).overscrollBehaviorY),'auto');
  await page.locator('[data-overview-week="2026-01-05"]').click();assert.equal((await page.locator('#weekly-note').inputValue()).length,'完成资料整理，核对实验数据，并准备下一阶段的研究。'.repeat(500).length);
  const glow=await page.locator('.heat-grid.has-week-highlight').evaluate(el=>getComputedStyle(el,'::after').boxShadow);assert(glow.includes('7px'));await page.screenshot({path:'/private/tmp/polish-overview-many.png'});
  await page.evaluate(async()=>{const d=await(await fetch('/api/state')).json(),today=new Date(),date=days=>{const next=new Date(today.getFullYear(),today.getMonth(),today.getDate()+days);return next.getFullYear()+'-'+String(next.getMonth()+1).padStart(2,'0')+'-'+String(next.getDate()).padStart(2,'0')};d.state.projects[0].deadlines=[{id:'one-day',name:'学习优秀 Rebuttal',date:date(1),priority:'低',done:false,note:''},{id:'two-days',name:'整理研究材料',date:date(2),priority:'中',done:false,note:''},{id:'nine-days',name:'准备下一阶段汇报',date:date(9),priority:'高',done:false,note:''}];await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:d.revision,state:d.state})})});await page.reload();await page.waitForFunction(()=>window.journalViewReady);await page.locator('[data-page="projects"]').click();await page.locator('[data-select-project="paper"]').click();

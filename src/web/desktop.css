@@ -194,14 +194,10 @@
 :is(.native-windows,.native-mac) #project-detail .deadline-surface,:is(.native-windows,.native-mac) #project-detail .win-deadline-empty { padding-left:22px; }
 
 /* Small, aligned note actions with accessible status and tooltips. */
-:is(.native-windows,.native-mac) .desktop-save-state,
 :is(.native-windows,.native-mac) #inspector-daily-fields .win-note-clear,
 :is(.native-windows,.native-mac) .desktop-note-action { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; min-height:24px; padding:0; flex:none; box-sizing:border-box; }
-:is(.native-windows,.native-mac) .desktop-save-state svg,
 :is(.native-windows,.native-mac) .win-note-clear svg,
 :is(.native-windows,.native-mac) .desktop-note-action svg { width:15px; height:15px; flex:none; }
-:is(.native-windows,.native-mac) .desktop-save-state { color:var(--tone-ink-8b9d80,#8b9d80); }
-:is(.native-windows,.native-mac) .desktop-save-state[data-state="error"] { color:var(--tone-ink-ab735c,#ab735c); }
 :is(.native-windows,.native-mac) .month-inspector .markdown-editor { position:relative; min-height:140px; }
 /* The current-time guide crosses evidence, clock and recorded intervals. */
 :is(.native-windows,.native-mac) .dt-grid>.dt-now { left:0; right:0; height:0; min-height:0; z-index:25; pointer-events:none; border-color:var(--tone-line-bd6c5e,#bd6c5e); box-shadow:0 0 4px var(--tone-shadow-c8736266,#c8736266),0 0 9px var(--tone-shadow-c873622e,#c873622e); }
@@ -245,9 +241,6 @@
 :is(.native-windows,.native-mac) .project-detail-section>.editor-heading,
 :is(.native-windows,.native-mac) #record-form .markdown-heading { gap:2px; }
 :is(.native-windows,.native-mac) .project-detail-section>.editor-heading>.markdown-mode { margin-left:0; }
-:is(.native-windows,.native-mac) #inspector-daily-fields .win-note-clear,
-:is(.native-windows,.native-mac) .desktop-note-action,
-:is(.native-windows,.native-mac) .desktop-save-state { width:24px; }
 /* The record dialog follows the review editor's project/total row and note area. */
 :is(.native-windows,.native-mac) #record-dialog { width:560px; max-width:calc(100vw - 32px); height:min(700px,calc(100dvh - 48px)); max-height:calc(100dvh - 48px); box-sizing:border-box; padding:22px; overflow:auto; }
 :is(.native-windows,.native-mac) #record-form { display:flex; flex-direction:column; min-height:100%; }
