@@ -31,5 +31,13 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.waitForFunction(()=>document.querySelectorAll('.dt-suggestion:not(.is-dismissed)').length===0);assert.deepEqual(await pending(),[]);
   await page.locator('#undo-action').click();await page.waitForFunction(()=>document.querySelectorAll('.dt-suggestion:not(.is-dismissed)').length===1);assert.equal((await pending())[0].count,1);
   st=await page.evaluate(async()=>(await(await fetch('/api/state')).json()).state);assert.equal(st.entries[0].hours,2);assert.equal(st.entries[0].note,'Keep note');assert.equal(Object.keys(JSON.parse(fs.readFileSync(fixture)).evidence).length,2);assert.deepEqual(errors,[]);console.log('PASS dismiss individual suggestion, persistence, menu engine parity, live refresh, undo and unchanged evidence/hours/notes');
+  await page.locator('.dt-suggestion:not(.is-dismissed) [data-adopt-suggestion]').first().click();
+  const adopted=page.locator('.dt-allocation[data-sweep=adopt]');
+  const sweep=await adopted.evaluate(el=>({name:getComputedStyle(el,'::before').animationName,
+   x:parseFloat(el.style.getPropertyValue('--sweep-x')),image:getComputedStyle(el,'::before').backgroundImage}));
+  assert.equal(sweep.name,'dt-sweep');assert.match(sweep.image,/radial-gradient/);
+  assert.ok(sweep.x>50,'glow starts at the suggestion button');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await adopted.evaluate(el=>getComputedStyle(el,'::before').animationName),'none');
  }finally{if(browser)await browser.close();if(server.exitCode===null){server.kill();await new Promise(r=>server.once('exit',r))}fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exit(1)});

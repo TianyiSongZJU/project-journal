@@ -109,3 +109,6 @@ dialog h2 { font-family:inherit; }
 @media(max-width:900px){
  .native-windows .workspace-header.windows-titlebar{margin-inline:-14px}
 }
+
+/* Align the shared note glyph with Windows text metrics across all editors. */
+.native-windows .note-header .desktop-save-state { transform:translateY(-.5px); }
