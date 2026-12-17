@@ -1550,18 +1550,17 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
 
 /* One soft pool of light spreads under the labels, without a hard ripple edge. */
 @property --dt-spread{syntax:"<percentage>";inherits:false;initial-value:0%}
+@property --dt-phase{syntax:"<angle>";inherits:false;initial-value:0deg}
+@property --dt-growth{syntax:"<number>";inherits:false;initial-value:1}
 @keyframes dt-sweep{
- from{--dt-spread:0%;opacity:1}
+ from{--dt-spread:0%;--dt-phase:0deg;--dt-growth:.64;opacity:1}
  30%{opacity:.96;animation-timing-function:cubic-bezier(.39,.04,.66,1)}
  52%{--dt-spread:100%}
- to{--dt-spread:100%;opacity:0}
+ to{--dt-spread:100%;--dt-phase:220deg;--dt-growth:1.95;opacity:0}
 }
 @media(prefers-reduced-motion:no-preference){
- .dt-allocation[data-sweep]::before{
-  --glow:rgb(255 255 255 / .98);
-  --warm:rgb(255 253 248 / .82);
-  --cool:rgb(224 238 255 / .57);
-  --veil:transparent;
+ .dt-allocation[data-sweep]::before,
+ html[data-highlights=on] .dt-allocation[data-sweep]::after{
   --origin:circle farthest-corner at var(--sweep-x) var(--sweep-y);
   /* Start the faint outer falloff at the pointer. Keep the white crest
      crossing the far corner at the same time as the softer edge widens. */
@@ -1570,6 +1569,13 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
   content:"";position:absolute;pointer-events:none;z-index:-1;
   inset:var(--sweep-top,0%) 0 var(--sweep-bottom,0%);
   border-radius:4px;
+  animation:dt-sweep var(--sweep-time) cubic-bezier(.18,0,.59,.5);
+ }
+ .dt-allocation[data-sweep]::before{
+  --glow:rgb(255 255 255 / .98);
+  --warm:rgb(255 253 248 / .70);
+  --cool:rgb(224 238 255 / .57);
+  --veil:transparent;
   background-image:
    radial-gradient(var(--origin),
     var(--warm) calc(var(--front) - 48%),
@@ -1580,15 +1586,41 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
     color-mix(in srgb,var(--cool) 8%,transparent) calc(var(--front) + 41%),
     transparent calc(var(--front) + 50%)),
    radial-gradient(var(--origin),transparent calc(var(--front) - 26%),var(--veil) calc(var(--front) + 18%));
-  /* Start at rest, then carry the light past the edge at near-constant speed. */
-  animation:dt-sweep var(--sweep-time) cubic-bezier(.18,0,.59,.5);
+ }
+ /* Reveal the reflections just behind the wave, sharing its final fade. */
+ html[data-highlights=on] .dt-allocation[data-sweep]::after{
+  --silver:rgb(78 111 140 / .23);
+  --shine:rgb(255 255 255 / .95);
+  --gold:rgb(249 217 166 / .26);
+  /* The wave clears the block first. Reflections keep spreading until invisible. */
+  --phase:calc(var(--sweep-seed,0deg) + var(--dt-phase));
+  --gold-growth:calc(.64 + (var(--dt-growth) - .64) * 1.15);
+  --dx:calc(6% * var(--dt-growth) * sin(var(--phase)));
+  --dy:calc(5% * var(--dt-growth) * cos(var(--phase)));
+  --x:var(--sweep-x);
+  --y:var(--sweep-y);
+  --trail:calc(var(--front) - 30%);
+  mask-image:radial-gradient(var(--origin),black calc(var(--trail) - 30%),transparent calc(var(--trail) + 16%));
+  background:
+   radial-gradient(ellipse calc(43% * var(--dt-growth)) calc(41% * var(--dt-growth)) at var(--x) var(--y),var(--shine) 5%,transparent),
+   radial-gradient(ellipse calc(66% * var(--gold-growth)) calc(52% * var(--gold-growth))
+    at calc(var(--x) + 24% * var(--gold-growth) * sin(var(--phase)))
+       calc(var(--y) + 20% * var(--gold-growth) * cos(var(--phase))),var(--gold),transparent),
+   radial-gradient(ellipse calc(52% * var(--dt-growth)) calc(59% * var(--dt-growth)) at calc(var(--x) - 4 * var(--dy)) calc(var(--y) + 4 * var(--dx)),var(--silver),transparent),
+   radial-gradient(ellipse farthest-corner at calc(var(--x) + var(--dx)) calc(var(--y) + var(--dy)),
+    transparent 4%,color-mix(in srgb,var(--silver) 58%,transparent) calc(48% * var(--dt-growth)),transparent calc(100% * var(--dt-growth)));
+ }
+ html[data-scheme=dark][data-highlights=on] .dt-allocation[data-sweep]::after{
+  --silver:rgb(4 20 38 / .33);
+  --shine:rgb(221 238 255 / .115);
+  --gold:rgb(255 220 165 / .07);
  }
  .dt-allocation[data-sweep=adopt]::before{
   --veil:color-mix(in srgb,var(--project-color) 6%,var(--tone-surface-fafbf5,#fafbf5));
  }
  html[data-scheme=dark] .dt-allocation[data-sweep]::before{
-  --glow:rgb(255 255 255 / .27);
-  --warm:rgb(255 246 238 / .165);
+  --glow:rgb(255 255 255 / .23);
+  --warm:rgb(255 246 238 / .135);
   --cool:rgb(194 220 255 / .12);
  }
  html[data-highlights=off] .dt-allocation[data-sweep]::before{

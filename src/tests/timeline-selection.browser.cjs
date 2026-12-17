@@ -22,14 +22,35 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.ok(sweep.x>50&&sweep.y<10,'reverse drag starts the glow at the top release point');
   const block=await p.locator('[data-sweep]').elementHandle();
   const duration=await block.evaluate(el=>{
-   const animation=el.getAnimations({subtree:true}).find(a=>a.animationName==='dt-sweep');
-   animation.pause();animation.currentTime=690;
-   return animation.effect.getTiming().duration;
+   const layers=el.getAnimations({subtree:true}).filter(a=>a.animationName==='dt-sweep');
+   for(const layer of layers){layer.pause();layer.currentTime=690}
+   return layers.map(a=>a.effect.getTiming().duration);
   });
-  assert.ok(duration>=1050&&duration<=1150);
+  assert.equal(duration.length,2);
+  assert.equal(duration[0],duration[1]);
+  assert.ok(duration[0]>=1050&&duration[0]<=1150);
+  const reflection=await block.evaluate(el=>{
+   const style=getComputedStyle(el,'::after');
+   return [style.backgroundImage,style.maskImage,style.opacity,getComputedStyle(el,'::before').opacity];
+  });
+  assert.match(reflection[0],/radial-gradient/);
+  const anchor=reflection[0].match(/at ([\d.]+)% ([\d.]+)%/);
+  assert.ok(anchor&&Math.abs(Number(anchor[1])-sweep.x)<.01&&Math.abs(Number(anchor[2])-sweep.y)<.01,
+   'the main reflection stays at the release point during the fade');
+  assert.match(reflection[1],/radial-gradient/);
+  assert.equal(reflection[2],reflection[3]);
+  const radii=await block.evaluate(el=>{
+   const layers=el.getAnimations({subtree:true}).filter(a=>a.animationName==='dt-sweep');
+   return [0.55,0.7,0.85].map(progress=>{
+    for(const layer of layers)layer.currentTime=progress*layer.effect.getTiming().duration;
+    return Number(getComputedStyle(el,'::after').getPropertyValue('--dt-growth'));
+   });
+  });
+  assert.ok(radii[0]<radii[1]&&radii[1]<radii[2],'reflection keeps expanding through the fade');
+  await block.evaluate(el=>el.getAnimations({subtree:true}).filter(a=>a.animationName==='dt-sweep').forEach(a=>a.currentTime=690));
   await p.evaluate(()=>window.journalFlush());
   assert.ok(await block.evaluate(el=>el.isConnected&&Number(getComputedStyle(el,'::before').opacity)>.2));
-  await block.evaluate(el=>el.getAnimations({subtree:true}).find(a=>a.animationName==='dt-sweep').play());
+  await block.evaluate(el=>el.getAnimations({subtree:true}).filter(a=>a.animationName==='dt-sweep').forEach(a=>a.play()));
   await p.waitForFunction(()=>!document.querySelector('[data-sweep]'));
   let st=await p.evaluate(async()=>(await(await fetch('/api/state')).json()).state);assert.deepEqual(st.timelineDays['2026-10-28'].blocks.map(b=>[b.start,b.end]),[[540,600],[630,675]]);assert.equal(st.entries[0].hours,1.75);
   await p.evaluate(()=>window.journalFlush());st=await p.evaluate(async()=>(await(await fetch('/api/state')).json()).state);assert.equal(st.entries[0].hours,1.75);assert.equal(st.entries[0].note,'原笔记');

@@ -124,9 +124,11 @@ export function setupDayTimeline({getState,flushMain,applyEnvelope,toast,esc,get
   el.style.setProperty('--sweep-x',100*x/(width||1)+'%');
   el.style.setProperty('--sweep-y',100*y/(height||1)+'%');
   if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  // Vary the drift once per gesture, never from frame to frame.
+  el.style.setProperty('--sweep-seed',Math.random()*360+'deg');
   el.style.setProperty('--sweep-time',1050+travel*100+'ms');
   const finish=e=>{
-   if(e.animationName!=='dt-sweep')return;
+   if(e.animationName!=='dt-sweep'||e.pseudoElement!=='::before')return;
    delete el.dataset.sweep;
    el.removeEventListener('animationend',finish);
    el.removeEventListener('animationcancel',finish);
