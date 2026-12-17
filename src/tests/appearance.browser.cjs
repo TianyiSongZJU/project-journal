@@ -8,6 +8,33 @@ const fs=require('fs'),os=require('os'),path=require('path'),crypto=require('cry
  for(const [device,rows]of [['mac',[['ChatGPT',960,600],['Typora',960,300],['ChatGPT',975,300],['Word',990,900],['微信',1020,900]]],['win',[['ChatGPT.exe',960,480]]]]){const evidence={};rows.forEach(([app,at,seconds],i)=>{const id=device+'/'+i;evidence[id]={id,date,projectId:'research',kind:'activity',app,name:app,bucketStart:base+at*60,seconds,stamp:String(seconds),at:new Date((base+at*60)*1000).toISOString()}});fs.writeFileSync(path.join(data,'activity',device+'.json'),JSON.stringify({version:1,deviceId:device,deviceName:device==='mac'?'Mac':'Windows',evidence}))}
  await page.reload();await page.waitForFunction(()=>window.journalViewReady);await page.locator('#auto-entry').click();await page.locator('#dt-date').fill(date);await page.locator('#dt-date').dispatchEvent('change');await page.locator('.dt-app-run').first().waitFor();
  const original=await page.evaluate(async()=>(await(await fetch('/api/state')).json()).state);
+ // The timeline, review filters and project badges share the same control palette.
+ const controls=await page.evaluate(()=>{
+  const saved=JournalAppearance.get(),button=document.querySelector('#dt-full-day');
+  const probe=document.createElement('span');document.body.append(probe);
+  const sample=choice=>{
+   JournalAppearance.apply(choice,{cache:false});
+   probe.style.color='var(--green)';
+   const fills=['rest','hover','selected'].map(state=>{
+    probe.style.backgroundColor='var(--control-'+state+')';
+    return getComputedStyle(probe).backgroundColor;
+   });
+   return {ink:getComputedStyle(button).color,accent:getComputedStyle(probe).color,fills};
+  };
+  try{
+   return ['light','dark'].map(scheme=>{
+    const fern=sample({scheme,accent:'fern'});
+    const variants=['slate','iris','clay','sand','rose','macaron','custom'].map(accent=>sample({scheme,accent,hue:215}));
+    variants.push(sample({scheme,accent:'fern',colors:{fern:{[scheme]:{accent:'#956ea1'}}}}));
+    return {fern,variants};
+   });
+  }finally{probe.remove();JournalAppearance.apply(saved,{cache:false})}
+ });
+ for(const {fern,variants} of controls)for(const variant of variants){
+  assert.equal(variant.ink,variant.accent);
+  assert.equal(new Set(variant.fills).size,3);
+  variant.fills.forEach((fill,index)=>assert.notEqual(fill,fern.fills[index]));
+ }
  await page.locator('.sidebar-more>summary').click();await page.locator('[data-page="settings"]').first().click();
  for(const scheme of ['light','dark'])for(const accent of ['fern','slate','iris','clay','sand','rose','macaron']){
   await page.locator(`[data-scheme="${scheme}"][role="radio"]`).click();await page.locator(`[data-accent="${accent}"][role="radio"]`).click();
@@ -48,7 +75,7 @@ const fs=require('fs'),os=require('os'),path=require('path'),crypto=require('cry
  await setHex('focus','#112233');assert.equal(await rootColor('--tone-line-99ac91'),'#112233');
  await setHex('button','#ffdd99');await setHex('heat3','#ffdddd');assert.equal(await rootColor('--l3'),'#ffdddd');
  assert.equal(await page.locator('[data-color="button"]').inputValue(),'#ffdd99');
- assert.equal(await page.locator('button.primary').first().evaluate(el=>getComputedStyle(el).color),'rgb(23, 33, 28)');
+ assert.equal(await page.locator('button.primary').first().evaluate(el=>getComputedStyle(el).color),'rgb(31, 31, 31)');
  await page.locator('[data-scheme="dark"][role="radio"]').click();assert.notEqual(await rootColor('--panel'),'#f7f1e8');await setHex('panel','#222b36');
  await page.locator('[data-accent="fern"][role="radio"]').click();assert.notEqual(await rootColor('--panel'),'#222b36');
  await page.locator('[data-accent="slate"][role="radio"]').click();assert.equal(await rootColor('--panel'),'#222b36');
