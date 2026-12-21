@@ -68,12 +68,12 @@ export function mountChecklistMenu(heading,controls,{before=null}={}){
  for(const control of controls){
   if(menu._entries.some(entry=>entry.control===control)||body.contains(control))continue;
   const priority=control.matches('select')||!!control.querySelector('select');
-  const kind=priority?'priority':control.id==='deadline-by-group'?'mode':control.id==='include-completed-projects'?'scope':'visibility';
+  const kind=priority?'priority':['deadline-by-group','project-record-outline'].includes(control.id)?'mode':control.id==='include-completed-projects'?'scope':'visibility';
   const host=section(kind,{priority:'优先级',mode:'显示方式',scope:'项目',visibility:pendingScope(heading)?(pendingScope(heading).key==='weeklyGoalsPending'?'目标筛选':'节点筛选'):'显示内容'}[kind]);
   if(kind==='visibility'){let toggles=host.querySelector('.checklist-option-toggles');if(!toggles){toggles=document.createElement('div');toggles.className='checklist-option-toggles';host.append(toggles)}toggles.append(control);continue}
   control.hidden=true;const backing=document.createElement('span');backing.className='checklist-backing-control';backing.hidden=true;backing.style.setProperty('display','none','important');backing.append(control);host.append(backing);
   const segment=document.createElement('div');segment.className='checklist-option-segments'+(kind==='priority'?' is-multiple':'');segment.setAttribute('role','group');segment.setAttribute('aria-label',{priority:'优先级',mode:'排列方式',scope:'项目范围'}[kind]);host.append(segment);
-  const labels=kind==='priority'?['高','中','低']:kind==='mode'?['项目','分组']:['进行中','全部'];
+  const labels=kind==='priority'?['高','中','低']:kind==='mode'?(control.id==='project-record-outline'?['摘要','大纲']:['项目','分组']):['进行中','全部'];
   const buttons=labels.map((label,index)=>{const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset.option=kind;button.dataset.value=kind==='priority'?label:String(!!index);segment.append(button);
    button.onclick=e=>{e.preventDefault();e.stopPropagation();if(kind==='priority'){
     const select=control.matches('select')?control:control.querySelector('select');if(!select)return;select.value=label;select.dispatchEvent(new Event('change',{bubbles:true}));
@@ -96,15 +96,24 @@ function mountPendingChoice(menu,heading,host){
   const show=uiPreferences.flag(scope.key,true);if(button.getAttribute('aria-pressed')!==String(show))button.setAttribute('aria-pressed',String(show));button.title=(show?'隐藏':'显示')+'进行中';
   const rows=[...scope.root.querySelectorAll(scope.rows)];
   rows.forEach(row=>row.classList.toggle('checklist-pending-hidden',!show&&!row.matches('.is-done,.is-cancelled')));
-  // The weekly header already shows progress and keeps both actions available.
-  if(scope.key==='weeklyGoalsPending')return;
+  if(scope.key==='projectPending'){
+   const empty=rows.every(row=>row.hidden||row.classList.contains('checklist-pending-hidden'));
+   const panel=scope.root;
+   if(panel.hasAttribute('data-empty')!==empty){
+    panel.toggleAttribute('data-empty',empty);
+    panel.open=!empty&&uiPreferences.panel(panel.dataset.uiPanel,true);
+   }
+   return;
+  }
+  // Daily and weekly headers already show progress and keep both actions available.
+  if(scope.key==='weeklyGoalsPending'||scope.key==='dayTasksPending')return;
   let empty=scope.root.querySelector('.checklist-filter-empty');
   const noRows=rows.length>0&&rows.every(row=>row.hidden||row.classList.contains('checklist-pending-hidden'));
-  if(noRows&&!empty){empty=document.createElement('p');empty.className='empty checklist-filter-empty';empty.textContent='当前筛选下暂无内容';const content=scope.root.querySelector('.fold-content,#inspector-project-deadlines,#inspector-tasks')||scope.root;content.append(empty)}
-  if(empty)empty.hidden=!noRows;
+  if(noRows&&!empty){empty=document.createElement('p');empty.className='empty checklist-filter-empty';empty.textContent='当前筛选下暂无内容';const content=scope.root.querySelector('.fold-content,#inspector-project-deadlines')||scope.root;content.append(empty)}
+  if(empty&&empty.hidden===noRows)empty.hidden=!noRows;
  }
  button.onclick=e=>{e.preventDefault();e.stopPropagation();uiPreferences.setFlag(scope.key,!uiPreferences.flag(scope.key,true));paint()};
- new MutationObserver(paint).observe(scope.root,{childList:true,subtree:true});paint();
+ new MutationObserver(paint).observe(scope.root,{childList:true,subtree:true,...(scope.key==='projectPending'?{attributes:true,attributeFilter:['hidden']}:{})});paint();
 }
 
 if(typeof window!=='undefined')window.addEventListener('resize',()=>document.querySelectorAll('.checklist-menu[open]').forEach(menu=>menu.open=false));

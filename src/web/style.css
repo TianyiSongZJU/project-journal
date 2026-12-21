@@ -1633,3 +1633,57 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
   --glow:transparent;--warm:transparent;--cool:transparent;
  }
 }
+
+/* Daily outline shares the project record header and the existing editor. */
+.outline-day{display:grid;grid-template-columns:80px minmax(0,1fr);column-gap:6px;align-items:start}
+.outline-day+.outline-day{margin-top:5px}
+.daily-outline li{margin-left:calc(var(--skipped,0) * 21px)}
+.daily-outline ul{list-style:none;margin:0;padding:0}
+.daily-outline ul ul{margin-left:11px;padding-left:9px;border-left:1px solid var(--line)}
+.daily-outline li>div{display:flex;align-items:flex-start;border-radius:6px}
+.daily-outline li>div:hover{background:var(--control-rest)}
+.daily-outline :is(.outline-title,.outline-marker){
+ border:0;box-shadow:none;background:transparent;color:var(--ink);padding:0;
+ margin:0;min-height:26px;font:400 12px/20px system-ui;text-align:left;
+}
+.daily-outline .outline-marker{display:grid;place-items:center;width:22px;height:26px;flex:none;color:var(--muted)}
+.daily-outline .outline-marker::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+.daily-outline button.outline-marker{color:var(--control-ink)}
+.daily-outline button.outline-marker:is(:hover,[aria-expanded=false])::before{box-shadow:0 0 0 4px var(--control-selected)}
+.daily-outline .outline-title{display:flex;align-items:baseline;gap:10px;flex:1;min-width:0;padding:3px 7px 3px 2px;overflow-wrap:anywhere}
+.daily-outline .outline-title span{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.daily-outline [data-outline-level="1"]>div>.outline-title{font-weight:600;font-size:13px}
+.daily-outline [data-outline-level="2"]>div>.outline-title{font-weight:500}
+.daily-outline time{
+ margin-top:4px;text-align:center;white-space:nowrap;font:500 11px/18px system-ui;
+ font-variant-numeric:tabular-nums;color:var(--control-ink);background:var(--control-rest);border-radius:5px;
+}
+.daily-outline time span{color:var(--muted);font-weight:400}
+
+.project-pinned:not(:last-child){padding-bottom:5px;margin-bottom:5px;border-bottom:1px solid var(--line)}
+
+/* Only the ticks in the existing left inset intercept the pointer. */
+.note-index{position:fixed;z-index:65;pointer-events:none}
+.note-index[hidden]{display:none}
+.index-rail{position:absolute;z-index:1;left:0;display:flex;flex-direction:column;align-items:flex-start;
+ padding-left:max(0px,calc(var(--rail) - var(--inset)/2 - 3px));
+ justify-content:space-around;width:var(--rail);color:#929594;opacity:.2;cursor:pointer;pointer-events:auto}
+.index-rail i{width:6px;height:1.5px;border-radius:2px;background:currentColor;pointer-events:none}
+.index-rail.active i{
+ width:calc(6px + 18px*var(--pull,0));
+ opacity:calc(.28 + .72*var(--pull,0));
+}
+.index-rail.active{color:var(--control-ink);opacity:1!important}
+.index-pages{position:absolute;inset:0 0 0 var(--rail);overflow:clip;padding:0 10px 0 24px;
+ border-radius:8px;background:color-mix(in srgb,var(--panel) 95%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+ visibility:hidden;pointer-events:none}
+.note-index.previewing .index-pages{visibility:visible}
+.index-pages>div{position:relative}
+.index-pages::after{content:"";position:absolute;inset:0;
+ background:linear-gradient(to bottom,var(--panel),transparent 16px,transparent calc(100% - 16px),var(--panel))}
+.index-pages .outline-day+.outline-day{margin-top:9px}
+.index-pages [aria-current=date] time{background:var(--control-selected)}
+.index-pages .outline-marker{color:var(--control-ink)}
+@media(prefers-reduced-motion:no-preference){
+ .index-rail{transition:opacity .11s,color .11s}
+}

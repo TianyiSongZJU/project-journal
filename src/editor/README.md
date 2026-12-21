@@ -50,3 +50,17 @@ manual check of the operating system candidate window or multi-hour testing.
 
 Automatic save snapshots preserve an active equation source field; explicit
 save or mode changes finish its editing session before serializing.
+
+`quotation.js` preserves two quote roles: ordinary `>` blocks and display
+quotations entered with a line-start `" ` marker. Both share block editing and
+undo behavior; display quotations retain their marker across serialization.
+The parser protects existing code and HTML blocks before recognizing markers.
+Typed arrows are input rules, excluded from code; opening and pasting notes
+does not rewrite their contents. Heading Latin spans are visual decorations.
+
+`tests/editor-refinements.browser.cjs` checks typed arrows and undo, quote
+roundtrips, text pointers, paste menu geometry and images surviving Escape.
+
+`paste-comparison.js` compares undispatched paste transactions using the editor
+schema and clipboard hooks. Equivalent HTML wrappers and unsupported app styles
+do not summon the format chooser; marks, links, structure and images still do.

@@ -1,3 +1,5 @@
+import {createNavigation} from './navigation.js';
+import {setupOutlineIndex} from './outline-index.js';
 import {setupNoteImageViewer} from './note-image-viewer.js';
 import {setupCloud} from './cloud.js';
 import {setupEffortLegend} from './effort-legend.js';
@@ -438,30 +440,85 @@ function dailyNotePreview(note=''){
  const parts=content.textContent.split(/\n+/).map(part=>part.replace(/\s+/g,' ').trim()).filter(Boolean);
  return (title?'<strong>'+esc(title)+'</strong>':'')+parts.map(esc).join('<span class="daily-separator"> · </span>');
 }
+function dailyOutline(entries,preview=false){
+ const groups=[],template=document.createElement('template');
+ for(const {date,note} of entries){
+  if(!note?.trim()||!/^ {0,3}#{1,3}(?:\s|$)/m.test(note))continue;
+  template.innerHTML=renderMarkdown(note);
+  const root={level:0,children:[]},stack=[root];
+  for(const heading of template.content.children){
+   if(!heading.matches('h1,h2,h3'))continue;
+   const level=Number(heading.tagName[1]),title=heading.textContent.trim();
+   if(!title)continue;
+   while(stack.at(-1).level>=level)stack.pop();
+   const node={level,title,skip:level-stack.at(-1).level-1,children:[]};
+   stack.at(-1).children.push(node);
+   stack.push(node);
+  }
+  if(!root.children.length)continue;
+  const [year,month,day]=date.split('-');
+  const list=nodes=>`<ul>${nodes.map(node=>{
+   const title=esc(node.title),branch=node.children.length>0;
+   const marker=branch&&!preview?`<button type="button" class="outline-marker" aria-expanded="true" aria-label="展开或收起 ${title}"></button>`:'<span class="outline-marker"></span>';
+   const content=preview?`<span class="outline-title"><span>${title}</span></span>`:`<button type="button" class="outline-title" data-edit-entry="${date}" title="打开 ${date} 的记录"><span>${title}</span></button>`;
+   return `<li data-outline-level="${node.level}" style="--skipped:${node.skip}"><div>${marker}${content}</div>${branch?list(node.children):''}</li>`;
+  }).join('')}</ul>`;
+  groups.push({date,html:`<div class="outline-day"><time datetime="${date}"><span>${year}.</span>${month}.${day}</time>${list(root.children)}</div>`});
+ }
+ if(preview)return groups;
+ return {days:groups.length,html:groups.length?`<div class="daily-outline">${groups.map(g=>g.html).join('')}</div>`:'<p class="empty">暂无一至三级标题</p>'};
+}
 function dailyRecordsHTML(entries){if(!entries.length)return '<p class="empty">还没有每日记录。</p>';const months=[...new Set(entries.map(e=>e.date.slice(0,7)))];return months.map(month=>{const list=entries.filter(e=>e.date.startsWith(month)),total=summarize(list,estimates());return `<section class="daily-month"><div class="daily-month-heading"><span>${Number(month.slice(0,4))} 年 ${Number(month.slice(5))} 月</span><small>${list.length} 天 · ${fmt(total.total)}h${total.estimated?' 含估算':''}</small></div><div class="daily-month-records">${list.map(e=>{const date=parseDate(e.date),weekday=new Intl.DateTimeFormat('zh-CN',{weekday:'short'}).format(date);return `<button class="daily-card daily-record-row" data-edit-entry="${e.date}" aria-label="编辑 ${e.date} 的记录"><time datetime="${e.date}"><strong>${date.getDate()}</strong><small>${weekday}</small></time><div class="markdown-body daily-note ${e.note?'':'is-empty'}">${dailyNotePreview(e.note)||'当天未填写备注'}</div><strong class="daily-duration">${esc(entryLabel(e))}</strong><span class="daily-open" aria-hidden="true">›</span></button>`}).join('')}</div></section>`}).join('')}
-function renderProjects(){rememberView();renderProjectList();const p=project(currentProject);if(!p){$('#project-detail').innerHTML='<div class="paper-panel empty">'+(state.projects.length?'选择一个项目，查看笔记和记录。':'点击＋新建项目。')+'</div>';return}const entries=state.entries.filter(e=>e.projectId===p.id).sort((a,b)=>b.date.localeCompare(a.date)),m=summarize(entries,estimates());$('#project-detail').innerHTML=`<div class="project-heading"><div class="project-identity" style="--project-color:${p.color}"><div class="project-title-row"><h2><i class="project-title-dot" aria-hidden="true"></i><span>${esc(p.name)}</span></h2>${groupBadge(p)}<details class="project-status-menu"><summary id="complete-project" class="project-status-toggle" title="更改项目状态" aria-label="项目状态：${p.completed?'已完成':'进行中'}，点击更改" data-completed="${p.completed}"><span>${p.completed?'已完成':'进行中'}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5 6.5 3 3 3-3"/></svg></summary><div class="project-status-options" role="group" aria-label="项目状态"><button type="button" data-project-completed="false" aria-pressed="${!p.completed}">进行中</button><button type="button" data-project-completed="true" aria-pressed="${!!p.completed}">已完成</button></div></details></div><div class="project-meta-row"><p class="hint">${fmt(m.total)} 小时 · ${m.days} 天${m.estimated?' · 含估算':''}${m.missing?' · '+m.missing+' 条待配置':''}</p></div></div><div class="button-row project-heading-actions"><button id="project-folders" class="ui-action" data-project-id="${p.id}" title="项目资料夹" aria-label="项目资料夹">${toolbarIcon('folder')}</button><button id="edit-project" class="ui-action" title="编辑项目" aria-label="编辑项目">${toolbarIcon('edit')}</button><button id="project-add-record" class="primary ui-action" title="添加记录" aria-label="添加记录">${toolbarIcon('plus')}</button></div></div><section class="paper-panel project-detail-section"><div class="editor-heading"><h2>总体笔记</h2><span id="note-status" class="hint">已保存</span><button id="clear-project-note" type="button" class="clear-icon" aria-label="清除总体笔记" title="清除笔记，保存后生效">×</button><button id="save-note" class="save-icon" aria-label="保存总体笔记" title="保存 · ⌘S / Ctrl+S">✓</button></div><textarea id="project-note" data-note-height-key="project-note:${esc(p.id)}" class="note-editor" aria-label="项目总体笔记" placeholder="项目目标、思路和下一步…">${esc(p.note)}</textarea><div hidden class="editor-clear-actions"><button type="button" data-clear-note="project-note"><svg class="clear-cross" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>清除笔记</button></div></section><details class="fold-panel project-detail-section" id="project-deadline-panel" open><summary><span>截止节点</span>${prioritySelect('project-deadline-priority','project')}<button type="button" class="checklist-visibility-toggle quiet analytics-group-toggle" data-show-cancelled-deadlines aria-pressed="${uiPreferences.flag('deadlineCancelled')}">${uiPreferences.flag('deadlineCancelled')?'已取消':'已取消'}</button><button id="project-show-done-deadlines" type="button" class="checklist-visibility-toggle quiet analytics-group-toggle ${projectDeadlineShowDone?'active':''}" aria-pressed="${projectDeadlineShowDone}">已完成</button><span class="fold-meta">${p.deadlines.filter(d=>!deadlineClosed(d)).length} 个待完成</span></summary><div class="fold-content deadline-timeline"><div class="section-heading"><button id="new-deadline">＋ 添加节点</button></div>${deadlineRows([p],true).map(projectTimelineHTML).join('')||'<p class="empty">为这个项目添加几个重要节点。</p>'}</div></details><details class="fold-panel project-detail-section" id="project-record-panel" open><summary><span>每日记录</span><span class="fold-meta">${entries.length} 天</span><button id="project-show-empty-records" type="button" class="quiet analytics-group-toggle" aria-pressed="true">收起无备注</button></summary><div class="fold-content daily-cards"></div></details><button id="delete-project" class="danger quiet">删除项目及其记录</button>`;
+function renderProjects(){rememberView();renderProjectList();const p=project(currentProject);if(!p){$('#project-detail').innerHTML='<div class="paper-panel empty">'+(state.projects.length?'选择一个项目，查看笔记和记录。':'点击＋新建项目。')+'</div>';return}const entries=state.entries.filter(e=>e.projectId===p.id).sort((a,b)=>b.date.localeCompare(a.date)),m=summarize(entries,estimates());$('#project-detail').innerHTML=`<div class="project-heading"><div class="project-identity" style="--project-color:${p.color}"><div class="project-title-row"><h2><i class="project-title-dot" aria-hidden="true"></i><span>${esc(p.name)}</span></h2>${groupBadge(p)}<details class="project-status-menu"><summary id="complete-project" class="project-status-toggle" title="更改项目状态" aria-label="项目状态：${p.completed?'已完成':'进行中'}，点击更改" data-completed="${p.completed}"><span>${p.completed?'已完成':'进行中'}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5 6.5 3 3 3-3"/></svg></summary><div class="project-status-options" role="group" aria-label="项目状态"><button type="button" data-project-completed="false" aria-pressed="${!p.completed}">进行中</button><button type="button" data-project-completed="true" aria-pressed="${!!p.completed}">已完成</button></div></details></div><div class="project-meta-row"><p class="hint">${fmt(m.total)} 小时 · ${m.days} 天${m.estimated?' · 含估算':''}${m.missing?' · '+m.missing+' 条待配置':''}</p></div></div><div class="button-row project-heading-actions"><button id="project-folders" class="ui-action" data-project-id="${p.id}" title="项目资料夹" aria-label="项目资料夹">${toolbarIcon('folder')}</button><button id="edit-project" class="ui-action" title="编辑项目" aria-label="编辑项目">${toolbarIcon('edit')}</button><button id="project-add-record" class="primary ui-action" title="添加记录" aria-label="添加记录">${toolbarIcon('plus')}</button></div></div><section class="paper-panel project-detail-section"><div class="editor-heading"><h2>总体笔记</h2><span id="note-status" class="hint">已保存</span><button id="clear-project-note" type="button" class="clear-icon" aria-label="清除总体笔记" title="清除笔记，保存后生效">×</button><button id="save-note" class="save-icon" aria-label="保存总体笔记" title="保存 · ⌘S / Ctrl+S">✓</button></div><textarea id="project-note" data-note-height-key="project-note:${esc(p.id)}" class="note-editor" aria-label="项目总体笔记" placeholder="项目目标、思路和下一步…">${esc(p.note)}</textarea><div hidden class="editor-clear-actions"><button type="button" data-clear-note="project-note"><svg class="clear-cross" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>清除笔记</button></div></section><details class="fold-panel project-detail-section" id="project-deadline-panel" open><summary><span>截止节点</span>${prioritySelect('project-deadline-priority','project')}<button type="button" class="checklist-visibility-toggle quiet analytics-group-toggle" data-show-cancelled-deadlines aria-pressed="${uiPreferences.flag('deadlineCancelled')}">${uiPreferences.flag('deadlineCancelled')?'已取消':'已取消'}</button><button id="project-show-done-deadlines" type="button" class="checklist-visibility-toggle quiet analytics-group-toggle ${projectDeadlineShowDone?'active':''}" aria-pressed="${projectDeadlineShowDone}">已完成</button><span class="fold-meta">${p.deadlines.filter(d=>!deadlineClosed(d)).length} 个待完成</span><button type="button" id="new-deadline">＋ 添加节点</button></summary><div class="fold-content deadline-timeline">${deadlineRows([p],true).map(projectTimelineHTML).join('')}</div></details><details class="fold-panel project-detail-section" id="project-record-panel" open><summary><span>每日记录</span><span class="fold-meta">${entries.length} 天</span><button id="project-show-empty-records" type="button" class="quiet analytics-group-toggle" aria-pressed="true">收起无备注</button></summary><div class="fold-content daily-cards"></div></details><button id="delete-project" class="danger quiet">删除项目及其记录</button>`;
+ const deadlinePanel=$('#project-deadline-panel');
+ bindPreferencePanel(deadlinePanel,'project.deadlines',true);
+ deadlinePanel.querySelector('summary').addEventListener('click',event=>{
+  if(deadlinePanel.hasAttribute('data-empty')&&!event.target.closest('button,.checklist-menu'))event.preventDefault();
+ });
  $('#project-deadline-priority').onclick=e=>e.stopPropagation();$('#project-deadline-priority').onchange=e=>{uiPreferences.setDeadlinePriority('project',e.target.value);applyProjectDeadlineFilters()};applyProjectDeadlineFilters();
- bindPreferencePanel($('#project-deadline-panel'),'project.deadlines',true);bindPreferencePanel($('#project-record-panel'),'project.records',true);
+ bindPreferencePanel($('#project-record-panel'),'project.records',true);
+ const recordsPanel=$('#project-record-panel');
+ const outlineButton=document.createElement('button');
+ outlineButton.id='project-record-outline';
+ outlineButton.type='button';
+ outlineButton.setAttribute('aria-label','仅显示大纲');
+ const recordMenu=mountChecklistMenu(recordsPanel.querySelector('summary'),[outlineButton,$('#project-show-empty-records')]);
  const paintRecords=()=>{
+  const outline=uiPreferences.flag('projectRecordOutline');
+  outlineButton.setAttribute('aria-pressed',String(outline));
+  outlineButton.title=outline?'返回每日摘要':'仅显示大纲（一级至三级标题）';
+  recordMenu.querySelector('[data-menu-section=visibility]').hidden=outline;
   const show=uiPreferences.flag('projectEmptyRecords',true),emptyCount=entries.filter(e=>!e.note?.trim()).length;
   const visible=show?entries:entries.filter(e=>e.note?.trim()),button=$('#project-show-empty-records');
   button.textContent='无备注'+(emptyCount?' '+emptyCount:'');button.title=(show?'隐藏':'显示')+'无备注记录';
   setChecklistAvailability(button,emptyCount);
   button.setAttribute('aria-pressed',String(show));
   button.classList.toggle('active',show);
-  const panel=$('#project-record-panel');
-  panel.querySelector('.fold-meta').textContent=show?entries.length+' 天':visible.length+' / '+entries.length+' 天';
-  panel.querySelector('.daily-cards').innerHTML=entries.length&&!visible.length?'<p class="empty">这些记录都没有备注。</p>':dailyRecordsHTML(visible);
-  panel.querySelectorAll('[data-edit-entry]').forEach(b=>b.onclick=()=>openRecord(b.dataset.editEntry,currentProject));
+  const tree=outline?dailyOutline(entries):null,days=tree?.days??visible.length;
+  recordsPanel.querySelector('.fold-meta').textContent=(days===entries.length?'':days+' / ')+entries.length+' 天';
+  recordsPanel.querySelector('.daily-cards').innerHTML=tree?.html??(entries.length&&!visible.length?'<p class="empty">这些记录都没有备注。</p>':dailyRecordsHTML(visible));
+  recordsPanel.querySelectorAll('button.outline-marker').forEach(marker=>marker.onclick=()=>{
+   const list=marker.parentElement.nextElementSibling;
+   list.hidden=!list.hidden;
+   marker.setAttribute('aria-expanded',String(!list.hidden));
+  });
+  recordsPanel.querySelectorAll('[data-edit-entry]').forEach(b=>b.onclick=()=>openRecord(b.dataset.editEntry,currentProject));
  };
  $('#project-show-empty-records').onclick=event=>{
   event.preventDefault();event.stopPropagation();
   uiPreferences.setFlag('projectEmptyRecords',!uiPreferences.flag('projectEmptyRecords',true));
   paintRecords();
  };
- paintRecords();mountChecklistMenu($('#project-record-panel>summary'),[$('#project-show-empty-records')]);
+ outlineButton.onclick=event=>{
+  event.preventDefault();event.stopPropagation();
+  recordMenu.open=false;
+  uiPreferences.setFlag('projectRecordOutline',!uiPreferences.flag('projectRecordOutline'));
+  recordsPanel.open=true;
+  paintRecords();
+ };
+ paintRecords();
  $('#project-show-done-deadlines').onclick=e=>{e.preventDefault();e.stopPropagation();projectDeadlineShowDone=!projectDeadlineShowDone;uiPreferences.setFlag('projectDone',projectDeadlineShowDone);const b=e.currentTarget;b.setAttribute('aria-pressed',String(projectDeadlineShowDone));b.classList.toggle('active',projectDeadlineShowDone);applyProjectDeadlineFilters()};
- $('#project-note').oninput=()=>{noteDirty=true;noteEditVersion++;setNoteSaveStatus('保存中…');scheduleAutoSave()};$('#save-note').onclick=flushDrafts;$('#clear-project-note').onclick=()=>{$('#project-note').value='';$('#project-note').dispatchEvent(new Event('input',{bubbles:true}))};$('#project-folders').onclick=()=>automationUI?.openBindings(p.id);$('#edit-project').onclick=()=>openProject(p);$$('[data-project-completed]').forEach(button=>button.onclick=async()=>{const completed=button.dataset.projectCompleted==='true';button.closest('details').open=false;if(completed===!!p.completed||!await leaveDirtyNote())return;const next=clone(state);next.projects.find(x=>x.id===p.id).completed=completed;await commit(next)});$('#project-add-record').onclick=()=>openRecord(today,p.id);$('#new-deadline').onclick=()=>openDeadline(p.id);$$('[data-edit-entry]').forEach(b=>b.onclick=()=>openRecord(b.dataset.editEntry,p.id));$('#delete-project').onclick=async()=>{if(await confirmAction('删除项目',`将删除“${p.name}”及其 ${entries.length} 条每日记录和全部截止节点。删除前会自动备份。`)){const next=clone(state);next.projects=next.projects.filter(x=>x.id!==p.id);next.entries=next.entries.filter(e=>e.projectId!==p.id);for(const d of Object.values(next.timelineDays||{})){d.blocks=(d.blocks||[]).filter(b=>b.projectId!==p.id);d.applied=(d.applied||[]).filter(b=>b.projectId!==p.id)}noteDirty=false;currentProject=next.projects[0]?.id||null;filterIds.delete(p.id);await commit(next)}};setChecklistAvailability($('#project-show-done-deadlines'),p.deadlines.filter(d=>d.done&&priorityMatches(d,uiPreferences.deadlinePriority('project'))).length);setChecklistAvailability($('#project-deadline-priority'),p.deadlines.length);setChecklistToggle($('#project-show-done-deadlines'),{show:projectDeadlineShowDone,count:p.deadlines.filter(d=>d.done&&priorityMatches(d,uiPreferences.deadlinePriority('project'))).length});if(isDesktopHost())refineDesktopProject(p);mountChecklistMenu($('#project-deadline-panel>summary'),[$('#project-deadline-priority'),$('#project-show-done-deadlines'),$('#project-deadline-panel [data-show-cancelled-deadlines]')],{before:$('#new-deadline')?.parentElement===$('#project-deadline-panel>summary')?$('#new-deadline'):null});paintCancelledToggles();automationUI?.refreshFolderWarning()}
+ $('#project-note').oninput=()=>{noteDirty=true;noteEditVersion++;setNoteSaveStatus('保存中…');scheduleAutoSave()};$('#save-note').onclick=flushDrafts;$('#clear-project-note').onclick=()=>{$('#project-note').value='';$('#project-note').dispatchEvent(new Event('input',{bubbles:true}))};$('#project-folders').onclick=()=>automationUI?.openBindings(p.id);$('#edit-project').onclick=()=>openProject(p);$$('[data-project-completed]').forEach(button=>button.onclick=async()=>{const completed=button.dataset.projectCompleted==='true';button.closest('details').open=false;if(completed===!!p.completed||!await leaveDirtyNote())return;const next=clone(state);next.projects.find(x=>x.id===p.id).completed=completed;await commit(next)});$('#project-add-record').onclick=()=>openRecord(today,p.id);$('#new-deadline').onclick=e=>{e.preventDefault();openDeadline(p.id)};$$('[data-edit-entry]').forEach(b=>b.onclick=()=>openRecord(b.dataset.editEntry,p.id));$('#delete-project').onclick=async()=>{if(await confirmAction('删除项目',`将删除“${p.name}”及其 ${entries.length} 条每日记录和全部截止节点。删除前会自动备份。`)){const next=clone(state);next.projects=next.projects.filter(x=>x.id!==p.id);next.entries=next.entries.filter(e=>e.projectId!==p.id);for(const d of Object.values(next.timelineDays||{})){d.blocks=(d.blocks||[]).filter(b=>b.projectId!==p.id);d.applied=(d.applied||[]).filter(b=>b.projectId!==p.id)}noteDirty=false;currentProject=next.projects[0]?.id||null;filterIds.delete(p.id);await commit(next)}};setChecklistAvailability($('#project-show-done-deadlines'),p.deadlines.filter(d=>d.done&&priorityMatches(d,uiPreferences.deadlinePriority('project'))).length);setChecklistAvailability($('#project-deadline-priority'),p.deadlines.length);setChecklistToggle($('#project-show-done-deadlines'),{show:projectDeadlineShowDone,count:p.deadlines.filter(d=>d.done&&priorityMatches(d,uiPreferences.deadlinePriority('project'))).length});if(isDesktopHost())refineDesktopProject(p);mountChecklistMenu($('#project-deadline-panel>summary'),[$('#project-deadline-priority'),$('#project-show-done-deadlines'),$('#project-deadline-panel [data-show-cancelled-deadlines]')],{before:$('#new-deadline')?.parentElement===$('#project-deadline-panel>summary')?$('#new-deadline'):null});paintCancelledToggles();automationUI?.refreshFolderWarning()}
 async function saveNote(){const el=$('#project-note');if(!el||!noteDirty)return true;const version=noteEditVersion,next=clone(state);next.projects.find(p=>p.id===currentProject).note=el.value;const ok=await commit(next,{projectId:currentProject});if(ok&&version===noteEditVersion){noteDirty=false;renderProjectList();setNoteSaveStatus('已自动保存')}else if(!ok)setNoteSaveStatus('保存失败');return ok}
 async function leaveDirtyNote(){return flushDrafts()}
 function scheduleAutoSave(){clearTimeout(autoSaveTimer);autoSaveTimer=setTimeout(()=>flushDrafts({finishEditing:false}),700)}
@@ -487,8 +544,8 @@ $('#day-record').onclick=async()=>{const date=dayDialogDate;$('#day-dialog').clo
 
 function revealInspectorDate({fraction=null,date=inspectorDate}={}){if(mode==='time')return;requestAnimationFrame(()=>{const sc=$('#'+(mode==='month'?'month-calendar':'year-calendar')),cell=sc.querySelector('[data-date="'+date+'"]');if(!cell)return;if(mode==='month'&&fraction!==null){const viewport=sc.getBoundingClientRect(),row=(cell.closest('.month-day-wrap')||cell).getBoundingClientRect();const before=sc.scrollTop;sc.scrollTop+=row.top+row.height/2-viewport.top-sc.clientHeight*fraction;monthPositionDate=sc.scrollTop!==before?date:null;rememberView()}else cell.scrollIntoView({block:'nearest',inline:'nearest'})})}
 
-async function setPage(next){timeReview?.hideTip();if(automationUI&&!await automationUI.flush())return;if(!await leaveInspector()||!await leaveDirtyNote())return;finishCalendarGesture(true);if(next!=='review'){batch=false;selected.clear();anchor=null}page=next;['review','projects','settings','auto'].forEach(name=>{$('#page-'+name).hidden=name!==page});
-$$('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));if(page==='projects')renderProjects();if(page==='settings')renderSettings();if(page==='review'){renderReview(true);if(isDesktopHost())revealInspectorDate()}await automationUI?.pageChanged(page);rememberView()}
+async function setPage(next,prepare){timeReview?.hideTip();if(automationUI&&!await automationUI.flush())return;if(!await leaveInspector()||!await leaveDirtyNote())return;finishCalendarGesture(true);prepare?.();if(next!=='review'){batch=false;selected.clear();anchor=null}page=next;['review','projects','settings','auto'].forEach(name=>{$('#page-'+name).hidden=name!==page});
+$$('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));if(page==='projects')renderProjects();if(page==='settings')renderSettings();if(page==='review'){renderReview(true);if(isDesktopHost())revealInspectorDate()}await automationUI?.pageChanged(page);rememberView();return true}
 function loadRecordForm(){const p=$('#record-project').value,date=$('#record-date').value,e=otherEntry(state,p,date);$('#record-kind').value=e?.kind||'none';$('#record-hours').value=e?.kind==='none'||!e?'':e.hours;$('#record-note').value=e?.note||'';refreshMarkdownEditors($('#record-dialog'),{reset:true});syncDuration('record');recordSaveStatus(e?'已保存':'自动保存');renderProjectPicker('record',date);$('#delete-record').hidden=!state.entries.some(x=>x.projectId===p&&x.date===date);$('#delete-record').textContent=appliedHours(state,p,date)?'清除其他已记与备注':'删除当日记录';const others=state.entries.filter(e=>e.date===date&&e.projectId!==p);$('#day-other-projects').innerHTML=(others.length?'<span class=other-projects-label>当天其他项目 · 点击切换编辑</span>':'')+others.map(e=>`<button type="button" data-day-project="${e.projectId}">${esc(projectLabel(project(e.projectId)))} · ${esc(entryLabel(e))}</button>`).join('');$$('#day-other-projects [data-day-project]').forEach(b=>b.onclick=()=>switchRecordProject(b.dataset.dayProject));lastRecordProject=p;lastRecordDate=date;recordDirty=false}
 async function switchRecordProject(id){if(!await flushDrafts())return;$('#record-project').value=id;loadRecordForm()}
 async function openRecord(date=today,id=null){if(!await leaveInspector()||!await leaveDirtyNote())return;if(!state.projects.length){toast('先新建一个项目，再记录投入。');await setPage('projects');openProject();return}$('#record-project').innerHTML=projectOptions();$('#record-project').value=id||(filterIds.size===1?[...filterIds][0]:currentProject)||state.projects[0].id;$('#record-date').value=date;loadRecordForm();$('#record-dialog').showModal();syncDuration('record')}
@@ -777,7 +834,75 @@ $('#deadline-dialog').addEventListener('close',()=>{clearTimeout(deadlineSaveTim
 $('#deadline-form').onsubmit=async e=>{e.preventDefault();await saveDeadline()};$('#delete-deadline').onclick=async()=>{if(!await confirmAction('删除截止节点','删除这个节点？每日时间记录不受影响。'))return;clearTimeout(deadlineSaveTimer);deadlineSaveTimer=null;if(deadlineSavePromise&&!await deadlineSavePromise)return;const next=clone(state);const p=next.projects.find(p=>p.id===deadlineProject);p.deadlines=p.deadlines.filter(d=>d.id!==$('#deadline-id').value);if(await commit(next))$('#deadline-dialog').close()};
 let restoredView={};
 const viewMemory=createViewMemory(()=>({version:2,ui:uiPreferences.snapshot(),page,mode,weeklyDate:weeklyUI.getView(),weeklySelected:!!selectedWeek,viewYear,viewMonth,date:inspectorDate,currentProject,inspectorProject,inspectorTab,totalUnit,reviewDeselected,inspectedExplicit,filterIds:[...filterIds],rangeStart:$('#range-start').value,rangeEnd:$('#range-end').value,timeReview:timeReviewOptions,scroll:{main:$('main').scrollTop,year:$('#year-calendar').scrollLeft,month:$('#month-calendar').scrollTop},timeline:automationUI?.getView()||restoredView.timeline||{}}));
-function rememberView(){viewMemory.schedule()}
+const scrollTargets=['main','#project-detail','.settings-sections','#month-inspector','#year-calendar','#month-calendar','.dt-scroll','#project-detail .markdown-live','#month-inspector .markdown-live:not([hidden])','#weekly-workspace .markdown-live','#inspector-note'];
+function locationSnapshot(){
+ // On desktop the timeline adopts the inspector date asynchronously on page entry.
+ const timelineDate=page==='auto'?(isDesktopHost()?inspectorDate:automationUI?.getView().date):null;
+ const rangeStart=$('#range-start').value,rangeEnd=$('#range-end').value;
+ const position=page==='review'?[mode,mode==='time'?[timeReviewOptions.start,timeReviewOptions.end]:mode==='month'?viewMonth:viewYear,selectedYearRange,selectedWeek,inspectorDate,inspectorProject,inspectorTab,reviewDeselected,rangeStart,rangeEnd,[...filterIds]]:page==='projects'?currentProject:timelineDate;
+ const scroll=scrollTargets.map(key=>{const el=$(key);return el?[el.scrollLeft,el.scrollTop]:null});
+ return {key:JSON.stringify([page,position]),page,mode,viewMonth,viewYear,currentProject,inspectorDate,inspectorProject,inspectorTab,reviewDeselected,inspectedExplicit,selectedWeek,selectedYearRange,timelineDate,rangeStart,rangeEnd,filters:[...filterIds],time:{...timeReviewOptions},scroll,yearBounds:[...yearBounds],monthBase,monthOffsets:[...monthOffsets]};
+}
+const frameDone=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+const navigation=createNavigation(locationSnapshot,scrollTargets,async saved=>{
+ closeIndex();
+ const ok=await setPage(saved.page,()=>{
+  batch=false;selected.clear();anchor=null;
+  if(saved.page==='projects')currentProject=project(saved.currentProject)?.id||null;
+  if(saved.page==='auto'&&saved.timelineDate)focusInspectorDate(saved.timelineDate);
+  if(saved.page!=='review')return;
+  ({mode,viewMonth,viewYear,inspectorDate,inspectorProject,inspectorTab,reviewDeselected,inspectedExplicit,selectedWeek,selectedYearRange}=saved);
+  weeklyUI.restore(selectedWeek);timeReviewOptions={...saved.time};
+  filterIds=new Set(saved.filters.filter(id=>project(id)));
+  $('#range-start').value=saved.rangeStart;$('#range-end').value=saved.rangeEnd;
+ });
+ if(!ok)return false;
+ if(page==='auto'&&saved.timelineDate&&automationUI.getView().date!==saved.timelineDate)await automationUI.openDate(saved.timelineDate);
+ if(page==='review'&&mode==='year'&&String(yearBounds)!==String(saved.yearBounds)){yearBounds=[...saved.yearBounds];renderYear(false)}
+ if(page==='review'&&mode==='month'&&(monthBase!==saved.monthBase||String(monthOffsets)!==String(saved.monthOffsets))){
+  monthBase=saved.monthBase;monthOffsets=[...saved.monthOffsets];renderMonths(false);
+ }
+ await frameDone();await frameDone();
+ saved.scroll.forEach((pos,i)=>{if(pos)$(scrollTargets[i])?.scrollTo({left:pos[0],top:pos[1],behavior:'instant'})});
+ await frameDone();return true;
+});
+function rememberView(){viewMemory.schedule();navigation.schedule()}
+let outlineCache;
+const closeIndex=setupOutlineIndex({
+ read(){
+  const field=$('#inspector-note');
+  const key=[inspectorProject,inspectorDate,mode,timeReviewOptions.start,timeReviewOptions.end,inspectorEditVersion,revision].join('/');
+  if(outlineCache?.key!==key||outlineCache.state!==state){
+   const records=state.entries.filter(e=>e.projectId===inspectorProject&&e.date!==inspectorDate&&(mode!=='time'||(e.date>=timeReviewOptions.start&&e.date<=timeReviewOptions.end)));
+   records.push({date:inspectorDate,note:field.value});
+   records.sort((a,b)=>a.date.localeCompare(b.date));
+   outlineCache={key,state,items:dailyOutline(records,true)};
+  }
+  return {items:outlineCache.items,date:inspectorDate};
+ },
+ async jump(date){
+  const id=inspectorProject;
+  if(!await leaveInspector()||!project(id))return;
+  focusInspectorDate(date);inspectorProject=id;
+  if(mode==='time')timeReviewOptions.selectedDate=date;
+  else{viewYear=Number(date.slice(0,4));viewMonth=date.slice(0,7)}
+  renderReview(true);
+  await frameDone();
+  if(mode!=='time'){
+   const calendar=$('#'+mode+'-calendar'),cell=calendar.querySelector('[data-date="'+date+'"]');
+   if(cell){
+    const r=cell.getBoundingClientRect(),box=calendar.getBoundingClientRect();
+    if(mode==='year')calendar.scrollLeft+=r.left-box.left-(box.width-r.width)/2;
+    else calendar.scrollTop+=r.top-box.top-(box.height-r.height)/2;
+   }
+  }
+  const field=$('#inspector-note'),live=field.closest('.markdown-editor').querySelector('.markdown-live');
+  await field._markdownLive?.ready;
+  field.scrollTop=0;
+  if(live)live.scrollTop=0;
+  rememberView();
+ }
+});
 timeReview=createTimeReview($('#time-review-chart'),{controls:$('#tr-controls-host'),today,
  onScroll:position=>{Object.assign(timeReviewOptions,position);rememberView()},
  onChange:async next=>{if(!await leaveInspector())return;timeReviewOptions={...timeReviewOptions,...next};renderReview(false)},
@@ -890,7 +1015,7 @@ function renderInspectorProjectDeadlines(p){
 }
 $('#inspector-show-done-deadlines').onclick=()=>{inspectorDeadlineShowDone=!inspectorDeadlineShowDone;uiPreferences.setFlag('inspectorDone',inspectorDeadlineShowDone);const p=project(inspectorProject);if(p)renderInspectorProjectDeadlines(p)};
 $('#inspector-add-deadline').onclick=async()=>{if(await leaveInspector())await openDeadline(inspectorProject,null,{defaultDate:inspectorDate})};
-function renderInspector(force=false){syncWeekPanel();if(mode==='year'&&selectedYearRange&&!batch)return;if((mode==='month'||mode==='year')&&selectedWeek&&!batch)return;rememberView();if(inspectorDirty&&!force)return;if(force){const editor=$('#inspector-duration .inspector-time-editor');if(editor&&!isDesktopHost())editor.open=false}$('#month-inspector').classList.toggle('selection-dismissed',reviewDeselected);if(reviewDeselected){$$('[data-date].inspected').forEach(b=>b.classList.remove('inspected'));return}if(!project(inspectorProject))inspectorProject=currentProject||orderedProjects()[0]?.id;const p=project(inspectorProject),e=otherEntry(state,inspectorProject,inspectorDate);const dateObj=parseDate(inspectorDate),weekday=new Intl.DateTimeFormat('zh-CN',{weekday:'short'}).format(dateObj);$('#inspector-date-title').innerHTML=`<span class=selected-day-number>${dateObj.getDate()}</span><span class=selected-day-context><strong>${dateObj.getMonth()+1}月</strong><small>${dateObj.getFullYear()} · ${weekday}</small></span>`;$('#inspector-date-title').setAttribute('aria-label',inspectorDate+' '+weekday);renderInspectorDayContext();$('#inspector-empty').hidden=!!p;$('#inspector-content').hidden=!p;$$('[data-date]').forEach(b=>b.classList.toggle('inspected',!reviewDeselected&&b.dataset.date===inspectorDate));if(!p)return;$('#inspector-project').innerHTML=projectOptions();$('#inspector-project').value=p.id;renderProjectPicker('inspector',inspectorDate);$('#inspector-kind').value=e?.kind||'none';$('#inspector-hours').value=e?.kind==='none'||!e?'':e.hours;$('#inspector-note').value=e?.note||'';$('#inspector-project-note').value=p.note||'';$('#inspector-project-note').dataset.noteHeightKey='inspector-project-note:'+p.id;refreshMarkdownEditors($('#month-inspector'),{context:p.id+'/'+inspectorDate});syncDuration('inspector');$('#inspector-status').textContent='';$('#inspector-daily-fields').hidden=inspectorTab!=='daily';$('#inspector-project-fields').hidden=inspectorTab!=='note';$('#inspector-daily-tab').classList.toggle('active',inspectorTab==='daily');$('#inspector-note-tab').classList.toggle('active',inspectorTab==='note');inspectorSaveStatus('已保存');renderInspectorProjectDeadlines(p);if(isDesktopHost())refineDesktopInspector(p)}
+function renderInspector(force=false){closeIndex();syncWeekPanel();if(mode==='year'&&selectedYearRange&&!batch)return;if((mode==='month'||mode==='year')&&selectedWeek&&!batch)return;rememberView();if(inspectorDirty&&!force)return;if(force){const editor=$('#inspector-duration .inspector-time-editor');if(editor&&!isDesktopHost())editor.open=false}$('#month-inspector').classList.toggle('selection-dismissed',reviewDeselected);if(reviewDeselected){$$('[data-date].inspected').forEach(b=>b.classList.remove('inspected'));return}if(!project(inspectorProject))inspectorProject=currentProject||orderedProjects()[0]?.id;const p=project(inspectorProject),e=otherEntry(state,inspectorProject,inspectorDate);const dateObj=parseDate(inspectorDate),weekday=new Intl.DateTimeFormat('zh-CN',{weekday:'short'}).format(dateObj);$('#inspector-date-title').innerHTML=`<span class=selected-day-number>${dateObj.getDate()}</span><span class=selected-day-context><strong>${dateObj.getMonth()+1}月</strong><small>${dateObj.getFullYear()} · ${weekday}</small></span>`;$('#inspector-date-title').setAttribute('aria-label',inspectorDate+' '+weekday);renderInspectorDayContext();$('#inspector-empty').hidden=!!p;$('#inspector-content').hidden=!p;$$('[data-date]').forEach(b=>b.classList.toggle('inspected',!reviewDeselected&&b.dataset.date===inspectorDate));if(!p)return;$('#inspector-project').innerHTML=projectOptions();$('#inspector-project').value=p.id;renderProjectPicker('inspector',inspectorDate);$('#inspector-kind').value=e?.kind||'none';$('#inspector-hours').value=e?.kind==='none'||!e?'':e.hours;$('#inspector-note').value=e?.note||'';$('#inspector-project-note').value=p.note||'';$('#inspector-project-note').dataset.noteHeightKey='inspector-project-note:'+p.id;refreshMarkdownEditors($('#month-inspector'),{context:p.id+'/'+inspectorDate});syncDuration('inspector');$('#inspector-status').textContent='';$('#inspector-daily-fields').hidden=inspectorTab!=='daily';$('#inspector-project-fields').hidden=inspectorTab!=='note';$('#inspector-daily-tab').classList.toggle('active',inspectorTab==='daily');$('#inspector-note-tab').classList.toggle('active',inspectorTab==='note');inspectorSaveStatus('已保存');renderInspectorProjectDeadlines(p);if(isDesktopHost())refineDesktopInspector(p)}
 async function switchInspector(id){if(!await leaveInspector()){$('#inspector-project').value=inspectorProject;return}inspectorProject=id;renderInspector(true)}
 $('#inspector-note-save').onclick=flushDrafts;$('#inspector-project').onchange=()=>switchInspector($('#inspector-project').value);$('#inspector-save').onclick=flushDrafts;$('#inspector-create-project').onclick=()=>openProject();
 for(const [id,tab] of [['inspector-daily-tab','daily'],['inspector-note-tab','note']])$('#'+id).onclick=async()=>{if(!await leaveInspector())return;inspectorTab=tab;renderInspector(true)};
@@ -901,7 +1026,7 @@ $('#project-sort').onchange=async()=>{const control=$('#project-sort'),value=con
 const PALETTE=PROJECT_PALETTE;
 function renderPalette(){const current=$('#project-color').value.toUpperCase();$('#project-palette').innerHTML=PALETTE.map((c,i)=>`<button type="button" data-palette="${c}" style="background:${c}" class="${c===current?'active':''}" aria-label="主题色 ${i+1}" aria-pressed="${c===current}"></button>`).join('');$$('[data-palette]').forEach(b=>b.onclick=()=>{$('#project-color').value=b.dataset.palette;renderPalette()})}
 $('#project-color').oninput=renderPalette;
-function renderProjectPicker(prefix,date){const entries=new Map(state.entries.filter(e=>e.date===date).map(e=>[e.projectId,e]));mountProjectSelect($('#'+prefix+'-project'),orderedProjects(),{groups:state.settings.projectGroups||[],entryFor:p=>entries.get(p.id),entryLabel:e=>e?entryLabel(e):''})}
+function renderProjectPicker(prefix,date){const entries=new Map(state.entries.filter(e=>e.date===date).map(e=>[e.projectId,e]));mountProjectSelect($('#'+prefix+'-project'),orderedProjects(),{groups:state.settings.projectGroups||[],pinnedIds:()=>new Set([...entries.values()].filter(e=>e.kind!=='none'&&(e.kind!=='hours'||e.hours>0)).map(e=>e.projectId)),entryFor:p=>entries.get(p.id),entryLabel:e=>e?entryLabel(e):''})}
 function setupDuration(prefix){const select=$('#'+prefix+'-kind'),hours=$('#'+prefix+'-hours'),label=$('#'+prefix+'-hours-label'),old=select.parentElement,container=document.createElement('div');container.className='duration-control';container.id=prefix+'-duration';select.insertAdjacentHTML('beforeend','<option value=none>未填时长</option>');old.before(container);container.append(select);old.remove();container.insertAdjacentHTML('afterbegin',prefix==='batch'?'<div class=duration-heading>其他已记时间</div>':'<div class=duration-heading><span>其他已记时间</span></div><div class=duration-timeline><span>时间线已记</span><strong>0<small>小时</small></strong></div>');container.insertAdjacentHTML('beforeend',`<div class="rough-choices" aria-label="概括投入">${KINDS.map(k=>`<button type="button" data-duration-kind="${k}">${k}</button>`).join('')}</div><div class="hour-choice"></div>`);container.querySelector('.hour-choice').append(label);label.hidden=false;label.firstChild.textContent='小时';const slider=document.createElement('input');slider.type='range';slider.min=0;slider.max=24;slider.step=.25;slider.value=hours.value;slider.id=prefix+'-slider';slider.setAttribute('aria-label','滑动选择小时');container.querySelector('.hour-choice').append(slider);const clear=document.createElement('button');clear.type='button';clear.className='clear-icon duration-clear';clear.id=prefix+'-clear-time';clear.textContent='×';clear.title='清除其他已记时间，保留时间线与备注';clear.setAttribute('aria-label','清除其他已记时间');container.append(clear);clear.onclick=()=>{const sel=$('#'+prefix+'-kind');if(sel.disabled)return;sel.value='none';hours.value='';sel.dispatchEvent(new Event('change',{bubbles:true}));sel.dispatchEvent(new Event('input',{bubbles:true}));syncDuration(prefix)};container.querySelectorAll('[data-duration-kind]').forEach(b=>b.onclick=()=>{const sel=$('#'+prefix+'-kind');if(sel.disabled)return;sel.value=b.dataset.durationKind;sel.dispatchEvent(new Event('change',{bubbles:true}));sel.dispatchEvent(new Event('input',{bubbles:true}));syncDuration(prefix)});function activate(){const sel=$('#'+prefix+'-kind'),changed=sel.value!=='hours';sel.value='hours';sel.dispatchEvent(new Event('change',{bubbles:true}));if(changed)sel.dispatchEvent(new Event('input',{bubbles:true}));syncDuration(prefix)}hours.addEventListener('focus',activate);hours.addEventListener('input',()=>{activate();slider.value=hours.value});slider.oninput=()=>{hours.value=slider.value;activate();hours.dispatchEvent(new Event('input',{bubbles:true}))};if(prefix==='inspector'||prefix==='record'&&isDesktopHost()){
  const editor=document.createElement('details');editor.className='inspector-time-editor';
  editor.innerHTML='<summary title="点击调整其他已记时间"><span>其他已记</span><strong>0<small>小时</small></strong></summary><div class="inspector-time-popover"></div>';
@@ -1008,7 +1133,7 @@ if(state){
  await new Promise(resolve=>{const timer=setTimeout(resolve,200);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(timer);resolve()}))});
  if(page==='review'){$('#year-calendar').scrollLeft=restoredView.scroll?.year??$('#year-calendar').scrollLeft;$('#month-calendar').scrollTop=restoredView.scroll?.month??$('#month-calendar').scrollTop}
  $('main').scrollTop=restoredView.scroll?.main||0;
- viewMemory.enable();rememberView();
+ viewMemory.enable();navigation.start();rememberView();
 }
 window.journalFlush=async()=>{if(!state)return true;const ok=window.journalQuitting||await flushDeadlineDraft()&&await flushDrafts()&&await automationUI.flush()&&await fetch('/api/auto/flush',{method:'POST'}).then(r=>r.ok);const viewSaved=await viewMemory.flush();if(!viewSaved){toast('界面偏好尚未保存，请重试关闭',true);return false}return ok};
 window.journalOpenTimelineDate=async (date,range=null)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return false;await setPage('auto');if(page!=='auto')return false;if(range&&(!Number.isInteger(range.start)||!Number.isInteger(range.end)||range.start<0||range.end>1440||range.start>=range.end))return false;return (await automationUI.openDate(date,range?{range}:{}))!==false};
@@ -1058,7 +1183,8 @@ setupDatePickers();setupMarkdownEditors();
 // Escape consumes one interaction layer, leaving saved records and drafts intact.
 document.addEventListener('keydown',e=>{
  if(e.key!=='Escape'||e.isComposing)return;
- if(document.querySelector('.note-image-viewer[open]')){e.stopImmediatePropagation();return}
+ const imageViewer=document.querySelector('.note-image-viewer[open]');
+ if(imageViewer){e.preventDefault();e.stopImmediatePropagation();imageViewer.close();return}
  const modal=document.querySelector('dialog[open]'),scope=modal||document;
  const menus=[...scope.querySelectorAll('details[open]:not(.fold-panel):not(.auto-project-types):not([data-ui-panel])')];
  const consume=()=>{e.preventDefault();e.stopImmediatePropagation()};

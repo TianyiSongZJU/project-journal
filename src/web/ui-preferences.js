@@ -1,7 +1,7 @@
 import './manual-colors.js';
 // Device-local presentation preferences. Never store editor contents or open menus here.
 const listKeys=new Set(['project-list','filter-project-list','record-project','inspector-project','dt-default-project','timeline-project','project-picker']);
-const flagKeys=new Set(['reviewPending','projectPending','inspectorPending','dayTasksPending','weeklyGoalsPending','rangeGrouped','deadlineCancelled','deadlineGrouped','reviewDone','reviewCompletedProjects','projectDone','projectEmptyRecords','inspectorDone','foldersGrouped','foldersCompleted','highlights','dayTasksDone','weeklyGoalsDone','monthDetails','monthDeadlines','monthProjects','monthWide']);
+const flagKeys=new Set(['reviewPending','projectPending','inspectorPending','dayTasksPending','weeklyGoalsPending','rangeGrouped','deadlineCancelled','deadlineGrouped','reviewDone','reviewCompletedProjects','projectDone','projectEmptyRecords','projectRecordOutline','inspectorDone','foldersGrouped','foldersCompleted','highlights','dayTasksDone','weeklyGoalsDone','monthDetails','monthDeadlines','monthProjects','monthWide']);
 const panelKeys=new Set(['year.distribution','year.rangeDeadlines','year.rangeWeekly','year.deadlines','year.weekly','project.deadlines','project.records','auto.advanced','auto.history']);
 const object=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:{};
 export const noteHeightRange={min:160,max:1200};
@@ -45,5 +45,5 @@ export function createUIPreferences(){
 export const uiPreferences=createUIPreferences();
 export function bindPreferencePanel(element,key,fallback=false){
  if(!element)return;element.dataset.uiPanel=key;element.ontoggle=null;element.open=uiPreferences.panel(key,fallback);
- element.ontoggle=()=>uiPreferences.setPanel(key,element.open);
+ element.ontoggle=()=>{if(!element.hasAttribute('data-empty'))uiPreferences.setPanel(key,element.open)};
 }

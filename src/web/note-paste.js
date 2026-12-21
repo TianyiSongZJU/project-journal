@@ -19,7 +19,7 @@ function textFromHTML(html) {
  return fragment.content.textContent.trim();
 }
 
-export function mountNotePaste(wrap, {isEditorTarget, sourceMode, focusEditor, pasteText, pasteHTML, upload}) {
+export function mountNotePaste(wrap, {isEditorTarget, sourceMode, richDiffers, focusEditor, pasteText, pasteHTML, upload}) {
  const menu = document.createElement('div');
  menu.className = 'note-paste-menu';
  menu.setAttribute('role', 'group');
@@ -59,9 +59,10 @@ export function mountNotePaste(wrap, {isEditorTarget, sourceMode, focusEditor, p
   const html = clipboard.getData('text/html');
   const plain = clipboard.getData('text/plain');
   const text = plain || textFromHTML(html);
+  dismiss();
   const choices = [];
   if (text) choices.push(['纯文本', () => pasteText(text)]);
-  if (html && text && !sourceMode()) choices.push(['保留格式', () => pasteHTML(html)]);
+  if (html && text && !sourceMode() && (!richDiffers || richDiffers(html,text))) choices.push(['保留格式', () => pasteHTML(html)]);
   if (files.length) choices.push(['图片', () => upload(files)]);
   if (!choices.length || choices.length === 1 && !files.length && plain) return;
 
@@ -79,9 +80,20 @@ export function mountNotePaste(wrap, {isEditorTarget, sourceMode, focusEditor, p
    button.onclick = () => { apply(); dismiss(); };
    menu.append(button);
   }
-  const viewportTop = wrap.closest('dialog,main')?.getBoundingClientRect().top ?? 0;
-  menu.style.top = Math.max(6, viewportTop + 6 - wrap.getBoundingClientRect().top) + 'px';
-  menu.hidden = false;
+  const selection=document.getSelection();
+  const range=selection?.rangeCount?selection.getRangeAt(0):null;
+  const anchor=range&&wrap.contains(range.startContainer)?range.getClientRects()[0]||range.getBoundingClientRect():null;
+  const caret=wrap.querySelector('.journal-note-caret:not([hidden])');
+  const rect=anchor?.height?anchor:caret?.getBoundingClientRect()||event.target.getBoundingClientRect();
+  menu.hidden=false;
+  const outer=wrap.getBoundingClientRect(),bounds=menu.getBoundingClientRect(),viewport=window.visualViewport;
+  const leftEdge=(viewport?.offsetLeft||0)+8,rightEdge=leftEdge+(viewport?.width||innerWidth)-16;
+  const topEdge=(viewport?.offsetTop||0)+8,bottomEdge=topEdge+(viewport?.height||innerHeight)-16;
+  const left=Math.max(leftEdge,Math.min(rightEdge-bounds.width,rect.left));
+  let top=rect.bottom+6;if(top+bounds.height>bottomEdge)top=rect.top-bounds.height-6;
+  menu.style.left=left-outer.left-wrap.clientLeft+wrap.scrollLeft+'px';
+  menu.style.right='auto';
+  menu.style.top=Math.max(topEdge,Math.min(bottomEdge-bounds.height,top))-outer.top-wrap.clientTop+wrap.scrollTop+'px';
   document.addEventListener('pointerdown', outside, true);
   cancelActivePaste = cancel;
   menu.firstElementChild.focus({preventScroll:true});

@@ -255,3 +255,30 @@ dialog.note-image-viewer{
 .note-image-tools button:nth-child(2){width:54px;font:500 12px/1 system-ui;font-variant-numeric:tabular-nums}
 .note-image-tools button:hover:not(:disabled){background:color-mix(in srgb,var(--green) 12%,transparent)}
 .note-image-tools svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+
+/* Latin headings use a text face whose capitals sit comfortably with Songti. */
+html :is(.markdown-live .milkdown .ProseMirror,.markdown-body) :is(h1,h2,h3,h4,h5,h6){font-family:Georgia,"Times New Roman",var(--serif)!important}
+.markdown-live .milkdown,.markdown-live .ProseMirror,
+.markdown-live .ProseMirror :is(p,h1,h2,h3,h4,h5,h6,blockquote,li,strong,em,code){cursor:text}
+:is(.markdown-live .milkdown .ProseMirror,.markdown-body) blockquote[data-journal-quotation=true]{
+ position:relative;border:0;padding:3px 0 3px 25px;margin:10px 0;color:color-mix(in srgb,var(--ink) 82%,var(--muted));
+ font-family:Georgia,var(--serif);font-style:normal;
+}
+html .markdown-live .milkdown .ProseMirror blockquote[data-journal-quotation=true]::before,
+.markdown-body blockquote[data-journal-quotation=true]::before{
+ content:'“';display:block;position:absolute;left:0;top:-5px;border:0;width:21px;height:auto;background:transparent;box-shadow:none;border-radius:0;
+ font:400 36px/1 Georgia,var(--serif);color:color-mix(in srgb,var(--green) 55%,var(--muted));pointer-events:none;
+}
+.markdown-live .ProseMirror blockquote[data-journal-quotation=true] p{font-family:Georgia,var(--serif);font-size:13px;line-height:1.6}
+
+.journal-heading-latin{position:relative;top:.055em;font-size:.96em}
+
+html .note-header.is-previewing .markdown-mode{visibility:hidden}
+html .note-header .note-preview-icon{display:none}
+html .note-header.is-previewing .note-header-title>.desktop-save-state:not([data-state=error]){display:none}
+html .note-header.is-previewing .desktop-save-state:not([data-state=error])+.note-preview-icon{
+ display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;color:inherit;
+}
+html .note-header .note-preview-icon svg{
+ width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;
+}

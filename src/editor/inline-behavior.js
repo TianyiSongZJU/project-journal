@@ -1,3 +1,5 @@
+import {$inputRule} from '@milkdown/kit/utils';
+import {InputRule} from '@milkdown/kit/prose/inputrules';
 import {addListDecorations,listFolding} from './list-folding.js';
 import {markArrow,withoutMark} from './mark-boundaries.js';
 import {nodeViewCtx,prosePluginsCtx} from '@milkdown/kit/core';
@@ -50,6 +52,10 @@ function formatMarker(view,pos,name,delimiter,inList){
 function decorations(state,focused){
  const result=[];
  addListDecorations(state,result);
+ state.doc.descendants((node,pos)=>{
+  if(node.type.name!=='heading')return;
+  node.forEach((child,offset)=>{if(child.isText)for(const match of child.text.matchAll(/[A-Za-z0-9]+(?:[ \u00a0][A-Za-z0-9]+)*/g))result.push(Decoration.inline(pos+1+offset+match.index,pos+1+offset+match.index+match[0].length,{class:'journal-heading-latin'}))});
+ });
  const {$from,empty}=state.selection;
  if(focused&&empty&&$from.parent.isTextblock){
   const parent=$from.parent,base=$from.start(),caret=$from.parentOffset;
@@ -82,3 +88,9 @@ export function configureInlineBehavior(ctx){
   const pos=event.key==='ArrowLeft'?$from.pos-node.nodeSize:$from.pos;view.journalMathEdge=event.key==='ArrowLeft'?'end':'start';view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc,pos)));return true;
  }}}),...plugins]);
 }
+
+export const arrowInput=$inputRule(()=>new InputRule(/(?:<->|->|<-|←>)$/, (state,match,start,end)=>{
+ const {$from}=state.selection;
+ if($from.parent.type.spec.code||$from.marks().some(mark=>mark.type.spec.code))return null;
+ return state.tr.insertText({'<->':'↔','->':'→','<-':'←','←>':'↔'}[match[0]],start,end);
+}));
