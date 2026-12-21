@@ -16,7 +16,7 @@ dialog{padding:22px;width:min(530px,calc(100vw - 28px));max-height:90vh;overflow
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 /* Precise form alignment and quiet, app-owned focus styling. */
 input:not([type=checkbox]):not([type=color]),select{height:34px;line-height:20px;vertical-align:middle}
-select{-webkit-appearance:none;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23758072' stroke-width='1.5'%3E%3Cpath d='m5 6 3 3 3-3'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center;padding-right:30px}
+select{-webkit-appearance:none;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%237b7b7b' stroke-width='1.5'%3E%3Cpath d='m5 6 3 3 3-3'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center;padding-right:30px}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--tone-line-99ac91,#99ac91);box-shadow:0 0 0 3px var(--tone-shadow-315c4612,#315c4612)}
 input[type=number]{-moz-appearance:textfield;appearance:textfield}input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .year-scroll,.month-scroll,main{scrollbar-gutter:auto}
@@ -1233,8 +1233,14 @@ button.inspector-due-row:focus-visible{outline:1px solid var(--green);outline-of
 #page-review .review-context-tools #review-more>summary.ui-action{width:25px;height:25px;min-height:25px;padding:4px;border-radius:6px}
 #page-review .review-context-tools #review-more>summary.ui-action>svg{width:16px;height:16px}
 
-/* Quiet shared surfaces use neutral ink rather than a cyan editor surface. */
-:root{--control-rest:color-mix(in srgb,#96a77c 16%,var(--panel));--control-hover:color-mix(in srgb,#96a77c 25%,var(--panel));--control-selected:color-mix(in srgb,#96a77c 35%,var(--panel));--control-ink:light-dark(#5b6e48,#b5c5a2)}
+/* Control surfaces share the active accent, including manual palette edits. */
+:root{
+ --control-ink:var(--green);
+ --control-tint:color-mix(in srgb,var(--green) 60%,var(--panel));
+ --control-rest:color-mix(in srgb,var(--control-tint) 16%,var(--panel));
+ --control-hover:color-mix(in srgb,var(--control-tint) 25%,var(--panel));
+ --control-selected:color-mix(in srgb,var(--control-tint) 35%,var(--panel));
+}
 .project-heading .project-title-row h2{display:inline-flex;align-items:center;gap:9px}
 .project-title-dot{display:block;width:8px;height:8px;border-radius:50%;background:var(--project-color);flex:none}
 .project-title-row>.project-group-badge,.project-title-row .project-status-menu>summary{box-sizing:border-box;height:24px;min-height:24px;padding:0 8px;border:0;border-radius:6px;background:var(--control-rest);color:var(--control-ink);box-shadow:none;font:500 11px/1.4 system-ui}
@@ -1550,18 +1556,17 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
 
 /* One soft pool of light spreads under the labels, without a hard ripple edge. */
 @property --dt-spread{syntax:"<percentage>";inherits:false;initial-value:0%}
+@property --dt-phase{syntax:"<angle>";inherits:false;initial-value:0deg}
+@property --dt-growth{syntax:"<number>";inherits:false;initial-value:1}
 @keyframes dt-sweep{
- from{--dt-spread:0%;opacity:1}
+ from{--dt-spread:0%;--dt-phase:0deg;--dt-growth:.64;opacity:1}
  30%{opacity:.96;animation-timing-function:cubic-bezier(.39,.04,.66,1)}
  52%{--dt-spread:100%}
- to{--dt-spread:100%;opacity:0}
+ to{--dt-spread:100%;--dt-phase:220deg;--dt-growth:1.95;opacity:0}
 }
 @media(prefers-reduced-motion:no-preference){
- .dt-allocation[data-sweep]::before{
-  --glow:rgb(255 255 255 / .98);
-  --warm:rgb(255 253 248 / .82);
-  --cool:rgb(224 238 255 / .57);
-  --veil:transparent;
+ .dt-allocation[data-sweep]::before,
+ html[data-highlights=on] .dt-allocation[data-sweep]::after{
   --origin:circle farthest-corner at var(--sweep-x) var(--sweep-y);
   /* Start the faint outer falloff at the pointer. Keep the white crest
      crossing the far corner at the same time as the softer edge widens. */
@@ -1570,6 +1575,13 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
   content:"";position:absolute;pointer-events:none;z-index:-1;
   inset:var(--sweep-top,0%) 0 var(--sweep-bottom,0%);
   border-radius:4px;
+  animation:dt-sweep var(--sweep-time) cubic-bezier(.18,0,.59,.5);
+ }
+ .dt-allocation[data-sweep]::before{
+  --glow:rgb(255 255 255 / .98);
+  --warm:rgb(255 253 248 / .70);
+  --cool:rgb(224 238 255 / .57);
+  --veil:transparent;
   background-image:
    radial-gradient(var(--origin),
     var(--warm) calc(var(--front) - 48%),
@@ -1580,18 +1592,98 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
     color-mix(in srgb,var(--cool) 8%,transparent) calc(var(--front) + 41%),
     transparent calc(var(--front) + 50%)),
    radial-gradient(var(--origin),transparent calc(var(--front) - 26%),var(--veil) calc(var(--front) + 18%));
-  /* Start at rest, then carry the light past the edge at near-constant speed. */
-  animation:dt-sweep var(--sweep-time) cubic-bezier(.18,0,.59,.5);
+ }
+ /* Reveal the reflections just behind the wave, sharing its final fade. */
+ html[data-highlights=on] .dt-allocation[data-sweep]::after{
+  --silver:rgb(78 111 140 / .23);
+  --shine:rgb(255 255 255 / .95);
+  --gold:rgb(249 217 166 / .26);
+  /* The wave clears the block first. Reflections keep spreading until invisible. */
+  --phase:calc(var(--sweep-seed,0deg) + var(--dt-phase));
+  --gold-growth:calc(.64 + (var(--dt-growth) - .64) * 1.15);
+  --dx:calc(6% * var(--dt-growth) * sin(var(--phase)));
+  --dy:calc(5% * var(--dt-growth) * cos(var(--phase)));
+  --x:var(--sweep-x);
+  --y:var(--sweep-y);
+  --trail:calc(var(--front) - 30%);
+  mask-image:radial-gradient(var(--origin),black calc(var(--trail) - 30%),transparent calc(var(--trail) + 16%));
+  background:
+   radial-gradient(ellipse calc(43% * var(--dt-growth)) calc(41% * var(--dt-growth)) at var(--x) var(--y),var(--shine) 5%,transparent),
+   radial-gradient(ellipse calc(66% * var(--gold-growth)) calc(52% * var(--gold-growth))
+    at calc(var(--x) + 24% * var(--gold-growth) * sin(var(--phase)))
+       calc(var(--y) + 20% * var(--gold-growth) * cos(var(--phase))),var(--gold),transparent),
+   radial-gradient(ellipse calc(52% * var(--dt-growth)) calc(59% * var(--dt-growth)) at calc(var(--x) - 4 * var(--dy)) calc(var(--y) + 4 * var(--dx)),var(--silver),transparent),
+   radial-gradient(ellipse farthest-corner at calc(var(--x) + var(--dx)) calc(var(--y) + var(--dy)),
+    transparent 4%,color-mix(in srgb,var(--silver) 58%,transparent) calc(48% * var(--dt-growth)),transparent calc(100% * var(--dt-growth)));
+ }
+ html[data-scheme=dark][data-highlights=on] .dt-allocation[data-sweep]::after{
+  --silver:rgb(4 20 38 / .33);
+  --shine:rgb(221 238 255 / .115);
+  --gold:rgb(255 220 165 / .07);
  }
  .dt-allocation[data-sweep=adopt]::before{
   --veil:color-mix(in srgb,var(--project-color) 6%,var(--tone-surface-fafbf5,#fafbf5));
  }
  html[data-scheme=dark] .dt-allocation[data-sweep]::before{
-  --glow:rgb(255 255 255 / .27);
-  --warm:rgb(255 246 238 / .165);
+  --glow:rgb(255 255 255 / .23);
+  --warm:rgb(255 246 238 / .135);
   --cool:rgb(194 220 255 / .12);
  }
  html[data-highlights=off] .dt-allocation[data-sweep]::before{
   --glow:transparent;--warm:transparent;--cool:transparent;
  }
+}
+
+/* Daily outline shares the project record header and the existing editor. */
+.outline-day{display:grid;grid-template-columns:80px minmax(0,1fr);column-gap:6px;align-items:start}
+.outline-day+.outline-day{margin-top:5px}
+.daily-outline li{margin-left:calc(var(--skipped,0) * 21px)}
+.daily-outline ul{list-style:none;margin:0;padding:0}
+.daily-outline ul ul{margin-left:11px;padding-left:9px;border-left:1px solid var(--line)}
+.daily-outline li>div{display:flex;align-items:flex-start;border-radius:6px}
+.daily-outline li>div:hover{background:var(--control-rest)}
+.daily-outline :is(.outline-title,.outline-marker){
+ border:0;box-shadow:none;background:transparent;color:var(--ink);padding:0;
+ margin:0;min-height:26px;font:400 12px/20px system-ui;text-align:left;
+}
+.daily-outline .outline-marker{display:grid;place-items:center;width:22px;height:26px;flex:none;color:var(--muted)}
+.daily-outline .outline-marker::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+.daily-outline button.outline-marker{color:var(--control-ink)}
+.daily-outline button.outline-marker:is(:hover,[aria-expanded=false])::before{box-shadow:0 0 0 4px var(--control-selected)}
+.daily-outline .outline-title{display:flex;align-items:baseline;gap:10px;flex:1;min-width:0;padding:3px 7px 3px 2px;overflow-wrap:anywhere}
+.daily-outline .outline-title span{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.daily-outline [data-outline-level="1"]>div>.outline-title{font-weight:600;font-size:13px}
+.daily-outline [data-outline-level="2"]>div>.outline-title{font-weight:500}
+.daily-outline time{
+ margin-top:4px;text-align:center;white-space:nowrap;font:500 11px/18px system-ui;
+ font-variant-numeric:tabular-nums;color:var(--control-ink);background:var(--control-rest);border-radius:5px;
+}
+.daily-outline time span{color:var(--muted);font-weight:400}
+
+.project-pinned:not(:last-child){padding-bottom:5px;margin-bottom:5px;border-bottom:1px solid var(--line)}
+
+/* Only the ticks in the existing left inset intercept the pointer. */
+.note-index{position:fixed;z-index:65;pointer-events:none}
+.note-index[hidden]{display:none}
+.index-rail{position:absolute;z-index:1;left:0;display:flex;flex-direction:column;align-items:flex-start;
+ padding-left:max(0px,calc(var(--rail) - var(--inset)/2 - 3px));
+ justify-content:space-around;width:var(--rail);color:#929594;opacity:.2;cursor:pointer;pointer-events:auto}
+.index-rail i{width:6px;height:1.5px;border-radius:2px;background:currentColor;pointer-events:none}
+.index-rail.active i{
+ width:calc(6px + 18px*var(--pull,0));
+ opacity:calc(.28 + .72*var(--pull,0));
+}
+.index-rail.active{color:var(--control-ink);opacity:1!important}
+.index-pages{position:absolute;inset:0 0 0 var(--rail);overflow:clip;padding:0 10px 0 24px;
+ border-radius:8px;background:color-mix(in srgb,var(--panel) 95%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+ visibility:hidden;pointer-events:none}
+.note-index.previewing .index-pages{visibility:visible}
+.index-pages>div{position:relative}
+.index-pages::after{content:"";position:absolute;inset:0;
+ background:linear-gradient(to bottom,var(--panel),transparent 16px,transparent calc(100% - 16px),var(--panel))}
+.index-pages .outline-day+.outline-day{margin-top:9px}
+.index-pages [aria-current=date] time{background:var(--control-selected)}
+.index-pages .outline-marker{color:var(--control-ink)}
+@media(prefers-reduced-motion:no-preference){
+ .index-rail{transition:opacity .11s,color .11s}
 }

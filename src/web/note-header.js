@@ -1,3 +1,4 @@
+import {toolbarIcon} from './toolbar-icons.js';
 export function mountNoteHeader(heading,actions,input){
  if(!heading)return null;
  heading.classList.add('markdown-heading','note-header');
@@ -16,4 +17,22 @@ export function mountNoteHeader(heading,actions,input){
  for(const button of heading.querySelectorAll('button:not(.markdown-mode button)'))button.classList.add('note-obsolete-action');
  for(const button of document.querySelectorAll(`[data-clear-note="${CSS.escape(input.id)}"]`))button.classList.add('note-obsolete-action');
  return status;
+}
+
+// Keep the real status, title and controls mounted so preview cannot reset them.
+export function setNotePreview(input,text){
+ const header=input.closest('.editor-label')?.querySelector('.note-header');
+ if(!header)return;
+ header.classList.toggle('is-previewing',!!text);
+ const label=header.querySelector('.note-header-label');
+ if(text){
+  if(!header.querySelector('.note-preview-icon')){
+   label.insertAdjacentHTML('beforebegin',`<span class="note-preview-icon" aria-hidden="true">${toolbarIcon('outline')}</span>`);
+  }
+  label.dataset.originalTitle=label.textContent;
+  label.textContent=text;
+ }else if(label.dataset.originalTitle!==undefined){
+  label.textContent=label.dataset.originalTitle;
+  delete label.dataset.originalTitle;
+ }
 }

@@ -13,6 +13,17 @@ const fs=require('fs'),os=require('os'),path=require('path'),crypto=require('cry
  assert.equal(await page.locator('#mode-weekly').count(),0);
  const trigger=page.locator('[data-open-week="2026-10-26"]');
  await trigger.evaluate(el=>el.click());await page.locator('#weekly-workspace').waitFor();
+ const checkWeekOutline=async selector=>{
+  const frame=await page.locator(selector).first().evaluate(el=>{
+   const style=getComputedStyle(el,'::after'),probe=document.createElement('span');
+   probe.style.color='var(--tone-line-a46d4d)';el.append(probe);
+   const daily=getComputedStyle(probe).color;probe.remove();
+   return {border:style.borderTopColor,daily,fill:style.backgroundColor};
+  });
+  assert.equal(frame.border,frame.daily);
+  assert.equal(frame.fill,'rgba(0, 0, 0, 0)');
+ };
+ await checkWeekOutline('.month-week.week-inspected');
  const selected=await page.locator('.week-inspected').getAttribute('data-week-start');
  assert.equal(await page.locator('#distribution-panel').getAttribute('data-week'),selected);assert.match(await page.locator('#distribution-period').textContent(),/2026.10.26.*2026.11.01/);assert.deepEqual((await page.locator('#distribution .distribution-head>.hint').allTextContents()).sort(),['2h','3h']);
  async function noteMetrics(selector,focus){const input=page.locator(selector);if(!await input.isVisible())await input.locator('xpath=ancestor::label').locator('.markdown-source-toggle').click();await input.evaluate((el,focus)=>focus?el.focus():el.blur(),focus);return input.evaluate(el=>{const style=getComputedStyle(el),label=el.closest('label'),heading=label.querySelector(':scope>span').getBoundingClientRect(),editor=label.querySelector('.markdown-editor').getBoundingClientRect();return {border:style.borderColor,shadow:style.boxShadow,radius:style.borderRadius,padding:style.padding,font:style.font,gap:editor.top-heading.bottom}})}
@@ -32,6 +43,7 @@ const fs=require('fs'),os=require('os'),path=require('path'),crypto=require('cry
  await page.locator(`[data-overview-week="${selected}"]`).click();
  assert(await page.locator('#weekly-workspace').isVisible());assert.equal(await page.locator('#weekly-title').inputValue(),'把研究思路理清楚');
  assert(await page.locator('.heat-grid.has-week-highlight').count());
+ await checkWeekOutline('.heat-grid.has-week-highlight');
  assert.equal(await page.locator(`[data-overview-week="${selected}"]`).getAttribute('aria-pressed'),'true');
  await page.locator(`#year-calendar [data-date="${selected}"]`).click();assert(await page.locator('#month-inspector').isVisible());assert(!await page.locator('#weekly-workspace').isVisible());assert.equal(await page.locator('.heat-grid.has-week-highlight').count(),0);
  const cell=page.locator(`#year-calendar [data-date="${selected}"]`),layoutBefore=await page.locator('.year-map').boundingBox();await cell.hover();const hover=page.locator('.year-week-hover');await hover.waitFor();assert.equal(await hover.getAttribute('data-week'),selected);assert.deepEqual(await page.locator('.year-map').boundingBox(),layoutBefore);const top1=(await hover.boundingBox()).y;await page.locator('#year-calendar [data-date="2026-11-01"]').hover();assert.equal((await hover.boundingBox()).y,top1);const centeredIcon=await hover.evaluate(el=>{const box=el.getBoundingClientRect(),svg=el.querySelector('svg'),r=svg.getBoundingClientRect();return {x:Math.abs(box.x+box.width/2-r.x-r.width/2),y:Math.abs(box.y+box.height/2-r.y-r.height/2),bottom:document.querySelector('.heat-grid').getBoundingClientRect().bottom,top:box.top}});assert(centeredIcon.x<.1&&centeredIcon.y<.1);assert.equal(centeredIcon.top-centeredIcon.bottom,6);await hover.hover();await hover.click();

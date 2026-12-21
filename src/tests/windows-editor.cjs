@@ -149,7 +149,7 @@ const {spawn}=require('node:child_process'),fs=require('node:fs'),os=require('no
   assert.ok(await page.locator('#project-deadline-panel .deadline-card-heading>button').first().evaluate(el=>el.getBoundingClientRect().width>200),'node names use the available row width');
   await page.locator('#project-show-done-deadlines').click();assert.equal(await page.locator('#project-deadline-panel .deadline-card:not([hidden])').count(),3);
   if(!await page.locator('#project-list [data-select-project="b"]').isVisible())await page.locator('#project-list .project-completed-toggle').click();
-  await page.locator('#project-list [data-select-project="b"]').click();assert.match(await page.locator('.win-deadline-empty').innerText(),/还没有/);assert.equal(await page.locator('#project-show-done-deadlines').isVisible(),false);
+  await page.locator('#project-list [data-select-project="b"]').click();assert.equal(await page.locator('#project-deadline-panel').evaluate(el=>el.open),false);assert.equal(await page.locator('#project-show-done-deadlines').isVisible(),false);
   await shot('project-deadlines-empty');
   for(const width of [1000,760]){await page.setViewportSize({width,height:1000});await page.waitForTimeout(100);assert.ok(await page.locator('#project-deadline-panel').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'deadline section fits');}
   await page.setViewportSize({width:1280,height:1000});await page.locator('[data-page="review"]').first().click();await page.locator('#mode-year').click();

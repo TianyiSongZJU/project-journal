@@ -10,6 +10,7 @@ const paths={
  close:'<path d="m6 6 12 12M6 18 18 6"/>',
  upload:'<path d="M12 17V4m-5 5 5-5 5 5M4 16v4h16v-4"/>',
  download:'<path d="M12 3v13m-5-5 5 5 5-5M4 16v4h16v-4"/>',
+ outline:'<path d="M3 5h2m4 0h12M4 10v9h4m-4-7h4m4 0h9m-9 7h7"/>',
  checklist:'<path d="m3 7 2 2 4-5m-6 12 2 2 4-5M12 7h9M12 16h9"/>',
  milestone:'<path d="M12 3v3m0 8v7M4 6h13l4 4-4 4H4z"/>',
  target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/>',

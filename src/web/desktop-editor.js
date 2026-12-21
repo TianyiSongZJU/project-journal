@@ -28,11 +28,6 @@ export function refineDesktopProject(project) {
   setChecklistToggle(toggle,{show:toggle.getAttribute('aria-pressed')==='true',count:info.done});
   const meta=summary.querySelector('.fold-meta');
   meta.textContent=info.pending?'待办 '+info.pending:'';
-  let empty=panel.querySelector('.win-deadline-empty');
-  if(!empty){empty=document.createElement('p');empty.className='win-deadline-empty';panel.querySelector('.fold-content').append(empty);}
-  panel.querySelector('.fold-content>.empty')?.remove();
-  empty.hidden=!!panel.querySelector('.deadline-card:not([hidden])');
-  empty.textContent=project.deadlines.length?'当前筛选下暂无节点':'还没有截止节点，为项目留一个重要日期。';
 }
 
 export function refineDesktopNodes(project) {

@@ -654,6 +654,16 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
   config.userContentController.add(self,name:"journalNative")
   webView=WKWebView(frame:.zero,configuration:config);webView.navigationDelegate=self;webView.uiDelegate=self
   window=NSWindow(contentRect:NSRect(x:0,y:0,width:1120,height:720),styleMask:[.titled,.closable,.miniaturizable,.resizable,.fullSizeContentView],backing:.buffered,defer:false);window.isReleasedWhenClosed=false;window.title="项目手记";window.titleVisibility = .hidden;window.titlebarAppearsTransparent = true;window.backgroundColor = .windowBackgroundColor;webView.underPageBackgroundColor = .windowBackgroundColor;window.minSize=NSSize(width:740,height:560);window.isMovable=true;window.isMovableByWindowBackground=true;window.delegate=self;window.contentView=webView;
+  // WebKit does not consistently forward extra mouse buttons to the page.
+  NSEvent.addLocalMonitorForEvents(matching:[.otherMouseDown,.otherMouseUp]) { [weak self] event in
+   guard let self, event.window === self.window, self.window.attachedSheet == nil,
+         event.buttonNumber == 3 || event.buttonNumber == 4 else { return event }
+   if event.type == .otherMouseDown {
+    let delta = event.buttonNumber == 3 ? -1 : 1
+    self.webView.evaluateJavaScript("window.journalNavigate?.(\(delta));void 0")
+   }
+   return nil
+  }
   let titleAccessory=NSTitlebarAccessoryViewController();titleAccessory.layoutAttribute = .left
   window.titlebarAppearsTransparent = true
   let titleView=JournalTitleContainer(frame:NSRect(x:0,y:0,width:165,height:38))

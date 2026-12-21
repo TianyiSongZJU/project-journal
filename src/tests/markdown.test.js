@@ -17,3 +17,16 @@ test('images links code and formulas preserve literal and hostile input safely',
 test('nested lists keep hierarchy and task indexes',()=>{
  const html=renderMarkdown('- parent\n  - [ ] child\n  - another\n- sibling',{interactive:true});assert.match(html,/<li>parent<ul>/);assert.match(html,/data-md-line="1"/);assert.match(html,/<\/ul><\/li><li>sibling/);
 });
+
+test('display quotations remain distinct from normal quotes and code',()=>{
+ const html=renderMarkdown('" 引文 **重点**\n" 第二行\n\n> 普通引用\n\n```text\n" 代码\n```');
+ assert.match(html,/<blockquote data-journal-quotation="true"><p>引文 <strong>重点<\/strong><br>第二行<\/p><\/blockquote>/);
+ assert.match(html,/<blockquote><p>普通引用<\/p><\/blockquote>/);
+ assert.match(html,/<pre><code>&quot; 代码<\/code><\/pre>/);
+ assert.equal(renderMarkdown('他说 " 原话'),'<p>他说 &quot; 原话</p>');
+});
+test('mixed headings align Latin runs without changing text or markup',()=>{
+ const html=renderMarkdown('# AI 之下，**行业** <script>');
+ assert.match(html,/<span class="journal-heading-latin">AI<\/span>/);
+ assert.match(html,/<strong>行业<\/strong>/);assert.match(html,/&lt;script&gt;/);assert.doesNotMatch(html,/<script>/);
+});

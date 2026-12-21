@@ -82,7 +82,9 @@ function createViewer(){
   x=e.clientX-drag.left;y=e.clientY-drag.top;render();
  };
  img.onlostpointercapture=()=>{drag=null;render()};
- dialog.onclose=()=>{drag=null;img.removeAttribute('src')};
+ dialog.addEventListener('cancel',event=>{event.preventDefault();event.stopPropagation();dialog.close()});
+ dialog.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();dialog.close()}});
+ dialog.onclose=()=>{drag=null};
  return source=>{
   img.src=source.currentSrc;
   img.alt=source.alt||'笔记图片';
