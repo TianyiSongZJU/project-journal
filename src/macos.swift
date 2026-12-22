@@ -5,6 +5,22 @@ import UniformTypeIdentifiers
 import CoreText
 import QuartzCore
 
+// Only sample on an explicit add action. Never forward unrelated clipboard text.
+func journalWorkCandidate(_ board:NSPasteboard)->[String:String] {
+ if #available(macOS 15.4,*),board.accessBehavior == .ask || board.accessBehavior == .alwaysDeny {return [:]}
+ let types=board.types ?? []
+ if types.contains(where:{$0.rawValue=="org.nspasteboard.ConcealedType" || $0.rawValue=="org.nspasteboard.TransientType"}) {return [:]}
+ if types.contains(.fileURL),let file=(board.readObjects(forClasses:[NSURL.self],options:[.urlReadingFileURLsOnly:true]) as? [URL])?.first {
+  return ["value":file.path,"kind":file.hasDirectoryPath ? "folder":"file"]
+ }
+ guard let raw=board.string(forType:.string) ?? board.string(forType:.URL),raw.utf8.count<=8192 else{return [:]}
+ let value=raw.trimmingCharacters(in:.whitespacesAndNewlines)
+ guard value.rangeOfCharacter(from:.newlines)==nil else{return [:]}
+ if value.hasPrefix("/") && FileManager.default.fileExists(atPath:value){return ["value":value]}
+ let link=#"(?i)^(?:https?://|codex://threads/|file:///)[^\s]+$|^\[[^\]]*\]\((?:https?://|codex://threads/|file:///)[^\s]+\)$"#
+ return value.range(of:link,options:.regularExpression) == nil ? [:]:["value":value]
+}
+
 // Device-local diagnostics: no project names, document paths, or activity content.
 final class JournalStartupTiming {
  let began=ProcessInfo.processInfo.systemUptime
@@ -854,6 +870,34 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
    let callbacks=self.launchCompletions;self.launchCompletions=[];callbacks.forEach{$0()}
   }
  }
+ private func openWorkLink(_ address:String, completion:@escaping(Bool)->Void){
+  let workspace=NSWorkspace.shared
+  if address.hasPrefix("/") {
+   let file=URL(fileURLWithPath:address).resolvingSymlinksInPath()
+   var directory:ObjCBool=false
+   guard FileManager.default.fileExists(atPath:file.path,isDirectory:&directory),
+         file.pathExtension.lowercased() != "app",
+         directory.boolValue || !FileManager.default.isExecutableFile(atPath:file.path),
+         !["command","workflow","scpt","applescript","terminal","webloc","inetloc","url","sh"].contains(file.pathExtension.lowercased())
+   else {completion(false);return}
+   completion(workspace.open(file));return
+  }
+  guard let url=URL(string:address),let scheme=url.scheme?.lowercased(),let host=url.host?.lowercased(),
+        ["https","http"].contains(scheme) || (scheme=="codex" && host=="threads") else {completion(false);return}
+  if host=="chatgpt.com" && url.pathComponents.contains("c") {
+   let ids=["com.openai.codex","com.openai.chat"]
+   if let client=ids.compactMap({workspace.urlForApplication(withBundleIdentifier:$0)}).first {
+    workspace.open([url],withApplicationAt:client,configuration:NSWorkspace.OpenConfiguration()){_,error in
+     // Launch Services replies on its own queue. WebKit and fallback UI belong on main.
+     DispatchQueue.main.async {
+      completion(error == nil || workspace.open(url))
+     }
+    }
+    return
+   }
+  }
+  completion(workspace.open(url))
+ }
  func userContentController(_ userContentController:WKUserContentController,didReceive message:WKScriptMessage){guard let body=message.body as?[String:Any],let action=body["action"]as?String else{return};let id=body["id"]as?String ?? "";func reply(_ result:[String:Any]){self.webView?.callAsyncJavaScript("window.journalNativeReply && window.journalNativeReply(id,result)",arguments:["id":id,"result":result],in:nil,in:.page,completionHandler:nil)}
   if action=="startupReady",message.webView === webView{
    guard !startupDocumentReady else{return};startupDocumentReady=true
@@ -877,6 +921,31 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
   }
   else if action=="headerRegions" {
    if let rects=body["rects"] as? [[String:Double]] {headerControlRects=rects.compactMap{r in guard let x=r["x"],let y=r["y"],let w=r["width"],let h=r["height"],w>0,h>0 else{return nil};return NSRect(x:x,y:y,width:w,height:h)};alignTitlebar()}
+  }
+  else if action=="workOpen" || action=="workChoose" || action=="workDrop" || action=="workClipboard" {
+   guard message.frameInfo.isMainFrame, message.webView === webView,
+         message.frameInfo.securityOrigin.host=="127.0.0.1",
+         message.frameInfo.securityOrigin.port==launchURL?.port else {reply(["ok":false]);return}
+   if action=="workClipboard" {
+    reply(journalWorkCandidate(.general))
+   } else if action=="workDrop" {
+    let board=NSPasteboard(name:.drag)
+    guard let file=(board.readObjects(forClasses:[NSURL.self],options:[.urlReadingFileURLsOnly:true]) as? [URL])?.first,file.lastPathComponent==body["name"] as? String else {reply([:]);return}
+    reply(["path":file.path,"kind":file.hasDirectoryPath ? "folder":"file"])
+   } else if action=="workChoose" {
+    let panel=NSOpenPanel()
+    panel.canChooseFiles=true
+    panel.canChooseDirectories=true
+    panel.prompt="选择"
+    if let initial=body["initial"] as? String,initial.hasPrefix("/"){panel.directoryURL=URL(fileURLWithPath:initial)}
+    panel.beginSheetModal(for:window){response in
+     guard response == .OK,let url=panel.url else {reply([:]);return}
+     reply(["path":url.path,"kind":url.hasDirectoryPath ? "folder":"file"])
+    }
+   } else {
+    guard let address=body["address"] as? String else {reply(["ok":false]);return}
+    openWorkLink(address){ok in reply(["ok":ok])}
+   }
   }
   else if action=="folders"{let panel=NSOpenPanel();panel.canChooseFiles=false;panel.canChooseDirectories=true;panel.allowsMultipleSelection = !(body["single"]as?Bool ?? false);panel.prompt=body["prompt"]as?String ?? "绑定资料夹";if let path=body["initial"]as?String,!path.isEmpty{panel.directoryURL=URL(fileURLWithPath:path)};panel.beginSheetModal(for:window){response in reply(["paths":response == .OK ? panel.urls.map{$0.path}:[]])}}
   else if action=="refreshDaySummary"{refreshDaySummary();schedulePendingSuggestions()}

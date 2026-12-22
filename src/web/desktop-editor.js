@@ -1,3 +1,4 @@
+import {workTrigger} from './work-links.js';
 import {setChecklistAvailability,setChecklistToggle} from './checklist-controls.js';
 import {priorityMatches} from './deadline-priority.js';
 // Reorganize existing controls in the native desktop presentation.
@@ -123,7 +124,7 @@ export function refineDesktopRecord(){
   let row=form.querySelector('.desktop-record-row');
   if(!row){
     row=document.createElement('div');row.className='inspector-project-row desktop-record-row';grid.before(row);
-    const label=$('#record-project').closest('label');label.classList.add('inspector-project-label');row.append(label);
+    const label=$('#record-project').closest('label');label.classList.add('inspector-project-label');row.append(label);row.insertAdjacentHTML('beforeend',workTrigger('record'));
     const date=$('#record-date'),dateLabel=date.closest('label');date.setAttribute('aria-label','记录日期');
     form.querySelector('.dialog-heading').insertBefore(date,form.querySelector('.close-dialog'));dateLabel.remove();
     const field=$('#record-note'),heading=field.closest('.editor-label').querySelector(':scope>span'),clear=form.querySelector('[data-clear-note="record-note"]');

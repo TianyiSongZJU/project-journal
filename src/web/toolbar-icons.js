@@ -1,5 +1,18 @@
 // Shared toolbar language: one optical size, rounded strokes and accessible labels.
+const stackedDocuments='<path transform="rotate(-12 10 13)" d="M8 5H5.5A1.5 1.5 0 0 0 4 6.5v12A1.5 1.5 0 0 0 5.5 20H14a1.5 1.5 0 0 0 1.5-1.5"/><g transform="rotate(9 15 10)"><path d="M10 2h7l4 4v10a1.5 1.5 0 0 1-1.5 1.5H10A1.5 1.5 0 0 1 8.5 16V3.5A1.5 1.5 0 0 1 10 2Z"/><path d="M17 2v4h4m-9 4h5m-5 3h3"/></g>';
 const paths={
+ work:'<rect x="8" y="8" width="13" height="12" rx="2.5"/><path d="M16 5V4H5a2 2 0 0 0-2 2v9h2m7-1h5m-2-2 2 2-2 2"/>',
+ workCopy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/>',
+ workTrash:'<path d="M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14m-8 4v6m4-6v6"/>',
+ workBack:'<path d="m15 5-7 7 7 7"/>',
+ workUp:'<path d="M12 20V4m-6 6 6-6 6 6"/>',
+ workDown:'<path d="M12 4v16m-6-6 6 6 6-6"/>',
+ workPin:'<path d="m15 3 6 6-3 1-4 5v4l-9-9h4l5-4zM9.5 14.5 4 20"/>',
+ workWeb:'<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
+ workChat:'<path d="M8 19 4 21l1-5a8 8 0 0 1-1-4C4 7 7 4 12 4s9 3 9 8-4 8-9 8zM8 10h9m-9 4h6"/>',
+ workCode:stackedDocuments,
+ workFile:'<path d="M5 5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM14 3v6h5M9 13h6m-6 4h4"/>',
+ link:'<path d="M9 15 7.5 16.5a3.5 3.5 0 0 1-5-5L5 9m10 0 1.5-1.5a3.5 3.5 0 0 1 5 5L19 15M8 12h8"/>',
  calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/>',
  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/>',
  palette:'<path d="M12 3a9 9 0 1 0 0 18c2 0 3-1.5 2-3s0-3 2-3h2c5 0 3-12-6-12Z"/><path d="M7 11h.5M10 7.5h.5m4.5 1h.5"/>',
@@ -17,6 +30,7 @@ const paths={
  flag:'<path d="M3.5 21V4c6-3 11.5 3 17.5 0v10c-6 3-11.5-3-17.5 0"/>',
  more:'<circle cx="6.5" cy="12" r="1.05" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.05" fill="currentColor" stroke="none"/><circle cx="17.5" cy="12" r="1.05" fill="currentColor" stroke="none"/>',
  plus:'<path d="M12 5v14M5 12h14"/>',
+ search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',
  groups:'<path d="m12 3-9 5 9 5 9-5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
  folder:'<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3z"/>',
  edit:'<path d="m5 15 11-11 4 4L9 19l-5 1zM14 6l4 4"/>',

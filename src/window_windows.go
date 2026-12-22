@@ -163,6 +163,8 @@ func runWindowUI(address string) {
 		return value
 	})
 	previous, _, _ = setProc.Call(uintptr(w.Window()), ^uintptr(3), hook)
+	w.Bind("journalWorkOpen", func(address string) bool { return windowsWorkOpen(uintptr(w.Window()), address) })
+	w.Bind("journalWorkFile", func(initial string) string { return windowsWorkFile(uintptr(w.Window()), initial) })
 	w.Bind("journalChooseFolder", func() []string { return windowsChooseFolder(uintptr(w.Window())) })
 	w.Bind("journalSetAppearance", func(dark bool) {
 		w.Dispatch(func() {

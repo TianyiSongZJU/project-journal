@@ -87,6 +87,9 @@ func changeLabel(before, after State) string {
 	for i, p := range after.Projects {
 		for _, q := range before.Projects {
 			if p.ID == q.ID {
+				if !jsonEqual(p.WorkLinks, q.WorkLinks) {
+					return projectDisplayName(p) + " · 工作入口"
+				}
 				if p.Note != q.Note {
 					return projectDisplayName(p) + " · 总体笔记"
 				}

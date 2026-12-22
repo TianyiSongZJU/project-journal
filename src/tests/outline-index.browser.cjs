@@ -41,8 +41,18 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   const panel=await page.locator('#month-inspector').boundingBox();
   assert(Math.abs(short.x+short.width/2-(panel.x+box.x)/2)<1);
   const originalLabel=await label.boundingBox();
-  await page.mouse.move(x,y);
+  await page.mouse.move(box.x+3,y);
   await page.locator('.note-index.previewing').waitFor();
+  await page.mouse.move(box.x+6,y);
+  assert.equal(await label.textContent(),'记录大纲');
+  await page.mouse.move(box.x+9,y);
+  assert.equal(await label.textContent(),'当日备注');
+  const left=(await rail.boundingBox()).x;
+  await page.mouse.move(left-3,y);
+  await page.locator('.note-index.previewing').waitFor();
+  await page.mouse.move(left-6,y);
+  assert.equal(await label.textContent(),'记录大纲');
+  await page.mouse.move(x,y);
   const first=await selected.getAttribute('datetime'),pos=await rail.boundingBox();
   assert(pos.x+pos.width<=box.x+1);
   assert.equal(await label.textContent(),'记录大纲');
@@ -86,7 +96,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.mouse.move(x,y);
   await page.locator('.note-index.previewing').waitFor();
   await page.mouse.wheel(0,-96);await page.waitForTimeout(200);
-  await page.mouse.click(x,y);
+  await page.mouse.click(box.x+3,y);
   const wait=d=>page.locator('#inspector-day-total[data-day-total="'+d+'"]').waitFor();
   await wait(date);await page.waitForTimeout(220);
   await editor.locator('.ProseMirror').focus();

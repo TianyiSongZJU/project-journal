@@ -9,7 +9,7 @@ export function setupOutlineIndex({read,jump}){
  document.body.append(host);
  const [rail,pages]=host.children,track=pages.firstElementChild;
  const note=document.getElementById('inspector-note');
- const pitch=8,reach=36;
+ const pitch=8,reach=36,entryMargin=4,holdMargin=7;
  const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
  let dates=[],first=0,index=-1,slots=0,offset=0,delay,center,top;
  function dismiss(){
@@ -66,6 +66,7 @@ export function setupOutlineIndex({read,jump}){
   Object.assign(host.style,{top:rect.top+'px',height:height+'px',left:(rect.left-width)+'px',width:(rect.width+width)+'px'});
   host.style.setProperty('--rail',width+'px');
   rail.style.setProperty('--inset',rect.inset+'px');
+  rail.style.setProperty('--hold-margin',holdMargin+'px');
   rail.style.height=slots*pitch+'px';
   rail.style.top=inset+'px';
   rail.innerHTML='<i></i>'.repeat(slots);
@@ -93,7 +94,9 @@ export function setupOutlineIndex({read,jump}){
   }
   const dx=Math.abs(x-center),dy=Math.max(top-y,y-top-slots*pitch,0);
   if(dx>reach||dy>reach)return close();
-  if(rail.contains(e.target)||(!dy&&dx<rail.offsetWidth/2)){
+  // A slightly wider release zone prevents small sideways movements closing the preview.
+  const margin=host.classList.contains('previewing')?holdMargin:entryMargin;
+  if(!dy&&dx<=rail.offsetWidth/2+margin){
    const next=first+slotAt(y);
    if(index<0||(e.movementY&&index!==next)){offset=0;show(next)}
   }else{
