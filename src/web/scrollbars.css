@@ -14,3 +14,19 @@ html :is(main,.year-scroll,.month-scroll,.tr-days,.month-project-rows),html:is(.
 html :is(main,.year-scroll,.month-scroll,.tr-days,.month-project-rows)::-webkit-scrollbar,html:is(.native-mac,.native-windows) :is(.dt-scroll,.month-inspector)::-webkit-scrollbar,html .month-view .review-analytics .fold-content::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
 /* Stop the vertical track above the shared resize handle, including source mode. */
 .markdown-editor.has-note-height>:is(.markdown-live,textarea)::-webkit-scrollbar-track:vertical{margin-bottom:calc(var(--grip-size) + var(--grip-inset))}
+
+/* Only overflowing lists need a separate track lane. Without a scrollbar the
+   original checkbox track, card inset and available text width stay intact. */
+html .scrollbar-safe-actions{min-width:0;scrollbar-gutter:auto;padding-inline-end:0}
+.scrollbar-safe-actions>*{min-width:0}
+html .scrollbar-safe-actions.is-overflowing{
+ --scrollbar-inline-inset:0px;
+ --scrollbar-edge-inset:4px;
+ scrollbar-gutter:stable;
+ margin-inline-end:calc(var(--scrollbar-edge-inset) - var(--checklist-pad-side,11px));
+ /* Header center is 12px from its edge; the checkbox radius is 6.5px.
+    Count the measured gutter once, including systems with overlay scrollbars. */
+ padding-inline-end:calc(var(--checklist-pad-top,9px) + 5.5px - var(--scrollbar-edge-inset) - var(--scrollbar-gutter-width,6px));
+}
+.scrollbar-safe-actions.is-overflowing>*>input[type=checkbox]{justify-self:end}
+.scrollbar-safe-actions::-webkit-scrollbar-track:vertical{margin-block:3px}

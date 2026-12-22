@@ -35,11 +35,18 @@ export function mountChecklistMenu(heading,controls,{before=null}={}){
   const summary=menu.querySelector('summary'),body=menu.querySelector('.checklist-menu-popover');
   summary.addEventListener('click',e=>e.stopPropagation());body.addEventListener('click',e=>e.stopPropagation());
   const close=()=>{menu.open=false};
-  menu.addEventListener('toggle',()=>{
-   if(!menu.open){if(typeof body.hidePopover==='function'&&body.matches(':popover-open'))body.hidePopover();return}
-   document.querySelectorAll('.checklist-menu[open]').forEach(other=>{if(other!==menu)other.open=false});
+  function place(){
    const r=summary.getBoundingClientRect(),width=Math.min(252,innerWidth-24),below=innerHeight-r.bottom-20,above=below<260&&r.top>below;
    Object.assign(body.style,{width:width+'px',left:Math.max(12,Math.min(innerWidth-width-12,r.right-width))+'px',top:above?'auto':r.bottom+7+'px',bottom:above?innerHeight-r.top+7+'px':'auto',maxHeight:Math.max(80,above?r.top-20:below)+'px'});
+  }
+  // Filtering may change a centered dialog's height and move its header.
+  const dialog=heading.closest('dialog');
+  const observer=dialog&&new ResizeObserver(()=>{if(!menu.isConnected)observer.disconnect();else if(menu.open)place()});
+  menu.addEventListener('toggle',()=>{
+   if(menu.open)observer?.observe(dialog);else observer?.disconnect();
+   if(!menu.open){if(typeof body.hidePopover==='function'&&body.matches(':popover-open'))body.hidePopover();return}
+   document.querySelectorAll('.checklist-menu[open]').forEach(other=>{if(other!==menu)other.open=false});
+   place();
    if(typeof body.showPopover==='function'&&!body.matches(':popover-open'))body.showPopover();
   });
   menu.addEventListener('keydown',e=>{if(e.key==='Escape'&&menu.open){e.preventDefault();e.stopPropagation();close();summary.focus()}});
@@ -63,17 +70,18 @@ export function mountChecklistMenu(heading,controls,{before=null}={}){
  function section(kind,title){
   let section=body.querySelector('[data-menu-section="'+kind+'"]');if(section)return section;
   section=document.createElement('section');section.dataset.menuSection=kind;section.className='checklist-option-section';const label=document.createElement('span');label.className='checklist-option-label';label.textContent=title;section.append(label);
-  const order=['priority','mode','visibility','scope'],next=[...body.children].find(el=>order.indexOf(el.dataset.menuSection)>order.indexOf(kind));body.insertBefore(section,next||null);return section;
+  const order=['priority','mode','visibility','scope'],next=order.includes(kind)&&[...body.children].find(el=>order.indexOf(el.dataset.menuSection)>order.indexOf(kind));body.insertBefore(section,next||null);return section;
  }
  for(const control of controls){
   if(menu._entries.some(entry=>entry.control===control)||body.contains(control))continue;
   const priority=control.matches('select')||!!control.querySelector('select');
-  const kind=priority?'priority':['deadline-by-group','project-record-outline'].includes(control.id)?'mode':control.id==='include-completed-projects'?'scope':'visibility';
-  const host=section(kind,{priority:'优先级',mode:'显示方式',scope:'项目',visibility:pendingScope(heading)?(pendingScope(heading).key==='weeklyGoalsPending'?'目标筛选':'节点筛选'):'显示内容'}[kind]);
+  const kind=priority?'priority':control.dataset.choiceLabels||['deadline-by-group','project-record-outline'].includes(control.id)?'mode':control.id==='include-completed-projects'?'scope':'visibility';
+  const group=control.dataset.toggleGroup;
+  const host=group?section(group,control.dataset.toggleLabel):section(kind,control.dataset.choiceTitle||{priority:'优先级',mode:'显示方式',scope:'项目',visibility:pendingScope(heading)?(pendingScope(heading).key==='weeklyGoalsPending'?'目标筛选':'节点筛选'):'显示内容'}[kind]);
   if(kind==='visibility'){let toggles=host.querySelector('.checklist-option-toggles');if(!toggles){toggles=document.createElement('div');toggles.className='checklist-option-toggles';host.append(toggles)}toggles.append(control);continue}
   control.hidden=true;const backing=document.createElement('span');backing.className='checklist-backing-control';backing.hidden=true;backing.style.setProperty('display','none','important');backing.append(control);host.append(backing);
-  const segment=document.createElement('div');segment.className='checklist-option-segments'+(kind==='priority'?' is-multiple':'');segment.setAttribute('role','group');segment.setAttribute('aria-label',{priority:'优先级',mode:'排列方式',scope:'项目范围'}[kind]);host.append(segment);
-  const labels=kind==='priority'?['高','中','低']:kind==='mode'?(control.id==='project-record-outline'?['摘要','大纲']:['项目','分组']):['进行中','全部'];
+  const segment=document.createElement('div');segment.className='checklist-option-segments'+(kind==='priority'?' is-multiple':'');segment.setAttribute('role','group');segment.setAttribute('aria-label',control.dataset.choiceTitle||{priority:'优先级',mode:'排列方式',scope:'项目范围'}[kind]);host.append(segment);
+  const labels=control.dataset.choiceLabels?.split('|')||(kind==='priority'?['高','中','低']:kind==='mode'?(control.id==='project-record-outline'?['摘要','大纲']:['项目','分组']):['进行中','全部']);
   const buttons=labels.map((label,index)=>{const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset.option=kind;button.dataset.value=kind==='priority'?label:String(!!index);segment.append(button);
    button.onclick=e=>{e.preventDefault();e.stopPropagation();if(kind==='priority'){
     const select=control.matches('select')?control:control.querySelector('select');if(!select)return;select.value=label;select.dispatchEvent(new Event('change',{bubbles:true}));

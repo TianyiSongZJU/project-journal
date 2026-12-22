@@ -1,0 +1,106 @@
+html body .inspector-project-row button.ui-action.work-trigger {
+ display:inline-grid;place-items:center;flex:none;box-sizing:border-box;
+ width:30px;height:30px;min-height:30px;padding:0!important;
+ background:transparent!important;border:0!important;box-shadow:none!important;color:var(--muted)
+}
+html body .inspector-project-row button.ui-action.work-trigger:hover,html body .inspector-project-row button.ui-action.work-trigger:focus-visible{
+ background:color-mix(in srgb,var(--ink) 5%,transparent)!important;color:var(--green)
+}
+html body .inspector-project-row .work-trigger{margin-inline:-3px -2px}
+html body .inspector-project-row :is(#inspector-picker,#record-picker,.shared-project-picker)>summary{padding-right:2px!important}
+.inspector-project-row .picker-chevron{font-size:0;line-height:0;padding-left:3px;display:flex;align-items:center;justify-content:center;width:12px;height:16px}
+.inspector-project-row .picker-chevron::before{content:"";width:4px;height:4px;margin-top:-2px;transform:rotate(45deg);border:solid currentColor;border-width:0 1.4px 1.4px 0}
+html body button.work-trigger>svg{width:18px;height:18px;stroke-width:1.25}
+#page-projects .project-heading-actions button.work-trigger>svg{stroke-width:1.6}
+#work-links,#work-editor {
+ --wl-hover:color-mix(in srgb,var(--green) 8%,var(--panel));
+ --wl-soft:color-mix(in srgb,var(--ink) 5%,var(--panel));
+ background:var(--panel);color:var(--ink);padding:12px 14px;
+ width:min(492px,96vw);max-height:86vh;overflow:auto;font-size:12px;
+ border:1px solid var(--line);border-radius:15px;text-align:left
+}
+#work-links:focus,#work-editor:focus{outline:none}
+#work-links[open],#work-editor[open]{display:flex;flex-direction:column;gap:4px}
+#work-links.wl-quick {position:fixed;inset:auto;margin:0;width:min(344px,95vw);border-radius:14px;padding:11px 12px 9px;gap:4px;box-shadow:0 9px 28px #0002,0 1px 4px #0001}
+#work-links.wl-quick::backdrop{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
+:is(#work-links,#work-editor) :is(header,footer,.wl-find,.wl-row,.wl-open){display:flex;align-items:center;gap:8px}
+#work-links header {gap:4px;padding:0 0 8px;border-bottom:1px solid var(--line)}
+#work-links header strong {display:flex;align-items:center;gap:6px;margin-left:4px;font-size:14px;white-space:nowrap;font-weight:600;color:var(--green)}
+#work-links header.wl-heading button.ui-action[data-action=close]{color:var(--green)}
+#work-links header.wl-heading button.ui-action[data-action=search]{margin-left:auto}
+#work-links .wl-inline-search~.checklist-menu{margin-left:0}
+#work-links header input.wl-inline-search[type=search]{flex:1;min-width:0;width:0;min-height:28px;height:28px;padding:0 7px;border:0;border-radius:7px;background:var(--wl-soft);font-size:11px}
+#work-links header .wl-inline-search[hidden]{display:none}
+#work-links.wl-quick header.wl-heading {padding-inline:3px 2px;padding-bottom:8px}
+#work-links header strong svg{width:19px;height:19px;stroke-width:1.6}
+#work-links header.wl-heading{padding:0 2px 7px;gap:2px}
+#work-links header.wl-heading :is(button.ui-action,.checklist-menu>summary){display:grid;place-items:center;width:28px!important;height:28px;min-height:28px!important;padding:0!important;color:var(--muted);margin:0;border-radius:6px}
+#work-links header.wl-heading :is(button.ui-action,.checklist-menu>summary):hover{color:var(--green);background:var(--wl-hover)!important}
+#work-links header.wl-heading button.ui-action svg{width:17px;height:17px;stroke-width:1.45}
+#work-editor form header input[name=title]{font:550 14px/20px system-ui;min-width:0;min-height:0;height:28px;padding:4px 0;caret-color:var(--green);background:transparent;border:0;outline:none;box-shadow:none;color:var(--ink);border-radius:0}
+#work-editor form header input[name=title]::placeholder{font-weight:450;color:var(--muted);opacity:1}
+#work-editor form header{gap:4px;border:0;padding:0;margin-bottom:-4px}
+#work-links header>span {margin-left:5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:is(#work-links,#work-editor) button:not(.primary){border:none;box-shadow:none;background:transparent;color:var(--ink);font:inherit;min-height:0;margin:0}
+:is(#work-links,#work-editor) button:not(.primary):hover,#work-links .wl-row:is(:hover,:focus-within,.wl-drop){background:color-mix(in srgb,var(--green) 5%,var(--panel))}
+:is(#work-links,#work-editor) button.ui-action{flex:none;width:30px;height:30px;padding:6px;color:var(--muted)}
+#work-links button[data-action=add]{color:var(--green);margin-left:3px}
+:is(#work-links,#work-editor) svg{display:block;width:17px;height:17px;flex:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;fill:none}
+:is(#work-links,#work-editor) input:not([type=checkbox]),#work-editor textarea{min-width:0;flex:1;font-size:12px;min-height:32px;padding:6px 9px}
+#work-editor textarea{resize:vertical;min-height:68px;max-height:26vh;line-height:1.6;font-family:inherit}
+#work-links .checklist-menu{margin:0 0 0 auto}
+#work-links button[data-action=close]:last-child:not(.checklist-menu ~ *){margin-left:auto}
+#work-links .wl-filtered summary{color:var(--green);background:var(--wl-hover)!important}
+#work-links .wl-filtered summary::after{display:block!important;content:""!important;position:absolute;right:1px;top:1px;width:4px;height:4px;background:currentColor;border-radius:50%}
+#work-links .checklist-menu summary svg{width:16px;height:16px}
+#work-links .wl-list{max-height:51vh;overflow-y:auto;overscroll-behavior:contain;min-height:0}
+#work-links.wl-quick .wl-list{max-height:min(310px,50vh)}
+#work-links .wl-row{align-items:flex-start;border-radius:9px;gap:1px;padding:1px 2px}
+#work-links .wl-open{min-width:0;flex:1;text-align:left;align-items:flex-start;line-height:18px;padding:6px;gap:8px;background:transparent;border-radius:7px}
+#work-links .wl-open .wl-kind{margin-left:-4px;font:inherit;font-family:"Avenir Next","Segoe UI",system-ui,sans-serif;font-weight:700;letter-spacing:-.02em;color:color-mix(in srgb,var(--ink) 68%,var(--muted))}
+#work-links .wl-open svg{margin-top:1px;color:var(--green);stroke-width:1.45;width:16px;height:16px}
+#work-links .wl-name{min-width:0;flex:1;font-weight:500}
+#work-links :is(.wl-name>span,.wl-name small){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:is(#work-links,#work-editor) :is(small,.wl-empty){font-size:11px;color:var(--muted);font-weight:400}
+#work-links .wl-name>span{display:block}
+#work-links .wl-name small{display:block;margin-top:2px;line-height:1.55}
+#work-links.wl-full .wl-name small{display:-webkit-box;white-space:pre-line;overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+#work-links .wl-pin{display:grid;place-items:center;width:26px;height:30px;flex:none}
+#work-links .wl-pin svg{width:14px;height:14px;color:var(--muted)}
+#work-links .wl-row button[data-action=edit]{opacity:0}
+#work-links .wl-row:is(:hover,:focus-within) button[data-action=edit]{opacity:1}
+#work-links .wl-row button[data-action=menu]{color:var(--muted)}
+#work-links.wl-quick{padding-bottom:6px}
+#work-links .wl-row .wl-open:hover{background:transparent}
+#work-links .wl-row.wl-drop{box-shadow:inset 2px 0 var(--green)}
+#work-links .wl-empty{text-align:center;padding:22px 0}
+#work-links hr{border:0;border-top:1px solid var(--line);margin:5px 6px}
+#work-links .wl-fold{width:100%;text-align:left;padding:8px;background:var(--wl-soft);color:var(--muted);font-size:11px}
+#work-links .wl-fold ~ .wl-row .wl-name{color:var(--muted)}
+#work-links .wl-menu{position:absolute;right:12px;max-height:calc(100vh - 16px);min-width:142px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:5px;box-shadow:0 5px 22px #0002;z-index:2}
+#work-links .wl-menu svg{height:15px;width:15px}
+#work-links .wl-menu button{display:flex;align-items:center;gap:9px;width:100%;text-align:left;padding:7px 10px;border-radius:6px}
+#work-links .wl-menu button[data-action=remove],:is(#work-links,#work-editor) .wl-error{color:var(--danger,#b54c3c)}
+:is(#work-links,#work-editor) .wl-error:empty,:is(#work-links,#work-editor) .wl-info:empty{display:none}
+#work-editor{position:fixed;inset:auto;margin:0;width:min(372px,94vw)}
+#work-editor::backdrop{background:rgb(0 0 0/.06);backdrop-filter:none;-webkit-backdrop-filter:none}
+#work-editor form header button[data-action=close]{color:var(--green);margin-right:-5px}
+#work-editor form button[data-action=back]{margin-left:auto;padding:6px 10px;color:var(--green)}
+#work-editor form{display:grid;grid-template-columns:minmax(0,1fr);gap:11px;margin:0;padding:0}
+#work-editor form>:is(label,.wl-location){display:grid;min-width:0;gap:4px;margin:0;padding:0;font-size:12px;line-height:17px;color:var(--ink)}
+#work-editor form label[for=wl-address]{display:flex;margin:0;line-height:17px;font-size:12px;color:var(--ink);align-items:baseline;justify-content:space-between;gap:8px}
+#work-editor form .wl-info{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#work-editor form :is(input,textarea){width:100%;box-sizing:border-box;margin:0}
+#work-editor form :is(input,textarea)::placeholder{color:var(--muted);opacity:.8}
+#work-editor form textarea{min-height:54px;height:56px}
+#work-editor .wl-address{display:flex;align-items:center;min-height:38px;background:var(--wl-soft);padding-right:3px;border-radius:8px}
+#work-editor .wl-address:focus-within{box-shadow:0 0 0 1px color-mix(in srgb,var(--green) 55%,transparent)}
+#work-editor .wl-address input{background:transparent;border-color:transparent;box-shadow:none;outline:none}
+#work-editor .wl-address button[hidden]{display:none}
+#work-editor .wl-roots{display:grid;gap:3px;max-height:135px;overflow:auto;padding:5px;background:var(--wl-soft);border-radius:7px}
+#work-editor .wl-roots strong{font-size:11px;color:var(--muted);padding:3px 6px}
+#work-editor .wl-roots button{display:flex;gap:5px;padding:4px 6px;overflow-wrap:anywhere;text-align:left}
+#work-editor footer{justify-content:space-between;border-top:1px solid var(--line);padding-top:10px}
+#work-editor form footer label{margin:0;font-size:12px;display:flex;align-items:center;gap:6px;flex-direction:row}
+#work-editor form input[type=checkbox]{width:14px;height:14px;accent-color:var(--green)}
+@media(max-width:560px){#work-links.wl-full{padding:12px}}

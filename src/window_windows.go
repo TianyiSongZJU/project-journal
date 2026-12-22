@@ -214,6 +214,8 @@ func runWindowUI(address string) {
 	w.Bind("journalTrayQuitReady", func() {
 		user32.NewProc("SetPropW").Call(hwnd, uintptr(unsafe.Pointer(winstr(windowsTrayQuitReadyProperty))), 1)
 	})
+	w.Bind("journalWorkOpen", func(address string) bool { return windowsWorkOpen(uintptr(w.Window()), address) })
+	w.Bind("journalWorkFile", func(initial string) string { return windowsWorkFile(uintptr(w.Window()), initial) })
 	w.Bind("journalChooseFolder", func() []string { return windowsChooseFolder(uintptr(w.Window())) })
 	w.Bind("journalSetAppearance", func(dark bool) {
 		w.Dispatch(func() {

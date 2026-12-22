@@ -1668,6 +1668,7 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
 .index-rail{position:absolute;z-index:1;left:0;display:flex;flex-direction:column;align-items:flex-start;
  padding-left:max(0px,calc(var(--rail) - var(--inset)/2 - 3px));
  justify-content:space-around;width:var(--rail);color:#929594;opacity:.2;cursor:pointer;pointer-events:auto}
+.note-index.previewing .index-rail::before{content:"";position:absolute;inset:0 calc(-1 * var(--hold-margin))}
 .index-rail i{width:6px;height:1.5px;border-radius:2px;background:currentColor;pointer-events:none}
 .index-rail.active i{
  width:calc(6px + 18px*var(--pull,0));

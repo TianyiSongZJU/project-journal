@@ -189,6 +189,31 @@ func mergeItems(current, incoming State) []mergeItem {
 				items[len(items)-1].Context = "同一项目 · " + id
 			}
 		}
+		if hasA && hasB && !jsonEqual(a.WorkLinks, b.WorkLinks) {
+			describe := func(list []WorkLink) []mergeField {
+				var out []mergeField
+				for _, l := range list {
+					label := l.Name
+					if l.Done {
+						label += " · 已完成"
+					} else if l.Pinned {
+						label += " · 置顶"
+					}
+					value := l.Address
+					if l.Root != "" {
+						value = l.Root + "/" + value
+					}
+					if l.Note != "" {
+						value += "\n备注：" + l.Note
+					}
+					out = append(out, field(label, value))
+				}
+				return out
+			}
+			add("workLinks/"+id, "工作入口", projectDisplayName(a), describe(a.WorkLinks), describe(b.WorkLinks), func(d *mergeDraft) {
+				d.state.Projects[d.projects[id]].WorkLinks = b.WorkLinks
+			}, nil, "使用副本中的工作入口及排序。")
+		}
 		if a.Note != b.Note {
 			var before, after []mergeField
 			if a.Note != "" {

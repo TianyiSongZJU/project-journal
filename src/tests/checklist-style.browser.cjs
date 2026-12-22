@@ -15,8 +15,17 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.evaluate(async()=>{const e=await(await fetch('/api/state')).json();e.state.projects=[{id:'p1',name:'论文研究',color:'#315c46',note:'',deadlines:[{id:'legacy',name:'最终论文修改',date:'2026-12-05',priority:'低',done:true,note:'除基金外'},{id:'same',name:'梳理问题与方法',date:'2026-12-05',priority:'低',done:true,completedDate:'2026-12-05'},{id:'late',name:'整理实验',date:'2026-12-05',priority:'低',done:true,completedDate:'2026-12-07'},{id:'cancelled',name:'暂缓实验',date:'2026-12-05',priority:'低',done:false,cancelled:true,cancelReason:'计划调整'},{id:'high',name:'中期汇报',date:'2026-12-05',priority:'高',done:true},{id:'cancel-high',name:'汇报取消',date:'2026-12-05',priority:'高',cancelled:true,done:false}]}];e.state.entries=[];e.state.weekly={'2026-11-30':{title:'本周研究',note:'',goals:[{id:'g',text:'整理材料',done:true}]}};const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(e)});if(!r.ok)throw Error(await r.text())});
   await page.reload();await page.waitForFunction(()=>window.journalViewReady);
   await page.locator('#mode-year').click();await page.locator('.heat-day[data-date="2026-12-05"]').click();
+  const settle=async()=>{
+   await page.mouse.move(0,0);
+   await page.evaluate(async()=>{await new Promise(requestAnimationFrame);await Promise.allSettled([...document.querySelectorAll('.checklist-menu button')].flatMap(b=>b.getAnimations().map(a=>a.finished)))});
+  };
   const style=el=>{const c=getComputedStyle(el);return Object.fromEntries(['height','minHeight','padding','borderWidth','borderRadius','backgroundColor','color','fontSize','fontFamily','fontWeight','lineHeight','boxShadow'].map(k=>[k,c[k]]))};
+  const showFilters=async control=>{
+   const menu=control.locator('xpath=ancestor::details[contains(@class,"checklist-menu")][1]');
+   if(!await menu.evaluate(el=>el.open))await menu.locator('summary').click();
+  };
   const done=page.locator('#inspector-tasks-show-done'),cancel=page.locator('#inspector-task-panel [data-show-cancelled-deadlines]');
+  await showFilters(done);
   if(await done.getAttribute('aria-pressed')!=='true')await done.click();if(await cancel.getAttribute('aria-pressed')!=='true')await cancel.click();
   assert.equal(await page.locator('.daily-task[data-task-id="legacy"] .task-result').count(),0);
   assert.equal(await page.locator('.daily-task[data-task-id="same"] .task-result').count(),0);
@@ -29,15 +38,15 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.match(await page.locator('.daily-task[data-task-id="legacy"]').innerText(),/备注：除基金外/);
   for(const scheme of ['light','dark']){
    await page.evaluate(scheme=>JournalAppearance.apply({scheme,accent:'fern'}),scheme);
-   assert.deepEqual(await done.evaluate(style),await cancel.evaluate(style),'daily active toggle styles '+scheme);
+   await settle();assert.deepEqual(await done.evaluate(style),await cancel.evaluate(style),'daily active toggle styles '+scheme);
    if(process.env.JOURNAL_DATE_SCREENSHOTS){fs.mkdirSync(process.env.JOURNAL_DATE_SCREENSHOTS,{recursive:true});await page.locator('#inspector-task-panel').screenshot({path:path.join(process.env.JOURNAL_DATE_SCREENSHOTS,'daily-'+scheme+'.png')})}
-   await done.click();await cancel.click();assert.deepEqual(await done.evaluate(style),await cancel.evaluate(style),'daily inactive toggle styles '+scheme);
+   await done.click();await cancel.click();await settle();assert.deepEqual(await done.evaluate(style),await cancel.evaluate(style),'daily inactive toggle styles '+scheme);
    await done.click();await cancel.click();
   }
-  await page.locator('#inspector-show-done-deadlines').click();await page.mouse.move(0,0);
+  await showFilters(page.locator('#inspector-show-done-deadlines'));await page.locator('#inspector-show-done-deadlines').click();await settle();
   assert.deepEqual(await page.locator('#inspector-show-done-deadlines').evaluate(style),await page.locator('#windows-project-nodes [data-show-cancelled-deadlines]').evaluate(style),'inspector node toggle styles');
   await page.locator('[data-page="projects"]').click();await page.locator('[data-select-project="p1"]').click();
-  await page.locator('#project-show-done-deadlines').click();await page.mouse.move(0,0);
+  await showFilters(page.locator('#project-show-done-deadlines'));await page.locator('#project-show-done-deadlines').click();await settle();
   const projectDone=page.locator('#project-show-done-deadlines'),projectCancel=page.locator('#project-deadline-panel [data-show-cancelled-deadlines]');
   assert.deepEqual(await projectDone.evaluate(style),await projectCancel.evaluate(style),'project toggle styles');
   const d=await projectDone.boundingBox(),c=await projectCancel.boundingBox(),a=await page.locator('#new-deadline').boundingBox();assert(d.x+d.width<=c.x&&c.x+c.width<=a.x,'project actions stay grouped and ordered');
@@ -46,10 +55,10 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   const expectedActive=await projectDone.evaluate(style);
   await page.locator('[data-page="review"]').click();await page.locator('#mode-year').click();
   await page.locator('#deadline-panel').evaluate(el=>el.open=true);
-  const reviewDone=page.locator('#show-done-deadlines');if(await reviewDone.getAttribute('aria-pressed')!=='true')await reviewDone.click();await page.mouse.move(0,0);
+  const reviewDone=page.locator('#show-done-deadlines');await showFilters(reviewDone);if(await reviewDone.getAttribute('aria-pressed')!=='true')await reviewDone.click();await settle();
   assert.deepEqual(await reviewDone.evaluate(style),await page.locator('#deadline-panel [data-show-cancelled-deadlines]').evaluate(style),'overview toggle styles');
   await page.locator('#mode-month').click();await page.locator('[data-open-week="2026-11-30"]').evaluate(el=>el.click());
-  const weeklyDone=page.locator('.weekly-show-done');if(await weeklyDone.getAttribute('aria-pressed')!=='true')await weeklyDone.click();await page.mouse.move(0,0);
+  const weeklyDone=page.locator('.weekly-show-done');await showFilters(weeklyDone);if(await weeklyDone.getAttribute('aria-pressed')!=='true')await weeklyDone.click();await settle();
   assert.deepEqual(await weeklyDone.evaluate(style),expectedActive,'weekly uses the same visibility control');
   assert.deepEqual(errors,[]);console.log('PASS consistent active/inactive completion/cancellation controls across daily, inspector and project views in both themes; compact task rows preserve notes and late-completion details');
  }finally{if(browser)await browser.close();if(server.exitCode===null){server.kill();await new Promise(r=>server.once('exit',r))}fs.rmSync(dir,{recursive:true,force:true})}

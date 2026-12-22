@@ -32,7 +32,20 @@ import (
 //go:embed web/*
 var assets embed.FS
 
+type WorkLink struct {
+	Note    string `json:"note,omitempty"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Address string `json:"address"`
+	Root    string `json:"root,omitempty"`
+	Kind    string `json:"kind,omitempty"`
+	Pinned  bool   `json:"pinned,omitempty"`
+	Done    bool   `json:"done,omitempty"`
+	Added   int64  `json:"added"`
+}
+
 type Project struct {
+	WorkLinks []WorkLink `json:"workLinks,omitempty"`
 	Group     string     `json:"group,omitempty"`
 	ID        string     `json:"id"`
 	CreatedAt string     `json:"createdAt,omitempty"`
@@ -212,6 +225,16 @@ func validate(s State) error {
 			return errors.New("项目名称、颜色或编号无效")
 		}
 		ids[p.ID] = true
+		links := map[string]bool{}
+		for _, l := range p.WorkLinks {
+			if len(l.Note) > 8000 {
+				return errors.New("工作入口备注过长")
+			}
+			if !validID.MatchString(l.ID) || links[l.ID] || strings.TrimSpace(l.Name) == "" || len(l.Name) > 800 || l.Address == "" || len(l.Address) > 32768 || len(l.Root) > 1024 || strings.ContainsAny(l.Address, "\x00\r\n") {
+				return errors.New("工作入口名称、地址或编号无效")
+			}
+			links[l.ID] = true
+		}
 		for _, d := range p.Deadlines {
 			if !validID.MatchString(d.ID) || ds[d.ID] || strings.TrimSpace(d.Name) == "" || !validDate(d.Date) || (d.Priority != "高" && d.Priority != "中" && d.Priority != "低") {
 				return errors.New("截止节点的名称、日期、编号或优先级无效")
