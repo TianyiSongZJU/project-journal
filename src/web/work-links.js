@@ -170,9 +170,10 @@ export function setupWorkLinks({project,save,automation,esc,confirmAction,memory
    return '<div class="wl-row" data-id="'+esc(i.id)+'" draggable="'+canDrag+'">'+
     '<button class="wl-open" data-action="open" title="'+esc(details)+'">'+toolbarIcon(icon)+
     (icon==='workChat'||icon==='workCode'?'<small class="wl-kind">'+(i.kind==='code'?'work':'chat')+'</small>':'')+
-    '<span class="wl-name"><span>'+esc(i.name)+'</span>'+(i.note?'<small>'+esc(i.note)+'</small>':'')+'</span>'+
-    (i.pinned&&!i.done?'<span class="wl-pin" aria-label="已置顶">'+toolbarIcon('workPin')+'</span>':'')+'</button>'+
-    (full?button('edit','edit','编辑入口'):'')+button('menu','more','更多操作')+'</div>';
+    '<span class="wl-name"><span>'+esc(i.name)+'</span>'+(i.note?'<small>'+esc(i.note)+'</small>':'')+'</span></button>'+
+    (full?button('edit','edit','编辑入口'):'')+
+    (i.pinned&&!i.done?'<span class="wl-pin" aria-label="已置顶">'+toolbarIcon('workPin')+'</span>':'')+
+    button('menu','more','更多操作')+'</div>';
   }
   $('.wl-list').innerHTML=visible.length?pins.map(row).join('')+(pins.length&&active.length?'<hr>':'')+active.map(row).join('')+
    (done.length?'<button class="wl-fold" data-action="fold" aria-expanded="'+show+'">'+(show?'⌄':'›')+'　已完成　'+done.length+'</button>'+(show?done.map(row).join(''):''):''):
