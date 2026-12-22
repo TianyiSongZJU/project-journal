@@ -15,7 +15,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   page.on('pageerror',e=>console.error(e.message));
   await page.evaluate(async()=>{
    const e=await(await fetch('/api/state')).json();
-   e.state.projects=[{id:'p',name:'科研进展',color:'#799b98',note:'',deadlines:[]}];
+   e.state.projects=[{id:'p',name:'科研进展',color:'#799b98',note:'',deadlines:[]},{id:'q',name:'另一个项目',color:'#799b98',note:'',deadlines:[],workLinks:[{id:'ref',kind:'web',name:'Other',address:'https://example.org/',added:1}]}];
    e.state.entries=Array.from({length:99},(_,i)=>({
     projectId:'p',date:new Date(Date.UTC(2026,11,8-i)).toISOString().slice(0,10),
     kind:'hours',hours:1,note:i%3===1?'仅正文':i%3===2?'# 实验设计\n## 整理数据\n### 对照组':'# 阶段汇报\n## 调整实验对比图\n# 下一步计划'
@@ -93,6 +93,14 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await click('fold');await modal.locator('.wl-row').last().locator('[data-action=menu]').click();await click('done');
   await modal.locator('.wl-fold').waitFor({state:'hidden'});
   await modal.locator('.checklist-menu summary').click();
+  const toggleNotes=modal.getByText('显示备注',{exact:true});
+  await toggleNotes.waitFor();
+  const heights=await modal.locator('.checklist-menu-popover button:visible').evaluateAll(buttons=>buttons.map(b=>b.offsetHeight));
+  assert.equal(new Set(heights).size,1,heights.join(','));
+  await toggleNotes.click();
+  assert.equal(await modal.locator('.wl-name small').count(),0);
+  await toggleNotes.click();
+  assert.equal(await modal.locator('.wl-name small').count(),1);
   await modal.locator('[data-kind=chat]').click();
   await page.waitForFunction(()=>{
    const menu=document.querySelector('#work-links .checklist-menu'),button=menu.querySelector('summary').getBoundingClientRect(),panel=menu.querySelector('.checklist-menu-popover').getBoundingClientRect();
@@ -118,7 +126,49 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.setViewportSize({width:940,height:710});
   assert.equal(await modal.evaluate(d=>d.scrollWidth<=d.clientWidth),true);
   await page.keyboard.press('Escape');
+  const source=page.locator('#project-note'),rich=source.locator('..').locator('.markdown-live .milkdown>.ProseMirror');
+  await rich.click();await page.keyboard.type('@');
+  const suggest=page.locator('.work-suggest');
+  await suggest.waitFor();
+  await page.keyboard.press('Escape');
+  await suggest.waitFor({state:'hidden'});
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('@');
+  assert.equal(await suggest.getByText('Other').count(),0);
+  await suggest.getByText('全部项目').click();
+  await page.keyboard.type('oth');
+  await suggest.getByText('Other').click();
+  const chip=rich.locator('.work-mention');
+  await chip.waitFor();
+  assert.equal(await chip.getAttribute('contenteditable'),'false');
+  await page.keyboard.type(' @');
+  await page.keyboard.insertText('研究');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(()=>document.querySelector('#project-note').value.includes('#journal-work/p/'));
+  const raw=await source.inputValue();
+  assert(raw.includes('[@](#journal-work/q/ref)')&&!raw.includes('Other'),raw);
+  const code=page.locator('#project-detail .markdown-source-toggle');
+  await code.click();await code.click();
+  await chip.first().waitFor();
+  assert.equal(await chip.count(),2);
+  await page.evaluate(()=>{window.journalWorkOpen=async url=>{window.openedWorkURL=url;return true}});
+  await chip.first().click();
+  assert.equal(await page.evaluate(()=>window.openedWorkURL),'https://example.org/');
+  await page.click('[data-work=project]');await click('menu');await click('edit');
+  await title.fill('改名后');await editor.locator('[type=submit]').click();
+  await modal.getByText('改名后',{exact:true}).waitFor();
+  await page.keyboard.press('Escape');
+  await rich.locator('.work-mention').getByText('改名后').waitFor();
+  assert.equal(await source.inputValue(),raw);
+  await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.click('[data-page=projects]');await page.click('[data-select-project=p]');
+  await chip.getByText('改名后').waitFor();
+  assert.equal(await chip.count(),2);
   await page.click('#project-add-record');
+  const daily=page.locator('#record-note').locator('..').locator('.markdown-live .milkdown>.ProseMirror');
+  await daily.click();await page.keyboard.type('@');
+  await suggest.getByText('改名后').click();
+  await daily.locator('.work-mention').getByText('改名后').waitFor();
   await page.click('[data-work=record]');
   assert.equal(await entries.count(),3);
   await page.evaluate(()=>{window.journalWorkOpen=async url=>{window.openedWorkURL=url;return true}});

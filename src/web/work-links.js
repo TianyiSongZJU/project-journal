@@ -1,3 +1,4 @@
+import {setupMentions} from './work-mentions.js';
 import {mountChecklistMenu} from './checklist-controls.js';
 import {toolbarIcon} from './toolbar-icons.js';
 
@@ -53,7 +54,7 @@ export function resolveWorkAddress(item,roots){
 export function workTrigger(scope,pid=""){
  return '<button type="button" class="ui-action work-trigger" data-pid="'+pid+'" data-work="'+scope+'" title="工作入口" aria-label="工作入口" aria-haspopup="dialog">'+toolbarIcon('work')+'</button>';
 }
-export function setupWorkLinks({project,save,automation,esc,confirmAction,memory,remember}){
+export function setupWorkLinks({project,projects,projectId,toast,save,automation,esc,confirmAction,memory,remember}){
  const dialog=document.createElement('dialog');
  dialog.id='work-links';dialog.tabIndex=-1;dialog.setAttribute('aria-label','工作入口');document.body.append(dialog);
  const $=s=>dialog.querySelector(s);
@@ -102,8 +103,8 @@ export function setupWorkLinks({project,save,automation,esc,confirmAction,memory
   const controls=Object.entries(types).map(([kind,[name]])=>{
    const b=document.createElement('button');
    b.type='button';b.textContent=name;b.dataset.kind=kind;
-   b.dataset.toggleGroup=['chat','code'].includes(kind)?'conversation':'resource';
-   b.dataset.toggleLabel=b.dataset.toggleGroup==='conversation'?'对话':'资源';
+   b.dataset.toggleGroup='types';
+   b.dataset.toggleLabel='入口类型';
    b.onclick=()=>{
     if(filters.has(kind))filters.delete(kind);else filters.add(kind);
     if(filters.size===controls.length)filters.clear();
@@ -121,7 +122,16 @@ export function setupWorkLinks({project,save,automation,esc,confirmAction,memory
    sort.setAttribute('aria-pressed',String(memory.recent));
    remember();rows();
   };
-  const picker=mountChecklistMenu($('header'),[sort,...controls],{before:$('[data-action=add]')});
+  const notes=document.createElement('button');
+  notes.type='button';notes.textContent='显示备注';
+  notes.dataset.toggleGroup='notes';notes.dataset.toggleLabel='列表显示';
+  notes.setAttribute('aria-pressed',String(memory.notes));
+  notes.onclick=()=>{
+   memory.notes=!memory.notes;
+   notes.setAttribute('aria-pressed',String(memory.notes));
+   remember();rows();
+  };
+  const picker=mountChecklistMenu($('header'),[sort,...controls,notes],{before:$('[data-action=add]')});
   const summary=picker.querySelector('summary');
   function paint(){
    summary.title=filters.size?'排序与筛选 · '+controls.filter(b=>filters.has(b.dataset.kind)).map(b=>b.textContent).join('、'):'排序与筛选';
@@ -170,7 +180,7 @@ export function setupWorkLinks({project,save,automation,esc,confirmAction,memory
    return '<div class="wl-row" data-id="'+esc(i.id)+'" draggable="'+canDrag+'">'+
     '<button class="wl-open" data-action="open" title="'+esc(details)+'">'+toolbarIcon(icon)+
     (icon==='workChat'||icon==='workCode'?'<small class="wl-kind">'+(i.kind==='code'?'work':'chat')+'</small>':'')+
-    '<span class="wl-name"><span>'+esc(i.name)+'</span>'+(i.note?'<small>'+esc(i.note)+'</small>':'')+'</span></button>'+
+    '<span class="wl-name"><span>'+esc(i.name)+'</span>'+(memory.notes&&i.note?'<small>'+esc(i.note)+'</small>':'')+'</span></button>'+
     (full?button('edit','edit','编辑入口'):'')+
     (i.pinned&&!i.done?'<span class="wl-pin" aria-label="已置顶">'+toolbarIcon('workPin')+'</span>':'')+
     button('menu','more','更多操作')+'</div>';
@@ -293,18 +303,26 @@ export function setupWorkLinks({project,save,automation,esc,confirmAction,memory
   menu.style.top=Math.max(6,Math.min(d.height-menu.offsetHeight-8,r.bottom-d.top))+'px';
   menu.querySelector('button').focus({preventScroll:true});
  }
- async function open(item){
-  const address=addressOf(item),parsed=address&&parseWorkAddress(address,item.kind);
-  if(!parsed)return error('地址无效或找不到绑定资料夹，请编辑入口');
+ setupMentions({projects,projectId,
+  icon:item=>isProjectLink(item.address)?'workCode':types[item.kind]?.[1]||'workWeb',
+  open:(owner,item)=>open(item,owner)
+ });
+ async function open(item,owner){
+  const fail=msg=>owner?toast(msg,true):error(msg);
+  if(!item)return fail('工作入口已删除或暂不可用');
+  const address=resolveWorkAddress(item,automation.workRoots(owner||pid)),parsed=address&&parseWorkAddress(address,item.kind);
+  if(!parsed)return fail('地址无效或找不到绑定资料夹，请编辑入口');
   let ok;
-  if(window.journalWorkOpen)ok=await window.journalWorkOpen(parsed.address);
-  else{
-   const res=await automation.native('workOpen',{address:parsed.address});
-   if(res.unsupported&&['web','chat'].includes(parsed.kind)){window.open(parsed.address,'_blank','noopener,noreferrer');ok=true}
-   else ok=res.ok;
-  }
-  if(!ok)return error('无法打开，请检查地址、文件权限或客户端是否可用');
-  memory.opened[item.id]=Date.now();remember();dialog.close();
+  try{
+   if(window.journalWorkOpen)ok=await window.journalWorkOpen(parsed.address);
+   else{
+    const res=await automation.native('workOpen',{address:parsed.address});
+    if(res.unsupported&&['web','chat'].includes(parsed.kind)){window.open(parsed.address,'_blank','noopener,noreferrer');ok=true}
+    else ok=res.ok;
+   }
+  }catch{ok=false}
+  if(!ok)return fail('无法打开，请检查地址、文件权限或客户端是否可用');
+  memory.opened[item.id]=Date.now();remember();if(!owner)dialog.close();
  }
  dialog.addEventListener('scroll',e=>{if(e.target!==menu)closeMenu()},true);
  window.addEventListener('resize',closeMenu);

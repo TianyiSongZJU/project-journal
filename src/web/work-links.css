@@ -25,7 +25,7 @@ html body button.work-trigger>svg{width:18px;height:18px;stroke-width:1.25}
 #work-links.wl-quick::backdrop{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
 :is(#work-links,#work-editor) :is(header,footer,.wl-find,.wl-row,.wl-open){display:flex;align-items:center;gap:8px}
 #work-links header {gap:4px;padding:0 0 8px;border-bottom:1px solid var(--line)}
-#work-links header strong {display:flex;align-items:center;gap:6px;margin-left:4px;font-size:14px;white-space:nowrap;font-weight:600;color:var(--green)}
+#work-links header strong {display:flex;align-items:center;gap:6px;margin-left:4px;font-size:inherit;white-space:nowrap;font-weight:600;color:var(--green)}
 #work-links header.wl-heading button.ui-action[data-action=close]{color:var(--green)}
 #work-links header.wl-heading button.ui-action[data-action=search]{margin-left:auto}
 #work-links .wl-inline-search~.checklist-menu{margin-left:0}
@@ -57,9 +57,9 @@ html body button.work-trigger>svg{width:18px;height:18px;stroke-width:1.25}
 #work-links.wl-quick .wl-list{max-height:min(310px,50vh)}
 #work-links .wl-row{align-items:flex-start;border-radius:9px;gap:1px;padding:1px 2px}
 #work-links .wl-open{min-width:0;flex:1;text-align:left;align-items:flex-start;line-height:18px;padding:6px;gap:8px;background:transparent;border-radius:7px}
-#work-links .wl-open .wl-kind{margin-left:-4px;font:inherit;font-family:"Avenir Next","Segoe UI",system-ui,sans-serif;font-weight:700;letter-spacing:-.02em;color:color-mix(in srgb,var(--ink) 68%,var(--muted))}
+#work-links .wl-open .wl-kind{align-self:baseline;margin-left:-4px;font:inherit;font-family:"Avenir Next","Segoe UI",system-ui,sans-serif;font-weight:700;letter-spacing:-.02em;color:color-mix(in srgb,var(--ink) 30%,var(--muted))}
 #work-links .wl-open svg{margin-top:1px;color:var(--green);stroke-width:1.45;width:16px;height:16px}
-#work-links .wl-name{min-width:0;flex:1;font-weight:500}
+#work-links .wl-name{align-self:baseline;min-width:0;flex:1;font-weight:500}
 #work-links :is(.wl-name>span,.wl-name small){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 :is(#work-links,#work-editor) :is(small,.wl-empty){font-size:11px;color:var(--muted);font-weight:400}
 #work-links .wl-name>span{display:block}
@@ -104,3 +104,29 @@ html body button.work-trigger>svg{width:18px;height:18px;stroke-width:1.25}
 #work-editor form footer label{margin:0;font-size:12px;display:flex;align-items:center;gap:6px;flex-direction:row}
 #work-editor form input[type=checkbox]{width:14px;height:14px;accent-color:var(--green)}
 @media(max-width:560px){#work-links.wl-full{padding:12px}}
+
+/* One type group, with conversations and resources on consecutive lines. */
+#work-links .checklist-menu .checklist-option-section{padding:6px 0;align-items:start!important}
+#work-links .checklist-option-label{line-height:28px}
+#work-links .checklist-menu .checklist-option-toggles{display:flex!important;flex-wrap:wrap;justify-content:flex-end;width:146px!important}
+#work-links .checklist-menu .checklist-option-toggles>button{width:auto!important;padding:0 6px!important;height:28px!important;min-height:28px!important}
+#work-links .checklist-option-toggles>button:is([data-kind=chat],[data-kind=code]){min-width:65px}
+#work-links .checklist-menu .checklist-option-segments{padding:0;gap:3px}
+#work-links .checklist-menu .checklist-option-segments>button{height:28px!important;min-height:28px!important}
+#work-links .checklist-option-section[data-menu-section=notes]{border-top:1px solid var(--line);padding-top:10px;margin-top:4px}
+
+.ProseMirror .work-mention{display:inline-flex;align-items:center;gap:4px;max-width:min(100%,26em);vertical-align:middle;line-height:1.5;padding:0 .42em;margin:0 .1em;border-radius:5px;color:var(--green);background:color-mix(in srgb,var(--green) 10%,var(--panel));font:500 .95em/1.55 system-ui;cursor:pointer}
+.ProseMirror .work-mention>span,.work-suggest :is(span,small){white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:inherit}
+.ProseMirror .work-mention:is(:hover,:focus-visible,.ProseMirror-selectednode){background:color-mix(in srgb,var(--green) 19%,var(--panel));outline:1px solid color-mix(in srgb,var(--green) 30%,transparent)}
+.ProseMirror .work-mention.missing{color:var(--muted);text-decoration:line-through}
+.ProseMirror .work-mention svg,.work-suggest svg{width:1.15em;height:1.15em;stroke:currentColor;stroke-width:1.6;fill:none;flex:none;stroke-linecap:round;stroke-linejoin:round}
+.work-suggest{position:fixed;inset:auto;margin:0;box-sizing:border-box;width:min(300px,96vw);padding:6px;max-height:260px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:11px;box-shadow:0 6px 24px #0002;font:12px/1.5 system-ui;z-index:13000}
+.work-suggest:popover-open{display:flex;flex-direction:column}
+.work-suggest header,.work-suggest button{display:flex;align-items:center;gap:7px;padding:5px 7px}
+.work-suggest header{justify-content:space-between;color:var(--green)}
+.work-suggest button{min-height:0;box-shadow:none;border:0;border-radius:6px;background:transparent;font:inherit;color:var(--ink);text-align:left}
+.work-suggest header button{font-size:11px;padding:3px 7px;color:var(--muted)}
+.work-suggest button:is(.selected,:hover,[aria-pressed=true]){color:var(--green);background:color-mix(in srgb,var(--green) 11%,var(--panel))}
+.work-results{position:relative;overflow:auto;overscroll-behavior:contain;color:var(--muted)}
+.work-results button{width:100%}
+.work-results small{margin-left:auto;max-width:42%;color:var(--muted);font-size:11px}

@@ -1,3 +1,4 @@
+import {workMentions} from './work-mentions.js';
 
 // Source segmentation remains available for Markdown source helpers.
 // Live editing is handled by the bundled ProseMirror editor below.
@@ -12,6 +13,6 @@ export function markdownBlocks(source){
 }
 export function createLiveMarkdown(input,container){
  let controller=null,destroyed=false,focusRequested=false;
- const ready=import('./vendor/markdown-editor.js').then(({createRichMarkdown})=>{if(destroyed)return;controller=createRichMarkdown(input,container);return controller.ready.then(()=>{if(focusRequested&&!container.hidden)controller.focus()})});
+ const ready=import('./vendor/markdown-editor.js').then(({createRichMarkdown})=>{if(destroyed)return;controller=createRichMarkdown(input,container,workMentions);return controller.ready.then(()=>{if(focusRequested&&!container.hidden)controller.focus()})});
  return {ready,pasteHasDifference(html,text){return controller?.pasteHasDifference(html,text)??true},insertTable(rows,columns){return controller?.insertTable(rows,columns)},tableActions(cell){return controller?.tableActions(cell)??[]},refresh(){controller?.refresh()},reset(paintNow=true){controller?.reset(paintNow)},commit(options){controller?.commit(options)},focus(){focusRequested=true;if(controller)controller.focus()},selection(){return controller?.selection()||{start:input.value.length,end:input.value.length}},insert(text,start,end){controller?.insert(text,start,end)},rewrite(marker,text){return controller?.rewrite(marker,text)||false},destroy(){destroyed=true;controller?.destroy()},get view(){return controller?.view}};
 }
