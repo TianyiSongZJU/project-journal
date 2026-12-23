@@ -2,8 +2,6 @@ package main
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
 	"testing"
 )
 
@@ -18,11 +16,10 @@ func TestWindowsChatGPTLinkRouting(t *testing.T) {
 			t.Fatal(u)
 		}
 	}
-	root := t.TempDir()
-	t.Setenv("LOCALAPPDATA", root)
-	alias := filepath.Join(root, "Microsoft", "WindowsApps", "chatgpt-desktop.exe")
-	os.MkdirAll(filepath.Dir(alias), 0700)
-	os.WriteFile(alias, []byte("fixture"), 0600)
+	originalID := windowsChatGPTClient
+	t.Cleanup(func() { windowsChatGPTClient = originalID })
+	alias := "C:\\Program Files\\WindowsApps\\Test\\app\\ChatGPT.exe"
+	windowsChatGPTClient = func() (string, error) { return alias, nil }
 	original := windowsStartChatGPT
 	t.Cleanup(func() { windowsStartChatGPT = original })
 	address := "https://chatgpt.com/c/abc?name=hello%20world&x=1"

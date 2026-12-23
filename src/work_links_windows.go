@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"golang.org/x/sys/windows"
 	"net/url"
 	"os"
 	"os/exec"
@@ -73,20 +75,52 @@ func windowsChatGPTURL(address string) bool {
 	u, e := url.Parse(address)
 	return e == nil && u.User == nil && strings.EqualFold(u.Hostname(), "chatgpt.com") && u.Port() == "" && (u.Scheme == "https" || u.Scheme == "http")
 }
-func windowsLaunchChatGPT(address string) bool {
-	base := os.Getenv("LOCALAPPDATA")
-	if base == "" {
-		return false
+
+var windowsChatGPTClient = func() (string, error) {
+	var key windows.Handle
+	e := windows.RegOpenKeyEx(windows.HKEY_CURRENT_USER, winstr(`Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages`), 0, windows.KEY_ENUMERATE_SUB_KEYS, &key)
+	if e != nil {
+		return "", e
 	}
-	client := filepath.Join(base, "Microsoft", "WindowsApps", "chatgpt-desktop.exe")
-	if _, e := os.Lstat(client); e != nil {
-		return false
+	defer windows.RegCloseKey(key)
+	names := []string{}
+	for i := uint32(0); ; i++ {
+		var buf [512]uint16
+		n := uint32(len(buf))
+		e = windows.RegEnumKeyEx(key, i, &buf[0], &n, nil, nil, nil, nil)
+		if e == windows.ERROR_NO_MORE_ITEMS {
+			break
+		}
+		if e != nil {
+			return "", e
+		}
+		names = append(names, syscall.UTF16ToString(buf[:n]))
 	}
-	return windowsStartChatGPT(client, address) == nil
+	for _, name := range names {
+		if strings.HasPrefix(name, "OpenAI.Codex_") {
+			parts := strings.Split(name, "_")
+			if len(parts) >= 5 {
+				client := filepath.Join(os.Getenv("ProgramFiles"), "WindowsApps", name, "app", "ChatGPT.exe")
+				if info, e := os.Stat(client); e == nil && !info.IsDir() {
+					return client, nil
+				}
+			}
+		}
+	}
+	return "", fmt.Errorf("ChatGPT desktop app not registered")
 }
 
+func windowsLaunchChatGPT(address string) bool {
+	app, e := windowsChatGPTClient()
+	return e == nil && windowsStartChatGPT(app, address) == nil
+}
+
+// Launch the registered package executable, never its execution alias or a
+// lifecycle activation contract. The client handles the original HTTPS URL.
 var windowsStartChatGPT = func(client, address string) error {
 	cmd := exec.Command(client, "--app-uri-handler", "--single-argument", address)
+	cmd.Dir = filepath.Dir(client)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if e := cmd.Start(); e != nil {
 		return e
 	}
