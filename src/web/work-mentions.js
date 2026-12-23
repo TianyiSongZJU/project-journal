@@ -12,7 +12,9 @@ function chip(attrs,fragment){
  dom.contentEditable='false';dom.setAttribute('role','link');dom.tabIndex=0;
  function render(){
   const item=find(attrs),name=item?.name||'入口已失效';
-  const title=item?context.projects().find(p=>p.id===attrs.pid).name+' · '+name:name;
+  const heading=item?context.projects().find(p=>p.id===attrs.pid).name+' · '+name:name;
+  const note=item?.note?.trim();
+  const title=note?heading+'\n'+note:heading;
   if(dom.title===title&&dom.dataset.kind===item?.kind)return;
   dom.title=title;dom.classList.toggle('missing',!item);
   dom.dataset.kind=item?.kind||'';

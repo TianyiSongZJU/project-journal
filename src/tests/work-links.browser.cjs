@@ -1,5 +1,20 @@
 const {chromium,webkit}=require(process.env.JOURNAL_PLAYWRIGHT_MODULE||'playwright');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
+async function checkLineSpacing(chip){
+ const heights=await chip.evaluate(el=>{
+  // Measure a copy outside the live ProseMirror document.
+  const probe=el.closest('.ProseMirror').cloneNode(false);
+  probe.style.cssText='position:fixed;visibility:hidden;width:480px;pointer-events:none';
+  probe.innerHTML='<p>上一行<br>正文<span>引用</span><br>下一行</p>';
+  el.closest('.ProseMirror').after(probe);
+  try{
+   const p=probe.firstChild,plain=p.getBoundingClientRect().height;
+   p.querySelector('span').replaceWith(el.cloneNode(true));
+   return [plain,p.getBoundingClientRect().height];
+  }finally{probe.remove()}
+ });
+ assert(heights[0]>0&&Math.abs(heights[0]-heights[1])<0.1,'行高发生变化 '+heights);
+}
 (async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'journal-sync-review-')),data=path.join(dir,'data'),local=path.join(dir,'local');fs.mkdirSync(data);fs.mkdirSync(local);
  const server=spawn(process.env.JOURNAL_CORE,['--ui-only','--no-open','--data-dir',data,'--auto-home',local],{stdio:'ignore'});let browser;
@@ -151,6 +166,10 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await code.click();await code.click();
   await chip.first().waitFor();
   assert.equal(await chip.count(),2);
+  assert.equal(await chip.first().getAttribute('title'),'另一个项目 · Other');
+  await chip.last().hover();
+  await checkLineSpacing(chip.last());
+  assert.equal(await chip.last().getAttribute('title'),'科研进展 · 研究方向\n完成数据整理，下一步核对图表');
   await page.evaluate(()=>{window.journalWorkOpen=async url=>{window.openedWorkURL=url;return true}});
   await chip.first().click();
   assert.equal(await page.evaluate(()=>window.openedWorkURL),'https://example.org/');
@@ -159,6 +178,13 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await modal.getByText('改名后',{exact:true}).waitFor();
   await page.keyboard.press('Escape');
   await rich.locator('.work-mention').getByText('改名后').waitFor();
+  await page.click('[data-work=project]');await click('menu');await click('edit');
+  await editor.locator('[name=progress]').fill('图表已核对\n下一步补实验');
+  await editor.locator('[type=submit]').click();
+  await editor.waitFor({state:'hidden'});
+  await page.keyboard.press('Escape');
+  await chip.last().hover();
+  assert.equal(await chip.last().getAttribute('title'),'科研进展 · 改名后\n图表已核对\n下一步补实验');
   assert.equal(await source.inputValue(),raw);
   await page.reload();await page.waitForFunction(()=>window.journalViewReady);
   await page.click('[data-page=projects]');await page.click('[data-select-project=p]');
@@ -169,6 +195,8 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await daily.click();await page.keyboard.type('@');
   await suggest.getByText('改名后').click();
   await daily.locator('.work-mention').getByText('改名后').waitFor();
+  await checkLineSpacing(daily.locator('.work-mention'));
+  assert.equal(await daily.locator('.work-mention').getAttribute('title'),'科研进展 · 改名后\n图表已核对\n下一步补实验');
   await page.click('[data-work=record]');
   assert.equal(await entries.count(),3);
   await page.evaluate(()=>{window.journalWorkOpen=async url=>{window.openedWorkURL=url;return true}});

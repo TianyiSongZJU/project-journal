@@ -115,7 +115,7 @@ html body button.work-trigger>svg{width:18px;height:18px;stroke-width:1.25}
 #work-links .checklist-menu .checklist-option-segments>button{height:28px!important;min-height:28px!important}
 #work-links .checklist-option-section[data-menu-section=notes]{border-top:1px solid var(--line);padding-top:10px;margin-top:4px}
 
-.ProseMirror .work-mention{display:inline-flex;align-items:center;gap:4px;max-width:min(100%,26em);vertical-align:middle;line-height:1.5;padding:0 .42em;margin:0 .1em;border-radius:5px;color:var(--green);background:color-mix(in srgb,var(--green) 10%,var(--panel));font:500 .95em/1.55 system-ui;cursor:pointer}
+.ProseMirror .work-mention{display:inline-flex;align-items:center;gap:4px;max-width:min(100%,26em);vertical-align:-.15em;height:1.25em;padding:0 .42em;margin:0 .1em;border-radius:5px;color:var(--green);background:color-mix(in srgb,var(--green) 10%,var(--panel));font:500 .88em/1.2 system-ui;cursor:pointer}
 .ProseMirror .work-mention>span,.work-suggest :is(span,small){white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:inherit}
 .ProseMirror .work-mention:is(:hover,:focus-visible,.ProseMirror-selectednode){background:color-mix(in srgb,var(--green) 19%,var(--panel));outline:1px solid color-mix(in srgb,var(--green) 30%,transparent)}
 .ProseMirror .work-mention.missing{color:var(--muted);text-decoration:line-through}
