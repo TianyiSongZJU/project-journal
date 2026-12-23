@@ -46,6 +46,7 @@ document.querySelector('.daily-tasks-heading .checklist-symbol').innerHTML=toolb
 document.querySelector('#inspector-project-ddl-panel .checklist-symbol').innerHTML=toolbarIcon('milestone');
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let now=new Date(),today=dateKey(now);let state=null,revision='',dataPath='',saving=false,conflict=false,page='review',mode='year',viewYear=now.getFullYear(),viewMonth=monthKey(now),filterIds=new Set(),selected=new Set(),anchor=null,batch=false,currentProject=null,deadlineProject=null,monthOffsets=[-6,6],scrollTimer=null,noteDirty=false,recordDirty=false,toastTimer=null;
+import {refreshMentions} from './work-mentions.js';
 import {setupWorkLinks,workTrigger} from './work-links.js';
 let automationUI=null;
 const workMemory={recent:false,opened:{}};
@@ -531,7 +532,7 @@ async function saveRecordDraft(){if(!recordDirty)return true;const pid=lastRecor
 async function closeRecord(){if(await flushDrafts()){$('#record-dialog').close();recordDirty=false}}
 
 function renderSettings(){appearanceUI.apply();applySurfaceHighlights();appAliasSettings.render();const f=$('#estimate-form');['tiny','short','medium','long','extended'].forEach((name,i)=>f.elements[name].value=estimates()[KINDS[i]]??'');$('#data-location').textContent='数据位置：'+dataPath}
-function renderAll(){renderReviewDeadlineBadge();renderHistory();if(page==='review')renderReview(false);else{renderFilters();renderStats();}if(page==='projects'&&!noteDirty)renderProjects();renderSettings();if($('#day-dialog').open)renderDayDialog();$('#footer-date').textContent=new Intl.DateTimeFormat('zh-CN',{dateStyle:'long'}).format(new Date())}
+function renderAll(){refreshMentions();renderReviewDeadlineBadge();renderHistory();if(page==='review')renderReview(false);else{renderFilters();renderStats();}if(page==='projects'&&!noteDirty)renderProjects();renderSettings();if($('#day-dialog').open)renderDayDialog();$('#footer-date').textContent=new Intl.DateTimeFormat('zh-CN',{dateStyle:'long'}).format(new Date())}
 
 const openSyncMerge=setupSyncMerge({prepare:()=>flushDrafts(),afterApply:()=>load(),toast});
 function renderSyncCopies(){
@@ -837,7 +838,7 @@ $('#deadline-dialog').addEventListener('cancel',e=>{if(deadlineDraftDirty()||dea
 $('#deadline-dialog').addEventListener('close',()=>{clearTimeout(deadlineSaveTimer);deadlineSaveTimer=null});
 $('#deadline-form').onsubmit=async e=>{e.preventDefault();await saveDeadline()};$('#delete-deadline').onclick=async()=>{if(!await confirmAction('删除截止节点','删除这个节点？每日时间记录不受影响。'))return;clearTimeout(deadlineSaveTimer);deadlineSaveTimer=null;if(deadlineSavePromise&&!await deadlineSavePromise)return;const next=clone(state);const p=next.projects.find(p=>p.id===deadlineProject);p.deadlines=p.deadlines.filter(d=>d.id!==$('#deadline-id').value);if(await commit(next))$('#deadline-dialog').close()};
 let restoredView={};
-const viewMemory=createViewMemory(()=>({version:2,work:{recent:workMemory.recent,opened:Object.fromEntries(Object.entries(workMemory.opened).sort((a,b)=>b[1]-a[1]).slice(0,250))},ui:uiPreferences.snapshot(),page,mode,weeklyDate:weeklyUI.getView(),weeklySelected:!!selectedWeek,viewYear,viewMonth,date:inspectorDate,currentProject,inspectorProject,inspectorTab,totalUnit,reviewDeselected,inspectedExplicit,filterIds:[...filterIds],rangeStart:$('#range-start').value,rangeEnd:$('#range-end').value,timeReview:timeReviewOptions,scroll:{main:$('main').scrollTop,year:$('#year-calendar').scrollLeft,month:$('#month-calendar').scrollTop},timeline:automationUI?.getView()||restoredView.timeline||{}}));
+const viewMemory=createViewMemory(()=>({version:2,work:{recent:workMemory.recent,notes:workMemory.notes,opened:Object.fromEntries(Object.entries(workMemory.opened).sort((a,b)=>b[1]-a[1]).slice(0,250))},ui:uiPreferences.snapshot(),page,mode,weeklyDate:weeklyUI.getView(),weeklySelected:!!selectedWeek,viewYear,viewMonth,date:inspectorDate,currentProject,inspectorProject,inspectorTab,totalUnit,reviewDeselected,inspectedExplicit,filterIds:[...filterIds],rangeStart:$('#range-start').value,rangeEnd:$('#range-end').value,timeReview:timeReviewOptions,scroll:{main:$('main').scrollTop,year:$('#year-calendar').scrollLeft,month:$('#month-calendar').scrollTop},timeline:automationUI?.getView()||restoredView.timeline||{}}));
 const scrollTargets=['main','#project-detail','.settings-sections','#month-inspector','#year-calendar','#month-calendar','.dt-scroll','#project-detail .markdown-live','#month-inspector .markdown-live:not([hidden])','#weekly-workspace .markdown-live','#inspector-note'];
 function locationSnapshot(){
  // On desktop the timeline adopts the inspector date asynchronously on page entry.
@@ -1128,6 +1129,7 @@ $('.calendar-surface').addEventListener('pointercancel',()=>finishCalendarGestur
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&calendarGesture){e.preventDefault();finishCalendarGesture(true)}else if(e.key==='Escape'&&batch&&!document.querySelector('dialog[open]')){$('#selection-clear').click()}});
 window.addEventListener('blur',()=>finishCalendarGesture(true));
 try{restoredView=await viewMemory.load();
+workMemory.notes=restoredView.work?.notes!==false;
 workMemory.recent=restoredView.work?.recent===true;
 workMemory.opened=Object.fromEntries(Object.entries(restoredView.work?.opened||{}).filter(([,v])=>Number.isFinite(v)));
 uiPreferences.restore(restoredView.ui);restoreUIPreferences();await load();restoreViewContext(restoredView);renderReview(true)}catch(e){document.documentElement.classList.remove('app-starting');$('#save-status').textContent='读取失败';$('#save-status').classList.add('error');const error=document.createElement('div');error.className='error-banner';error.innerHTML=`<h2>暂时无法读取数据</h2><p>${esc(e.message)}</p><p>原数据已保留。请检查数据文件或从“备份”文件夹恢复后重新启动。</p>`;for(const child of $('main').children)child.hidden=true;$('main').append(error)}
@@ -1135,7 +1137,14 @@ window.journalHasUnsaved=()=>weeklyUI.isDirty()||noteDirty||recordDirty||inspect
 automationUI=state?setupAutomation({initialView:restoredView.timeline||{},onViewChange:rememberView,getState:()=>state,flushMain:flushDrafts,applyEnvelope:data=>{state=data.state;revision=data.revision;renderAll();window.webkit?.messageHandlers?.journalNative?.postMessage({action:'refreshDaySummary'})},toast,esc,...(isDesktopHost()?{getSelectedDate:()=>inspectorDate,onSelectedDateChange:date=>{focusInspectorDate(date);viewYear=Number(date.slice(0,4));viewMonth=date.slice(0,7)}}:{})}):null;
 if(automationUI){
  $('#inspector-project').closest('label').insertAdjacentHTML('afterend',workTrigger('inspector'));
- setupWorkLinks({project,automation:automationUI,esc,confirmAction,memory:workMemory,remember:()=>viewMemory.schedule(),
+ setupWorkLinks({project,projects:()=>state.projects,toast,
+  projectId(input){
+   if(input.id==='project-note')return currentProject;
+   if(input.id.startsWith('inspector-'))return inspectorProject;
+   if(input.id==='record-note')return $('#record-project').value;
+   if(input.id==='deadline-note')return deadlineProject;
+   return null;
+  },automation:automationUI,esc,confirmAction,memory:workMemory,remember:()=>viewMemory.schedule(),
   async save(pid,change){
    if(!await flushDrafts())return false;
    const next=clone(state),p=next.projects.find(p=>p.id===pid);
@@ -1222,6 +1231,7 @@ setupDatePickers();setupMarkdownEditors();
 // Escape consumes one interaction layer, leaving saved records and drafts intact.
 document.addEventListener('keydown',e=>{
  if(e.key!=='Escape'||e.isComposing)return;
+ if(document.querySelector('.work-suggest'))return;
  const imageViewer=document.querySelector('.note-image-viewer[open]');
  if(imageViewer){e.preventDefault();e.stopImmediatePropagation();imageViewer.close();return}
  const modal=document.querySelector('dialog[open]'),scope=modal||document;

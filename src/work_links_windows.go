@@ -3,6 +3,7 @@ package main
 import (
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -33,6 +34,9 @@ func windowsWorkOpen(owner uintptr, address string) bool {
 			return false
 		}
 	}
+	if windowsChatGPTURL(address) && windowsLaunchChatGPT(address) {
+		return true
+	}
 	result, _, _ := syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW").Call(owner, uintptr(unsafe.Pointer(winstr("open"))), uintptr(unsafe.Pointer(winstr(address))), 0, 0, 1)
 	return result > 32
 }
@@ -62,4 +66,29 @@ func windowsWorkFile(owner uintptr, initial string) string {
 		return ""
 	}
 	return syscall.UTF16ToString(buf)
+}
+
+// Use the installed desktop app's registered URI-handler command, not a guessed protocol.
+func windowsChatGPTURL(address string) bool {
+	u, e := url.Parse(address)
+	return e == nil && u.User == nil && strings.EqualFold(u.Hostname(), "chatgpt.com") && u.Port() == "" && (u.Scheme == "https" || u.Scheme == "http")
+}
+func windowsLaunchChatGPT(address string) bool {
+	base := os.Getenv("LOCALAPPDATA")
+	if base == "" {
+		return false
+	}
+	client := filepath.Join(base, "Microsoft", "WindowsApps", "chatgpt-desktop.exe")
+	if _, e := os.Lstat(client); e != nil {
+		return false
+	}
+	return windowsStartChatGPT(client, address) == nil
+}
+
+var windowsStartChatGPT = func(client, address string) error {
+	cmd := exec.Command(client, "--app-uri-handler", "--single-argument", address)
+	if e := cmd.Start(); e != nil {
+		return e
+	}
+	return cmd.Process.Release()
 }

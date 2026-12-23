@@ -115,10 +115,10 @@ The generator refuses to overwrite an existing output directory. Run the demo in
 ```sh
 python3 scripts/make-demo.py --output /tmp/project-journal-demo
 cd src
-go run . --ui-only --no-open --data-dir /tmp/project-journal-demo/data --auto-home /tmp/project-journal-demo/local
+go run . --ui-only --no-open --window-url --data-dir /tmp/project-journal-demo/data --auto-home /tmp/project-journal-demo/local
 ```
 
-Open the session URL printed by the server and select **2026-10-28**. The demo has no folder bindings and monitoring is disabled.
+Open the full session URL containing `?token=` printed by the server and select **2026-10-28**. The demo has no folder bindings and monitoring is disabled.
 
 ## Build
 

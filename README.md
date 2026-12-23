@@ -170,10 +170,10 @@ Mac 的许可说明位于应用包内部。旧版数据的目录和索引可能�
 ```sh
 python3 scripts/make-demo.py --output /tmp/project-journal-demo
 cd src
-go run . --ui-only --no-open --data-dir /tmp/project-journal-demo/data --auto-home /tmp/project-journal-demo/local
+go run . --ui-only --no-open --window-url --data-dir /tmp/project-journal-demo/data --auto-home /tmp/project-journal-demo/local
 ```
 
-从终端输出的会话地址打开界面，切换到 **2026-10-28** 查看示例时间线。采集关闭、资料夹绑定为空。生成器不会合并或修改你已有的数据。截图复现方式见 [开发说明](docs/development.md)。
+使用终端输出的带 `?token=` 的完整会话地址打开界面，切换到 **2026-10-28** 查看示例时间线。采集关闭、资料夹绑定为空。生成器不会合并或修改你已有的数据。截图复现方式见 [开发说明](docs/development.md)。
 
 ## 从源码构建
 
