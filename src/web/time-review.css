@@ -87,7 +87,7 @@
 .tr-legend button:hover,.tr-legend button:focus-visible{background:var(--tone-surface-e6eddd,#e6eddd);color:var(--tone-ink-355a30,#355a30);outline:none}
 .tr-days [data-tr-project],.tr-legend button{transition:opacity .15s ease,filter .15s ease}
 .tr-days .is-muted,.tr-legend button.is-muted{opacity:.16}
-.tr-days .is-highlighted{filter:drop-shadow(0 0 2px var(--tone-shadow-fff,#fff));box-shadow:inset 0 0 0 1px var(--tone-shadow-ffffffb3,#ffffffb3);z-index:2}
+.tr-days .is-highlighted{z-index:2}
 @media(max-width:650px){.tr-overview-metrics>p{margin-left:0;padding-left:0;border-left:0;flex-basis:100%}.tr-chart-tools{gap:6px}.tr-chart-tools button{font-size:10px;padding:0 7px}}
 
 #tr-project-filter-host{margin-left:0}.tr-summary-total{transition:opacity .15s}
@@ -306,11 +306,3 @@ html.native-mac:has(#page-review.time-view:not([hidden])){border-radius:0 0 16px
 #page-review .tr-overview-metrics strong{display:inline-flex;align-items:baseline;font:400 28px/1 Georgia,var(--serif)}
 #page-review .tr-overview-metrics strong small{font:400 11px/1.4 system-ui}
 #page-review .tr-days-count{margin-left:8px}
-
-/* The legend reveals the original positions, including gaps inside a quarter. */
-.tr-cell>.tr-exact{display:none;position:absolute;inset:0;pointer-events:none}
-.has-highlight .tr-cell:has(>.tr-exact)>i,.tr-cell:is(:hover,:focus-visible):has(>.tr-exact)>i{display:none}
-.has-highlight .tr-cell>.tr-exact,.tr-cell:is(:hover,:focus-visible)>.tr-exact{display:block}
-.tr-exact>i{position:absolute;top:0;height:100%;border-radius:1px}
-.tr-day-tip .tr-quarter{margin:9px 0;padding:8px 0 10px;border-block:1px solid var(--line)}
-.tr-day-tip .tr-quarter .tr-tip-heading{margin-top:0}

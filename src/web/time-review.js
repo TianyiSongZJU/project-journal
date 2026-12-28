@@ -28,10 +28,7 @@ export function createTimeReview(root,{controls,today,onChange,onSelect,onTimeli
   const id=cell.dominant;
   const ink=projectId=>projectId==='!conflict'?'tr-conflict':options.colorMode==='effort'?'tr-ink tr-level-'+level:'';
   const fill=projectId=>options.colorMode==='project'&&projectId!=='!conflict'?'background:'+color(lookup(projectId)?.color):'';
-  const main=`<i data-tr-project="${esc(id)}" class="${ink(id)}" style="width:100%;${fill(id)}"></i>`;
-  if(options.colorMode!=='project'||(cell.minutes===15&&cell.spans.length===1))return main;
-  const exact=cell.spans.map(span=>`<i data-tr-project="${esc(span.projectId)}" class="${ink(span.projectId)}" style="left:${(span.start-cell.start)/15*100}%;width:${(span.end-span.start)/15*100}%;${fill(span.projectId)}"></i>`).join('');
-  return main+`<span class="tr-exact" aria-hidden="true">${exact}</span>`;
+  return `<i data-tr-project="${esc(id)}" class="${ink(id)}" style="width:100%;${fill(id)}"></i>`;
  }
  function summaryTotals(minutes,averageMinutes=model.averageVisibleMinutes){return `<div><small>${options.highlightWeekends?'工作日日均':'日均投入'}</small><strong>${model.averageDays?fmt(averageMinutes/60/model.averageDays):'—'}<em>h</em></strong></div><div><small>总投入</small><strong>${fmt(minutes/60)}<em>h</em></strong></div>`}
  function summaryHTML(){return model.averageSummary.map((cell,i)=>{
@@ -39,7 +36,28 @@ export function createTimeReview(root,{controls,today,onChange,onSelect,onTimeli
   const ink=options.colorMode==='project'||highlighted?parts.map(p=>`<i data-tr-project="${esc(p.projectId)}" class="${p.projectId==='!conflict'?'tr-conflict':''}" style="height:${p.minutes/denominator*100}%;background:${color(lookup(p.projectId)?.color)}"></i>`).join(''):`<i class="tr-level-${Math.max(1,Math.ceil(minutes/denominator*5))}" style="height:${minutes/denominator*100}%"></i>`;
   return `<button class="tr-summary-cell" data-tr-cell="${i}" aria-label="${clock(cell.start)}–${clock(cell.start+15)} 日均 ${duration(minutes/Math.max(1,model.averageDays))}，累计 ${duration(model.summary[i].parts.filter(p=>!highlighted||p.projectId===highlighted).reduce((n,p)=>n+p.minutes,0))}" ${i?'tabindex="-1"':''}><span>${ink}</span></button>`;
  }).join('')}
- function highlight(id){highlighted=id;root.classList.toggle('has-highlight',!!id);root.querySelectorAll('.tr-days [data-tr-project]').forEach(el=>{const active=el.dataset.trProject===id;el.classList.toggle('is-muted',!!id&&!active);el.classList.toggle('is-highlighted',!!id&&active)});root.querySelectorAll('[data-tr-highlight]').forEach(el=>el.classList.toggle('is-muted',!!id&&el.dataset.trHighlight!==id));root.querySelector('.tr-summary-cells').innerHTML=summaryHTML();const minutes=id?model.summary.reduce((n,c)=>n+c.parts.filter(p=>p.projectId===id).reduce((a,p)=>a+p.minutes,0),0):model.visibleMinutes;root.querySelector('.tr-summary-total').innerHTML=summaryTotals(minutes,id?model.averageSummary.reduce((n,c)=>n+c.parts.filter(p=>p.projectId===id).reduce((a,p)=>a+p.minutes,0),0):model.averageVisibleMinutes);wireCells();hideTip()}
+ function highlight(id){
+  if(highlighted===id)return;
+  highlighted=id;
+  root.classList.toggle('has-highlight',!!id);
+  // Keep the day grid at quarter resolution, including minority projects.
+  // Changing the legend never changes the minute totals below it.
+  root.querySelectorAll('.tr-days [data-tr-row]').forEach((row,index)=>{
+   const cells=model.rows[index].cells;
+   const ids=cells.map(c=>id&&c.dominant!=='!conflict'&&c.parts.some(p=>p.projectId===id)?id:c.dominant);
+   row.querySelectorAll('.tr-cell.has-time').forEach(button=>{
+    const i=Number(button.dataset.trCell),pid=ids[i],el=button.firstElementChild;
+    if(el.dataset.trProject!==pid){
+     el.dataset.trProject=pid;
+     el.style.background=color(lookup(pid)?.color);
+    }
+    button.classList.toggle('joins-before',ids[i-1]===pid);
+    button.classList.toggle('joins-after',ids[i+1]===pid);
+    el.classList.toggle('is-muted',!!id&&pid!==id);
+    el.classList.toggle('is-highlighted',!!id&&pid===id);
+   });
+  });
+  root.querySelectorAll('[data-tr-highlight]').forEach(el=>el.classList.toggle('is-muted',!!id&&el.dataset.trHighlight!==id));root.querySelector('.tr-summary-cells').innerHTML=summaryHTML();const minutes=id?model.summary.reduce((n,c)=>n+c.parts.filter(p=>p.projectId===id).reduce((a,p)=>a+p.minutes,0),0):model.visibleMinutes;root.querySelector('.tr-summary-total').innerHTML=summaryTotals(minutes,id?model.averageSummary.reduce((n,c)=>n+c.parts.filter(p=>p.projectId===id).reduce((a,p)=>a+p.minutes,0),0):model.averageVisibleMinutes);wireCells('.tr-summary-cell');hideTip()}
  function shiftWindow(days){const start=addDays(options.start,days),end=addDays(options.end,days);if(validTimeDate(start)&&validTimeDate(end))request({start,end,selectedDate:'',scrollTop:0})}
  function cellHTML(cell,index,date,previous,next){
   const connected=other=>other?.minutes&&cell.minutes&&(options.colorMode==='effort'||cell.dominant===other.dominant);
@@ -49,26 +67,22 @@ export function createTimeReview(root,{controls,today,onChange,onSelect,onTimeli
  function ensureTip(){clearTimeout(tipHideTimer);if(!tip){tip=document.createElement('div');tip.id='time-review-tip';tip.setAttribute('role','tooltip');tip.onpointerenter=()=>clearTimeout(tipHideTimer);tip.onpointerleave=hideTip;document.body.append(tip)}return tip}
  function positionTip(target,event){
   const rect=target.getBoundingClientRect(),box=tip.getBoundingClientRect(),x=event?.clientX??rect.left,y=event?.clientY??rect.bottom;
-  tip.style.left=Math.max(12,Math.min(x+14,innerWidth-box.width-12))+'px';
+  const left=x+box.width+26<=innerWidth?x+14:x-box.width-14;
+  tip.style.left=Math.max(12,Math.min(left,innerWidth-box.width-12))+'px';
   tip.style.top=(y+box.height+18<innerHeight?y+14:Math.max(12,y-box.height-14))+'px';
  }
- function showDayTip(target,event,cellButton){
+ function showDayTip(target,event,focusTarget){
   const row=model.rows.find(r=>r.date===target.dataset.trRow);if(!row)return;markRow(target);
   ensureTip();tip.className='tr-tip tr-day-tip';const d=parseDate(row.date),weekday=['日','一','二','三','四','五','六'][d.getDay()];
   tip.innerHTML=`<div class="tr-day-tip-date"><time>${row.date.replaceAll('-','/')} · 周${weekday}</time>${row.date===today?'<span>今天</span>':''}</div><div class="tr-day-tip-total"><span>已定位时间</span><strong>${duration(row.totalMinutes)}</strong></div>${row.projectMinutes.length?`<div class="tr-day-tip-bar" aria-hidden="true">${row.projectMinutes.map(p=>`<i class="${p.projectId==='!conflict'?'tr-conflict':''}" style="width:${p.minutes/row.totalMinutes*100}%;background:${color(lookup(p.projectId)?.color)}"></i>`).join('')}</div><div class="tr-day-tip-projects">${row.projectMinutes.map(p=>`<div><i class="${p.projectId==='!conflict'?'tr-conflict':''}" style="background:${color(lookup(p.projectId)?.color)}"></i><span>${esc(lookup(p.projectId)?.name||'重叠待核对')}</span><b>${duration(p.minutes)}</b><small>${fmt(p.minutes/row.totalMinutes*100)}%</small></div>`).join('')}</div>`:'<p class="tr-day-tip-empty">当天还没有已确认的时间段</p>'}${row.unlocatedHours||row.missingEstimates?`<div class="tr-day-tip-other">${row.unlocatedHours?`另有 ${fmt(row.unlocatedHours)} 小时未指定时段`:''}${row.missingEstimates?`${row.unlocatedHours?' · ':''}${row.missingEstimates} 条时长待配置`:''}</div>`:''}`;
-  const cell=row.cells[Number(cellButton?.dataset.trCell)];
-  if(cell?.minutes){
-   const detail=cell.parts.map(p=>`<div><i style="background:${color(lookup(p.projectId)?.color)}"></i><span>${esc(lookup(p.projectId)?.name||'重叠待核对')}</span><b>${duration(p.minutes)}</b></div>`).join('');
-   tip.querySelector('.tr-day-tip-date').insertAdjacentHTML('afterend',`<section class="tr-quarter"><div class="tr-tip-heading"><strong>${clock(cell.start)}–${clock(cell.start+15)}</strong><span>${duration(cell.minutes)}</span></div><div class="tr-tip-projects">${detail}</div></section>`);
-  }
-  tip.hidden=false;positionTip(cellButton||target,event);
+  tip.hidden=false;positionTip(focusTarget||target,event);
  }
  function showTip(target){
   markRow(null);
-  const row=target.closest('[data-tr-row]'),index=Number(target.dataset.trCell),cell=row?model.rows.find(r=>r.date===row.dataset.trRow)?.cells[index]:model.summary[index];if(!cell)return;
+  const index=Number(target.dataset.trCell),cell=model.summary[index];if(!cell)return;
   ensureTip();tip.className='tr-tip';
-  const averageMinutes=row?0:model.averageSummary[index].parts.filter(p=>!highlighted||p.projectId===highlighted).reduce((n,p)=>n+p.minutes,0);const date=row?`${row.dataset.trRow} · `:'时段累计 · ';const parts=!row&&highlighted?cell.parts.filter(p=>p.projectId===highlighted):cell.parts,total=parts.reduce((n,p)=>n+p.minutes,0);
-  tip.innerHTML=`<small>${esc(date)}</small><div class="tr-tip-heading"><strong>${clock(cell.start)}–${clock(cell.start+15)}</strong><span>${duration(total)}</span></div>${parts.length?`<div class="tr-tip-projects">${parts.map(p=>`<div><i style="background:${color(lookup(p.projectId)?.color)}"></i><span>${esc(lookup(p.projectId)?.name||'重叠待核对')}</span><b>${duration(p.minutes)}</b></div>`).join('')}</div>`:'<p>没有已确认的时间段，不能据此判断这时没有工作。</p>'}${!row?`<p>柱高为 ${model.averageDays} ${options.highlightWeekends?'个工作日':'天'}的日均值：${duration(averageMinutes/Math.max(1,model.averageDays))}；虚线为当前最大日均值 ${duration(summaryMaximum/Math.max(1,model.averageDays))}。</p>`:'<p>点击查看当天记录 · 方向键切换时间格</p>'}`;
+  const averageMinutes=model.averageSummary[index].parts.filter(p=>!highlighted||p.projectId===highlighted).reduce((n,p)=>n+p.minutes,0);const parts=highlighted?cell.parts.filter(p=>p.projectId===highlighted):cell.parts,total=parts.reduce((n,p)=>n+p.minutes,0);
+  tip.innerHTML=`<small>时段累计</small><div class="tr-tip-heading"><strong>${clock(cell.start)}–${clock(cell.start+15)}</strong><span>${duration(total)}</span></div>${parts.length?`<div class="tr-tip-projects">${parts.map(p=>`<div><i style="background:${color(lookup(p.projectId)?.color)}"></i><span>${esc(lookup(p.projectId)?.name||'重叠待核对')}</span><b>${duration(p.minutes)}</b></div>`).join('')}</div>`:'<p>没有已确认的时间段，不能据此判断这时没有工作。</p>'}<p>柱高为 ${model.averageDays} ${options.highlightWeekends?'个工作日':'天'}的日均值：${duration(averageMinutes/Math.max(1,model.averageDays))}；虚线为当前最大日均值 ${duration(summaryMaximum/Math.max(1,model.averageDays))}。</p>`;
   tip.hidden=false;const rect=target.getBoundingClientRect(),box=tip.getBoundingClientRect();tip.style.left=Math.max(12,Math.min(rect.left,innerWidth-box.width-12))+'px';tip.style.top=(rect.bottom+box.height+12<innerHeight?rect.bottom+8:Math.max(8,rect.top-box.height-8))+'px';
  }
  function render(state,next,projectIds=[]){
@@ -114,8 +128,11 @@ export function createTimeReview(root,{controls,today,onChange,onSelect,onTimeli
   requestAnimationFrame(()=>{fit();root.querySelector('.tr-days').scrollTop=oldTop;root.querySelector('.tr-scroll').scrollLeft=oldLeft});
   root.querySelector('#tr-open-records')?.addEventListener('click',()=>onTimeline(next.end));
  }
- function wireCells(){
-  root.querySelectorAll('.tr-cell,.tr-summary-cell').forEach(b=>{b.onpointerenter=e=>{const row=b.closest('[data-tr-row]');row?showDayTip(row,e,b):showTip(b)};b.onpointerleave=e=>{const row=b.closest('[data-tr-row]');if(!row)hideTip();else if(e.relatedTarget instanceof Element&&row.contains(e.relatedTarget)&&!e.relatedTarget.closest('.tr-cell'))showDayTip(row,e)};b.onfocus=()=>{const row=b.closest('[data-tr-row]');row?showDayTip(row,null,b):showTip(b)};b.onblur=hideTip;b.onkeydown=e=>{
+ function wireCells(selector='.tr-cell,.tr-summary-cell'){
+  root.querySelectorAll(selector).forEach(b=>{if(b.classList.contains('tr-summary-cell')){
+   b.onpointerenter=()=>showTip(b);b.onpointerleave=hideTip;
+  }
+  b.onfocus=()=>{const row=b.closest('[data-tr-row]');row?showDayTip(row,null,b):showTip(b)};b.onblur=hideTip;b.onkeydown=e=>{
    if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))return;e.preventDefault();const row=b.closest('.tr-row'),items=[...b.parentElement.children],i=items.indexOf(b);let target;
    if(e.key==='Home')target=items[0];else if(e.key==='End')target=items.at(-1);else if(e.key==='ArrowLeft'||e.key==='ArrowRight')target=items[i+(e.key==='ArrowLeft'?-1:1)];else if(row){const sibling=e.key==='ArrowUp'?row.previousElementSibling:row.nextElementSibling;target=sibling?.querySelectorAll('.tr-cell')[i]}
    if(target){b.tabIndex=-1;target.tabIndex=0;target.focus({preventScroll:true});target.scrollIntoView({block:'nearest',inline:'nearest'})}

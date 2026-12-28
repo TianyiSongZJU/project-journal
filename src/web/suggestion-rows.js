@@ -73,7 +73,30 @@ export function removeSlices(blocks,items){
  });
 }
 
-export function projectRuns(items,gap=5){
+// Render one bar per uninterrupted project/status within a quarter. The
+// overview keeps its original rows, including separate editing boundaries.
+export function detailQuarters(items){
+ return segmentQuarters(items).map(({start,parts})=>{
+  const runs=[];
+  for(const part of parts){
+   const last=runs.at(-1);
+   if(last&&last.end===part.start&&last.projectId===part.projectId&&
+      !!last.pending===!!part.pending&&!!last.dismissed===!!part.dismissed)last.end=part.end;
+   else runs.push({...part});
+  }
+  return {start,parts:runs};
+ });
+}
+
+// IDs may change when a checkbox cuts a piece out of a longer source.
+// Always resolve the visible interval against the current records.
+export function coveredSlices(blocks,part){
+ const slices=blocks.filter(b=>b.projectId===part.projectId&&b.start<part.end&&b.end>part.start)
+  .map(b=>({...b,start:Math.max(b.start,part.start),end:Math.min(b.end,part.end)}));
+ return slices.reduce((n,b)=>n+b.end-b.start,0)===part.end-part.start?slices:[];
+}
+
+export function projectRuns(items,gap=10){
  const runs=[];
  for(const b of [...items].sort((a,b)=>a.start-b.start)){
   const last=runs.at(-1);

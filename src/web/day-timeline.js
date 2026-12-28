@@ -1,4 +1,4 @@
-import {allocationFrames,segmentQuarters,removeSlices,projectRuns,suggestionRows} from './suggestion-rows.js';
+import {allocationFrames,detailQuarters,coveredSlices,removeSlices,projectRuns,suggestionRows} from './suggestion-rows.js';
 import {distributionHTML} from './vision-distribution.js';
 import {visionRail,wireVisionRail} from './vision-rail.js';
 import {toolbarIcon} from './toolbar-icons.js';
@@ -93,45 +93,72 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
  function closeFramePopup(){
   framePopup?.remove();framePopup=null;
  }
- function openFramePopup(anchor,frame){
-  if(framePopup?.dataset.start===String(frame.displayStart)){closeFramePopup();return}
+ function openFramePopup(anchor,frame,part=null){
+  if(!part&&framePopup?.dataset.mode==='overview'&&framePopup.dataset.start===String(frame.displayStart)){closeFramePopup();return}
   hideEvidence();
   if(tip)tip.hidden=true;
-  const date=day,items=frame.items;
+  const date=day,items=part?[part]:frame.items;
   const panel=framePopup=document.createElement('div');
   panel.className='dt-evidence-tip dt-suggestion-tip dt-frame-tip';
   panel.dataset.start=frame.displayStart;
+  panel.dataset.mode=part?'part':'overview';
+  // A single panel may span several autosaves. Keep just the sources cut by
+  // each checkbox so restoring one cannot undo a change in a different row.
+  const cuts=new Map();
   panel.setAttribute('role','group');
-  panel.setAttribute('aria-label','调整已选时间段');
-  const rows=items.map((b,i)=>`<label class="dt-group-segment" style="--project-color:${esc(color(b.projectId))}"><span><time>${fmt(b.start)}–${fmt(b.end)}</time><small>${b.end-b.start} 分钟</small><b>${esc(label(b.projectId))}</b></span><input type="checkbox" checked data-frame-part="${i}"></label>`).join('');
-  panel.innerHTML=evidenceCard(fmt(frame.displayStart)+'–'+fmt(frame.displayEnd),'',`<div class="dt-breakdown">${rows}</div>`,'');
+  panel.setAttribute('aria-label','调整时间段');
+  const rows=items.map((b,i)=>`<label class="dt-group-segment" style="--project-color:${esc(color(b.projectId))}"><span><time>${fmt(b.start)}–${fmt(b.end)}</time><small>${b.end-b.start} 分钟</small><b>${esc(label(b.projectId))}</b></span><input type="checkbox" aria-label="计入 ${esc(label(b.projectId))} ${fmt(b.start)}至${fmt(b.end)}" data-frame-part="${i}"></label>`).join('');
+  panel.innerHTML=evidenceCard(fmt(frame.displayStart)+'–'+fmt(frame.displayEnd),'',`<div class="dt-breakdown">${rows}</div>`,part?'<button type="button" class="quiet" data-skip-part>不采纳这段建议</button>':'');
   document.body.append(panel);
-  const checks=[...panel.querySelectorAll('[data-frame-part]')];
+  const checks=[...panel.querySelectorAll('[data-frame-part]')],skip=panel.querySelector('[data-skip-part]');
   function update(){
    const activeItems=items.filter((b,i)=>{
-    const selected=blocks.some(x=>x.id===b.id&&x.start<=b.start&&x.end>=b.end);
-    checks[i].checked=selected;
-    return selected;
+    checks[i].checked=coveredSlices(blocks,b).length>0;
+    return checks[i].checked;
    });
    panel.querySelector('header strong').textContent='已选 '+minutes(activeItems)+' 分钟';
+   if(skip){
+    const candidates=suggestionList.filter(s=>!s.dismissed).flatMap(s=>s.segments||[s]);
+    const canSkip=!activeItems.length&&coveredSlices(candidates,part).length>0;
+    skip.parentElement.hidden=!canSkip;
+    skip.onclick=()=>void dismissSuggestion(part);
+   }
   }
   panel.onchange=e=>{
    const check=e.target,b=items[Number(check.dataset.framePart)];
    if(!b||day!==date||drag||reviewingSuggestion||!active){closeFramePopup();return}
    if(check.checked){
-    const source=frame.sources[Number(check.dataset.framePart)];
-    if(!valid(source)||(b.projectId&&!project(b.projectId))){
+    const next={id:crypto.randomUUID(),start:b.start,end:b.end,projectId:b.projectId};
+    if(!valid(next)||(b.projectId&&!project(b.projectId))){
      update();toast('这段时间已被占用或项目已移除，请重新核对',true);return;
     }
-    blocks=blocks.filter(x=>x.id!==b.id);blocks.push({...source});selectedID=b.id;
+    const cut=cuts.get(b);
+    if(cut){
+     const remaining=blocks.filter(x=>!cut.fragments.some(f=>key(f)===key(x)));
+     if(remaining.length!==blocks.length-cut.fragments.length||
+        cut.sources.some(source=>remaining.some(x=>x.id===source.id||x.start<source.end&&source.start<x.end))){
+      update();toast('相邻时间已变动，请重新核对',true);return;
+     }
+     blocks=[...remaining,...cut.sources];selectedID=cut.sources[0].id;
+     cuts.delete(b);
+    }else{
+     blocks.push(next);selectedID=next.id;
+    }
    }else{
-    blocks=removeSlices(blocks,[b]);
-    if(selectedID===b.id)selectedID='';
+    const slices=coveredSlices(blocks,b);
+    if(!slices.length){update();return}
+    const ids=new Set(slices.map(x=>x.id)),sources=blocks.filter(x=>ids.has(x.id));
+    const fragments=removeSlices(sources,slices);
+    cuts.set(b,{sources,fragments});
+    blocks=[...blocks.filter(x=>!ids.has(x.id)),...fragments];
+    if(!blocks.some(x=>x.id===selectedID))selectedID='';
    }
    mutated();update();
   };
   update();
-  placeTimelinePopover(panel,{beside:true,anchor:anchor.getBoundingClientRect(),scroller:root.querySelector('.dt-scroll')});
+  const rect=anchor.getBoundingClientRect();
+  const top=part&&anchor.detail?rect.top+(part.start-anchor.detail.displayStart)*SCALE:rect.top;
+  placeTimelinePopover(panel,{beside:true,anchor:{top,left:rect.left,right:rect.right},scroller:root.querySelector('.dt-scroll')});
   checks[0].focus({preventScroll:true});
  }
  function hideGuideTip(){
@@ -180,7 +207,24 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   else evidenceTip.style.removeProperty('width');
   placeTimelinePopover(evidenceTip,{beside,anchor:anchor.getBoundingClientRect(),scroller:root.querySelector('.dt-scroll')});
  };
- position();evidenceTip.querySelectorAll('details').forEach(d=>d.addEventListener('toggle',position))};el.onpointerenter=show;el.onpointerleave=()=>{if(evidenceTip?.classList.contains('dt-activity-evidence-tip')||el.matches('.dt-suggestion')||el.classList.contains('dt-match-tick')){clearTimeout(evidenceHideTimer);evidenceHideTimer=setTimeout(hideEvidence,450)}else hideEvidence()};if(el.classList.contains('dt-project-run')){el.onfocusin=show;el.onfocusout=hideEvidence}el.onfocus=show;el.onblur=()=>{if(!el.matches('.dt-suggestion')&&!el.classList.contains('dt-match-tick'))hideEvidence()}});root.querySelector('.dt-scroll').onscroll=()=>{hideGuideTip();const scroller=root.querySelector('.dt-scroll'),grid=root.querySelector('.dt-grid');if(active&&scroller.clientHeight){scrollTop=scroller.scrollTop;viewMinute=Number(grid.dataset.start)+scrollTop/Number(grid.dataset.scale);onViewChange?.()}}}
+ position();evidenceTip.querySelectorAll('details').forEach(d=>d.addEventListener('toggle',position))};
+ if(el.matches('.is-bucket:not(.dt-remainder)')){
+  const preview=e=>{
+   if(framePopup||drag)return;
+   const q=inspectQuarter(el,e);
+   clearTimeout(evidenceHideTimer);
+   if(q||e.target.closest('button')){
+    if(tip)tip.hidden=true;
+    if(!el.classList.contains('is-evidence-active'))show();
+   }else{
+    if(evidenceTip&&!evidenceTip.hidden)hideEvidence();
+    if(!tip||tip.hidden||e.type==='pointerenter')tooltip(e,el.detail,false,null,el);
+    else positionBlockTip(e,el);
+   }
+  };
+  el.onpointerenter=el.onpointermove=preview;
+ }else el.onpointerenter=show;
+ el.onpointerleave=()=>{if(el.detail){inspectQuarter(el,null);if(tip&&!drag)tip.hidden=true}if(framePopup)return;if(evidenceTip?.classList.contains('dt-activity-evidence-tip')||el.matches('.dt-suggestion')||el.classList.contains('dt-match-tick')){clearTimeout(evidenceHideTimer);evidenceHideTimer=setTimeout(hideEvidence,450)}else hideEvidence()};if(el.classList.contains('dt-project-run')){el.onfocusin=show;el.onfocusout=hideEvidence}el.onfocus=show;el.onblur=()=>{if(!el.matches('.dt-suggestion')&&!el.classList.contains('dt-match-tick'))hideEvidence()}});root.querySelector('.dt-scroll').onscroll=()=>{hideGuideTip();const scroller=root.querySelector('.dt-scroll'),grid=root.querySelector('.dt-grid');if(active&&scroller.clientHeight){scrollTop=scroller.scrollTop;viewMinute=Number(grid.dataset.start)+scrollTop/Number(grid.dataset.scale);onViewChange?.()}}}
  function fitPanels(){const w=root.querySelector('.dt-workspace');if(w&&innerWidth>650)w.style.setProperty('--dt-panel-height',Math.max(320,innerHeight-w.getBoundingClientRect().top-18)+'px')}
  window.addEventListener('resize',()=>{hideEvidence();fitPanels();if(active&&!drag)render()});
 
@@ -224,46 +268,58 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
  // Overlay only. Keep one hit target and a stable outer rectangle while the
  // pointer crosses between the overview and the exact segments.
  function detailBands(quarters){
-  const ticks=new Set();
-  const bands=quarters.map(({start,parts},index)=>{
-   const runs=[];
-   for(const part of parts){
-    const last=runs.at(-1);
-    if(last&&last.end===part.start&&last.projectId===part.projectId)last.end=part.end;
-    else runs.push({...part});
-   }
-   return `<section data-quarter="${start}">${runs.map(b=>{
-    for(const at of [b.start,b.end]){
-     const offset=index*15+at-start;
-     if(offset>0&&offset<quarters.length*15)ticks.add(offset);
-    }
-    const text=(b.end-b.start)*SCALE>=10?esc(label(b.projectId)):'';
-    return `<i style="top:${(b.start-start)/15*100}%;height:${(b.end-b.start)/15*100}%;--part:${esc(color(b.projectId))}">${text}</i>`;
-   }).join('')}</section>`;
-  }).join('');
-  if(!ticks.size)return '';
-  const marks=[...ticks].map(n=>`<i style="top:${n/(quarters.length*15)*100}%"></i>`).join('');
-  return `<section class="dt-peek" aria-hidden="true">${marks}</section><section class="dt-bands" aria-hidden="true">${bands}</section>`;
+  const bands=quarters.map(({start,parts})=>`<section data-quarter="${start}">${parts.map(b=>{
+   const text=(b.end-b.start)*SCALE>=9?esc(label(b.projectId)):'';
+   return `<i class="${b.pending?'is-pending':''} ${b.dismissed?'is-skipped':''}" style="top:${(b.start-start)/15*100}%;height:${(b.end-b.start)/15*100}%;--part:${esc(color(b.projectId))}">${text}</i>`;
+  }).join('')}</section>`).join('');
+  return `<section class="dt-peek" aria-hidden="true"></section><section class="dt-bands" aria-hidden="true">${bands}</section>`;
  }
- function inspectQuarter(el,e,quarter){
+ function setDetails(el,frame,extras=[]){
+  const items=[...frame.items,...extras].sort((a,b)=>a.start-b.start);
+  const quarters=detailQuarters(items);
+  el.detail={...frame,items,quarters};
+  const signature=JSON.stringify(quarters.map(q=>q.parts.map(p=>[p.start,p.end,p.projectId,!!p.pending,!!p.dismissed])));
+  if(el.detailKey===signature)return;
+  el.detailKey=signature;
+  el.querySelectorAll('.dt-bands,.dt-peek').forEach(node=>node.remove());
+  el.classList.remove('shows-parts');
+  el.activeQuarter=null;
+  el.peekWidth=0;
+  el.insertAdjacentHTML('afterbegin',detailBands(quarters));
+ }
+ function pointInFrame(el,e){
+  const {displayStart,quarters}=el.detail,rect=el.getBoundingClientRect();
+  const offset=Math.max(0,Math.min(quarters.length-.00001,(e.clientY-rect.top)/rect.height*quarters.length));
+  return {quarter:quarters[Math.floor(offset)],minute:displayStart+offset*15,progress:Math.max(0,Math.min(1,(e.clientX-rect.left)*3/rect.width))};
+ }
+ function openPartAt(el,e){
+  const {quarter,minute,progress}=pointInFrame(el,e);
+  if(progress<1)return false;
+  const part=quarter.parts.find(p=>p.start<=minute&&minute<p.end);
+  if(part){
+   e.preventDefault();e.stopPropagation();
+   if(!part.projectId){selectSegment(part.id);return true}
+   openFramePopup(el,{displayStart:quarter.start,displayEnd:quarter.start+15},part);
+  }
+  return true;
+ }
+ function inspectQuarter(el,e){
   const peek=el.querySelector('.dt-peek');
-  if(!peek)return false;
-  const rect=el.getBoundingClientRect();
-  const progress=e?Math.max(0,Math.min(1,(e.clientX-rect.left)*3/rect.width)):0;
-  const inspect=progress>=1;
-  const width=e&&!inspect?Math.round(5+progress*16):0;
+  if(!peek)return null;
+  const {progress,quarter}=e?pointInFrame(el,e):{progress:0};
+  const inspect=progress>=1,width=e?Math.round(6+progress*38):0;
   if(width!==el.peekWidth){
-   peek.style.width=width+'px';
+   peek.style.width=width+'%';
    el.peekWidth=width;
   }
   el.classList.toggle('shows-parts',inspect);
-  const next=inspect?(quarter?.start??Number(el.dataset.start)+15*Math.floor((e.clientY-rect.top)/(15*SCALE))):null;
+  const next=inspect?quarter.start:null;
   if(el.activeQuarter!==next){
    el.querySelector('.dt-bands .is-current')?.classList.remove('is-current');
    if(inspect)el.querySelector(`[data-quarter="${next}"]`)?.classList.add('is-current');
    el.activeQuarter=next;
   }
-  return inspect;
+  return inspect?quarter:null;
  }
  function paintSuggestions(){
   const layer=root.querySelector('.dt-suggestions');
@@ -298,24 +354,42 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
     (isConflict&&s.projectIds?.length?'<p>涉及项目：'+s.projectIds.map(id=>esc(label(id))).join('、')+'</p>':'')+
     breakdown,
     (other>0?'当天另有其他已记 '+duration(other*3600)+'，请核对是否重复。':'')+(isConflict?'项目线索不一致，请手动划定时间。':s.devices?.length?esc(s.devices.join('、')):''));
-   const bands=isBucket?detailBands(segmentQuarters(segments)):'';
+   const more=isBucket&&(otherCount||segments.length>1)?`<button type="button" data-frame-details class="dt-suggestion-more ${otherCount?'':'dt-more-parts'}" aria-label="查看并调整建议时间段">${otherCount?'+'+otherCount:'···'}</button>`:'';
    const labelText=isGroup?`${label(s.projectId)}${otherCount?`及另外 ${otherCount} 个项目`:''}`:label(s.projectId);
-   return `<div class="dt-suggestion ${shared?'dt-remainder':''} ${s.confidence} ${isGroup?'is-group':''} ${isBucket?'is-bucket':''} ${segmentSize(s)} ${s.dismissed?'is-dismissed':''} ${reminderRange&&visualStart<reminderRange.end&&visualEnd>reminderRange.start&&(!reminderRange.projectId||s.projectId===reminderRange.projectId)?'reminder-target':''}" data-suggestion="${esc(s.id)}" data-start="${visualStart}" data-evidence="${esc(detail)}" style="top:${(visualStart-start)*SCALE}px;height:${(visualEnd-visualStart)*SCALE}px;--project-color:${esc(color(s.projectId))}" role="group" tabindex="${isConflict||s.dismissed?0:-1}" aria-label="${s.dismissed?'已不采纳建议':isConflict?'多项目':'建议'} ${fmt(visualStart)}至${fmt(visualEnd)} ${esc(labelText)} ${confidenceLabel[s.confidence]}">${bands}<span><small>${isConflict?'多项目':isGroup?'组合建议':'建议'}</small><b>${isConflict?(segmentSize(s)?'多项目':'待核对'):esc(label(s.projectId))}</b>${otherCount?`<em class="dt-suggestion-more">+${otherCount}</em>`:''}</span>${isConflict?'':`<button type="button" data-adopt-suggestion="${esc(s.id)}" aria-label="${adoptAll?'全部采纳':'采纳'} ${fmt(visualStart)}至${fmt(visualEnd)} ${esc(labelText)} 的建议"><svg viewBox="0 0 20 20" aria-hidden="true">${isGroup?'<path opacity=".65" d="M12 5h6M15 2v6"/><path d="M2 13h10M7 8v10"/>':'<path d="M4 10h12M10 4v12"/>'}</svg></button>`}${s.dismissed?'':`<button type="button" class="dt-cancel-selection" data-dismiss-suggestion="${esc(s.id)}" aria-label="不采纳 ${fmt(visualStart)}至${fmt(visualEnd)} 的建议" title="不采纳这段建议"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9"/></svg></button>`}</div>`;
+   return `<div class="dt-suggestion ${shared?'dt-remainder':''} ${s.confidence} ${isGroup?'is-group':''} ${isBucket?'is-bucket':''} ${segmentSize(s)} ${s.dismissed?'is-dismissed':''} ${reminderRange&&visualStart<reminderRange.end&&visualEnd>reminderRange.start&&(!reminderRange.projectId||s.projectId===reminderRange.projectId)?'reminder-target':''}" data-suggestion="${esc(s.id)}" data-start="${visualStart}" data-evidence="${esc(detail)}" style="top:${(visualStart-start)*SCALE}px;height:${(visualEnd-visualStart)*SCALE}px;--project-color:${esc(color(s.projectId))}" role="group" tabindex="${isConflict||s.dismissed?0:-1}" aria-label="${s.dismissed?'已不采纳建议':isConflict?'多项目':'建议'} ${fmt(visualStart)}至${fmt(visualEnd)} ${esc(labelText)} ${confidenceLabel[s.confidence]}"><span><small>${isConflict?'多项目':isGroup?'组合建议':'建议'}</small><b>${isConflict?(segmentSize(s)?'多项目':'待核对'):esc(label(s.projectId))}</b>${more}</span>${isConflict?'':`<button type="button" data-adopt-suggestion="${esc(s.id)}" aria-label="${adoptAll?'全部采纳':'采纳'} ${fmt(visualStart)}至${fmt(visualEnd)} ${esc(labelText)} 的建议"><svg viewBox="0 0 20 20" aria-hidden="true">${isGroup?'<path opacity=".65" d="M12 5h6M15 2v6"/><path d="M2 13h10M7 8v10"/>':'<path d="M4 10h12M10 4v12"/>'}</svg></button>`}${s.dismissed?'':`<button type="button" class="dt-cancel-selection" data-dismiss-suggestion="${esc(s.id)}" aria-label="不采纳 ${fmt(visualStart)}至${fmt(visualEnd)} 的建议" title="不采纳这段建议"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9"/></svg></button>`}</div>`;
   }).join('');
-  for(const el of layer.querySelectorAll('.is-bucket:not(.dt-remainder)')){
-   el.onpointermove=e=>inspectQuarter(el,e);
-   el.addEventListener('pointerleave',()=>inspectQuarter(el,null));
-  }
-  for(const el of root.querySelectorAll('.dt-allocation.dt-precise')){
-   const {displayStart,displayEnd}=el.frame;
+  const pending=suggestionList.flatMap(s=>(s.segments||[s]).filter(b=>b.projectId).map(b=>({...b,pending:true})));
+  const within=(frame,parts)=>parts.filter(b=>b.start<frame.displayEnd&&b.end>frame.displayStart)
+   .map(b=>({...b,start:Math.max(b.start,frame.displayStart),end:Math.min(b.end,frame.displayEnd)}));
+  suggestionList.forEach((s,i)=>{
+   const el=layer.children[i];
+   if(!s.displayBucket||el.classList.contains('dt-remainder'))return;
+   setDetails(el,{displayStart:s.displayStart,displayEnd:s.displayEnd,items:[]},within(s,pending));
+   const more=el.querySelector('[data-frame-details]');
+   if(more)more.onclick=e=>{e.stopPropagation();openFramePopup(el,el.detail)};
+  });
+  for(const el of root.querySelectorAll('.dt-allocation')){
+   const frame=el.frame,extras=within(frame,pending);
+   setDetails(el,frame,extras);
    el.remainders=new Map();
-   suggestionList.forEach((s,i)=>{
-    if(s.dismissed||s.start>=displayEnd||s.end<=displayStart)return;
-    const pending=layer.children[i];
-    pending.frameAnchor=el;
-    for(let t=s.displayStart??s.start;t<(s.displayEnd??s.end);t+=15)el.remainders.set(t,pending);
-   });
+   if(extras.length){
+    suggestionList.forEach((s,i)=>{
+     if(s.dismissed||s.start>=frame.displayEnd||s.end<=frame.displayStart)return;
+     const pendingEl=layer.children[i];
+     pendingEl.frameAnchor=el;
+     for(let t=s.displayStart??s.start;t<(s.displayEnd??s.end);t+=15)el.remainders.set(t,pendingEl);
+    });
+   }
+   const details=el.querySelector('[data-frame-details]');
+   details.hidden=el.detail.items.length<2;
+   details.setAttribute('aria-label',`查看并调整 ${fmt(frame.displayStart)}至${fmt(frame.displayEnd)} 的 ${el.detail.items.length} 段时间`);
+   el.classList.toggle('dt-combo',!details.hidden);
   }
+  // A dismissed slice inside an active suggestion is drawn in its bands only.
+  suggestionList.forEach((s,i)=>{
+   if(s.dismissed&&suggestionList.some(other=>other.displayBucket&&s.start<other.displayEnd&&s.end>other.displayStart))
+    layer.children[i].classList.add('dt-remainder');
+  });
   layer.querySelectorAll('[data-adopt-suggestion]').forEach(button=>{
    button.onfocus=()=>{const el=button.closest('[data-evidence]');el?.dispatchEvent(new FocusEvent('focus'))};
    button.onblur=e=>{if(!evidenceTip?.contains(e.relatedTarget))hideEvidence()};
@@ -338,12 +412,12 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
    const combo=items.length>1,partial=combo||b.start!==displayStart||b.end!==displayEnd;
    const {projectId,others}=frame;
    const name=label(projectId);
-   const more=combo?`<button type="button" data-frame-details class="${others?'':'dt-more-parts'}" aria-label="查看并调整 ${fmt(displayStart)}至${fmt(displayEnd)} 的 ${items.length} 段时间">${others?'+'+others:'···'}</button>`:'';
+   const more=`<button type="button" data-frame-details class="${others?'':'dt-more-parts'}" aria-label="查看并调整 ${fmt(displayStart)}至${fmt(displayEnd)} 的 ${items.length} 段时间">${others?'+'+others:'···'}</button>`;
    const summary=items.map(item=>fmt(item.start)+'–'+fmt(item.end)+' '+label(item.projectId)).join('，');
    const resize=edge=>partial?'':`<button type="button" class="dt-resize ${edge}" data-edge="${edge}" aria-label="调整${edge==='start'?'起始':'结束'}时间，方向键每次15分钟"></button>`;
    const cancelLabel=combo?`取消 ${fmt(displayStart)}至${fmt(displayEnd)} 的全部 ${items.length} 段时间`:`取消 ${fmt(items[0].start)}至${fmt(items[0].end)} 时间段`;
    const cancel=`<button type="button" class="dt-cancel-selection" data-cancel-block="${esc(b.id)}" aria-label="${cancelLabel}" title="${cancelLabel}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9"/></svg></button>`;
-   return `<div class="dt-allocation ${segmentSize(frame)} ${projectId?'assigned':'pending'} ${selectedID===b.id?'focused':''} ${frame.sources.some(changedBlock)?'modified':'applied'} ${partial?'dt-precise':''} ${combo?'dt-combo':''}" data-block="${esc(b.id)}" style="top:${(displayStart-start)*scale}px;height:${(displayEnd-displayStart)*scale}px;--project-color:${esc(color(projectId))}" tabindex="0" role="${combo?'group':'button'}" aria-label="${esc(summary)}">${detailBands(frame.quarters)}${cancel}${resize('start')}<div><span>${esc(name)}</span>${more}</div>${resize('end')}</div>`;
+   return `<div class="dt-allocation ${segmentSize(frame)} ${projectId?'assigned':'pending'} ${selectedID===b.id?'focused':''} ${frame.sources.some(changedBlock)?'modified':'applied'} ${partial?'dt-precise':''} ${combo?'dt-combo':''}" data-block="${esc(b.id)}" style="top:${(displayStart-start)*scale}px;height:${(displayEnd-displayStart)*scale}px;--project-color:${esc(color(projectId))}" tabindex="0" role="${combo?'group':'button'}" aria-label="${esc(summary)}">${cancel}${resize('start')}<div><span>${esc(name)}</span>${more}</div>${resize('end')}</div>`;
   }).join('');
   root.querySelectorAll('[data-cancel-block]').forEach(button=>button.onclick=e=>{
    e.stopPropagation();
@@ -358,25 +432,18 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   root.querySelectorAll('[data-block]').forEach((el,i)=>{
    const details=el.querySelector('[data-frame-details]');
    const frame=el.frame=frames[i];
-   if(details)details.onclick=e=>{e.stopPropagation();openFramePopup(el,frame)};
-   const displayMinute=e=>frame.displayStart+(e.clientY-el.getBoundingClientRect().top)/scale;
-   const quarterAt=e=>{
-    const y=e?.clientY;
-    const index=y==null?0:Math.floor((y-el.getBoundingClientRect().top)/(scale*15));
-    return frame.quarters[Math.max(0,Math.min(index,frame.quarters.length-1))];
-   };
+   details.onclick=e=>{e.stopPropagation();openFramePopup(el,el.detail)};
    el.selectAt=e=>{
-    if(!frame.others&&frame.items.length>1){e?.stopPropagation();openFramePopup(el,frame);return}
-    const parts=quarterAt(e).parts;
-    const at=e&&el.classList.contains('shows-parts')?displayMinute(e):null;
-    selectSegment((parts.find(b=>at!=null&&b.start<=at&&at<b.end)||parts.find(b=>b.projectId===frame.projectId)||parts[0]).id);
+    if(e&&openPartAt(el,e))return;
+    if(!frame.others&&el.detail.items.length>1){e?.stopPropagation();openFramePopup(el,el.detail);return}
+    const parts=e?frame.quarters[Math.floor((pointInFrame(el,e).quarter.start-frame.displayStart)/15)].parts:frame.items;
+    selectSegment((parts.find(b=>b.projectId===frame.projectId)||parts[0]).id);
    };
    let shown=null,pending=null;
    const show=e=>{
     if(drag||framePopup)return;
-    const quarter=quarterAt(e);
-    const q=inspectQuarter(el,e,quarter)?quarter:null;
-    const remainder=(q||!e)&&el.remainders?.get(quarter.start);
+    const q=inspectQuarter(el,e);
+    const remainder=(q||!e)&&el.remainders?.get(q?.start??frame.displayStart);
     if(q===shown&&remainder===pending&&(pending||tip&&!tip.hidden)){
      if(tip&&!tip.hidden&&e)positionBlockTip(e,el);
      return;
@@ -477,8 +544,9 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
    if(picker)mountDayPicker(picker);
    baseline=allocationSnapshot(value.state.timelineDays[date]);applied=clone(value.state.timelineDays[date].applied||[]);if(same(blocks,snapshot))dirty=false;status(dirty?'正在保存新的调整…':'已保存 · 项目时长已同步');renderDates();refreshSavedBlocks();renderList()}success=true;const retry=root.querySelector('#dt-retry-save');if(retry)retry.hidden=true;window.dispatchEvent(new Event('journal-timeline-change'));return true}catch(e){status('尚未保存：'+e.message,true);toast(e.message,true);return false}})();try{return await saving}finally{saving=null;if(active)renderList();if(dirty&&success){clearTimeout(saveTimer);saveTimer=setTimeout(()=>persist(),450)}else if(dirty){status('有未保存的选区，请重试保存',true);const retry=root.querySelector('#dt-retry-save');if(retry)retry.hidden=false}}}
  async function dismissSuggestion(s){
-  if(drag||saving||reviewingSuggestion)return;
-  if(!await flush()||!await flushMain())return;
+  if(drag||reviewingSuggestion)return;
+  const date=day;
+  if(!await flush()||!await flushMain()||day!==date||!active||reviewingSuggestion)return;
   reviewingSuggestion=true;root.inert=true;
   try{
    const live=await(await fetch('/api/state')).json(),res=await fetch('/api/auto/timeline/dismiss',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:live.revision,date:day,start:s.start,end:s.end,projectId:s.projectId||''})}),value=await res.json();
@@ -498,20 +566,21 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   tip.hidden=false;tip.classList.toggle('conflict',!!bad);
   const start=quarter?.start??b.displayStart??b.start,end=quarter?start+15:b.displayEnd??b.end;
   const parts=quarter?.parts||b.items||[b];
-  const heading=`<strong>${fmt(start)}–${fmt(end)}<span>${duration(minutes(parts)*60)}</span></strong>`;
+  const measured=anchor?.frame?parts.filter(p=>!p.pending):parts.filter(p=>!p.dismissed);
+  const heading=`<strong>${fmt(start)}–${fmt(end)}<span>${anchor?.matches('.dt-suggestion')?'可计入 ':''}${duration(minutes(measured)*60)}</span></strong>`;
   const dot=id=>`<i style="background:${esc(color(id))}"></i>`;
   let rows;
-  if(parts.length>6){
-   const byProject=totals(parts);
+  if(anchor&&!quarter){
+   const byProject=totals(measured);
    if(parts.some(p=>!p.projectId))byProject.set('',minutes(parts.filter(p=>!p.projectId)));
    const ranked=[...byProject].sort((a,b)=>b[1]-a[1]);
-   rows=ranked.slice(0,6).map(([id,n])=>`<div>${dot(id)}<b>${esc(label(id))}</b><span>${duration(n*60)}</span></div>`).join('');
-   if(ranked.length>6)rows+=`<div>另有 ${ranked.length-6} 个项目</div>`;
+   const total=minutes(measured);
+   rows=ranked.map(([id,n])=>`<div class="dt-share">${dot(id)}<b>${esc(label(id))}</b><span>${duration(n*60)}</span><i aria-hidden="true" style="--share:${n/total*100}%;--part:${esc(color(id))}"></i></div>`).join('');
   }else rows=parts.map(p=>{
    const exact=parts.length>1||p.start!==start||p.end!==end;
-   return `<div>${dot(p.projectId)}${exact?`<time>${fmt(p.start)}–${fmt(p.end)}</time>`:''}<b>${esc(label(p.projectId))}</b>${parts.length>1?`<span>${duration((p.end-p.start)*60)}</span>`:''}</div>`;
+   return `<div class="${p.pending?'is-pending':''}">${dot(p.projectId)}${exact?`<time>${fmt(p.start)}–${fmt(p.end)}</time>`:''}<b>${esc(label(p.projectId))}${p.pending?(p.dismissed?' · 已忽略':' · 建议'):''}</b>${parts.length>1?`<span>${duration((p.end-p.start)*60)}</span>`:''}</div>`;
   }).join('');
-  const hint=!quarter&&anchor?.querySelector('.dt-peek')?'<footer>向右移动查看分段 <span aria-hidden="true">→</span></footer>':'';
+  const hint=quarter?'<footer>点击项目段调整计入时间</footer>':anchor?.querySelector('.dt-peek')?'<footer>向右移动查看分段 <span aria-hidden="true">→</span></footer>':'';
   tip.innerHTML=heading+rows+hint+(bad?`<small>与 ${esc(label(bad.projectId))} ${fmt(bad.start)}–${fmt(bad.end)} 重叠</small>`:'');
   positionBlockTip(e,anchor);
  }
@@ -527,7 +596,19 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
  function wirePointer(range,scale){const lane=root.querySelector('.dt-select-lane'),scroller=root.querySelector('.dt-scroll'),preview=root.querySelector('.dt-preview');const minute=(y,snap=Math.round)=>Math.max(0,Math.min(1440,snap((range.start+(y-lane.getBoundingClientRect().top)/scale)/15+1e-7)*15));
   function update(e){if(!drag)return;drag.last=e;const n=minute(e.clientY);let next;if(drag.original)next={...drag.original,[drag.edge]:Math.abs(e.clientY-drag.initialY)<3?drag.original[drag.edge]:n};else next={id:drag.id,...quarterSelection(drag.anchor,n),projectId:defaultProject};if(next.end<=next.start){if(drag.edge==='start')next.start=next.end-15;else next.end=next.start+15}const bad=overlap(next);drag.next=next;drag.bad=bad;preview.hidden=false;preview.classList.toggle('conflict',!!bad);preview.style.top=(next.start-range.start)*scale+'px';preview.style.height=(next.end-next.start)*scale+'px';preview.style.setProperty('--project-color',color(next.projectId));preview.innerHTML=`<time>${fmt(next.start)}–${fmt(next.end)}</time><strong>${duration((next.end-next.start)*60)}</strong>`;tooltip(e,next,bad)}
   function autoScroll(){if(!drag)return;const r=scroller.getBoundingClientRect(),y=drag.last.clientY;let delta=y<r.top+35?-Math.min(13,(r.top+35-y)/3):y>r.bottom-35?Math.min(13,(y-r.bottom+35)/3):0;if(delta){scroller.scrollTop+=delta;update(drag.last)}raf=requestAnimationFrame(autoScroll)}
-  lane.onpointerdown=e=>{if(e.button!==0||saving)return;const cancel=e.target.closest('[data-cancel-block],[data-frame-details],[data-adopt-suggestion],[data-dismiss-suggestion]');if(cancel)return;hideEvidence();const blockEl=e.target.closest('[data-block]'),edge=e.target.closest('[data-edge]');if(blockEl&&!edge){blockEl.selectAt(e);return}e.preventDefault();const b=blockEl?blocks.find(b=>b.id===blockEl.dataset.block):null;drag={lane,pointer:e.pointerId,initialY:e.clientY,anchor:minute(e.clientY,b?Math.round:Math.floor),id:crypto.randomUUID(),original:b?clone(b):null,edge:edge?.dataset.edge,last:e};lane.setPointerCapture(e.pointerId);root.classList.add('dt-dragging');update(e);raf=requestAnimationFrame(autoScroll)};
+  lane.onpointerdown=e=>{if(e.button!==0||saving)return;const cancel=e.target.closest('[data-cancel-block],[data-frame-details],[data-adopt-suggestion],[data-dismiss-suggestion]');if(cancel)return;
+   const suggestion=e.target.closest('.dt-suggestion');
+   if(suggestion?.detail&&openPartAt(suggestion,e))return;
+   if(suggestion?.classList.contains('is-dismissed')&&!suggestion.classList.contains('conflict')){
+    const part=suggestionList.find(s=>s.id===suggestion.dataset.suggestion);
+    if(part?.projectId){
+     e.preventDefault();e.stopPropagation();
+     const displayStart=Math.floor(part.start/15)*15;
+     openFramePopup(suggestion,{displayStart,displayEnd:Math.ceil(part.end/15)*15},part);
+     return;
+    }
+   }
+   hideEvidence();const blockEl=e.target.closest('[data-block]'),edge=e.target.closest('[data-edge]');if(blockEl&&!edge){blockEl.selectAt(e);return}e.preventDefault();const b=blockEl?blocks.find(b=>b.id===blockEl.dataset.block):null;drag={lane,pointer:e.pointerId,initialY:e.clientY,anchor:minute(e.clientY,b?Math.round:Math.floor),id:crypto.randomUUID(),original:b?clone(b):null,edge:edge?.dataset.edge,last:e};lane.setPointerCapture(e.pointerId);root.classList.add('dt-dragging');update(e);raf=requestAnimationFrame(autoScroll)};
   lane.onpointermove=e=>{if(drag)update(e)};lane.onpointerup=e=>{if(!drag)return;update(e);const d=drag;cancelDrag();if(d.bad){toast(`与 ${label(d.bad.projectId)} 的已有选区重叠，请调整边界`,true);return}if(!valid(d.next))return;if(d.original&&d.next[d.edge]===d.original[d.edge]){selectSegment(d.original.id);return}if(d.original)Object.assign(blocks.find(b=>b.id===d.original.id),d.next);else blocks.push(d.next);selectedID=d.next.id;mutated();if(!d.original||d.next[d.edge]!==d.original[d.edge])sweepBlock(d.next,e)};lane.onpointercancel=cancelDrag;lane.onlostpointercapture=()=>{if(drag)cancelDrag()};
  }
  document.addEventListener('keydown',e=>{if(e.key==='Escape')hideEvidence();if(e.key==='Escape'&&drag){e.preventDefault();cancelDrag()}if(active&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();persist()}});window.addEventListener('blur',()=>{cancelDrag();if(tip)tip.hidden=true});root.addEventListener('scroll',()=>{if(!drag&&tip)tip.hidden=true},true);

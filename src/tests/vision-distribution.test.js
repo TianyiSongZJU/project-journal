@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {projectDistribution,roundedMinutes} from '../web/vision-distribution.js';
-import {suggestionRows,allocationFrames,allocationSummary,projectRuns,removeSlices} from '../web/suggestion-rows.js';
+import {detailQuarters,coveredSlices,suggestionRows,allocationFrames,allocationSummary,projectRuns,removeSlices} from '../web/suggestion-rows.js';
 test('repeated observations cannot inflate time; keep conflict and missing samples separate',()=>{
  const d=projectDistribution({slots:[{at:0,seconds:480,clues:[
   {at:0,count:5,minutes:[{at:0,project:'a',count:4},{at:1,project:'b',count:1}]},
@@ -48,10 +48,10 @@ test('quarter winners merge by project, never by source id or the active editor'
  assert.deepEqual(removeSlices(blocks,frames[1].items),[...blocks.slice(0,2),b('3','a',10,15),blocks[5]]);
  assert.deepEqual(blocks,before);
 });
-test('project rails join gaps of up to five minutes without billing the gap',()=>{
+test('project rails join gaps of up to ten minutes without billing the gap',()=>{
  const parts=[[0,5],[10,20],[30,35],[50,60]].map(([start,end])=>({start,end}));
  const runs=projectRuns(parts);
- assert.deepEqual(runs.map(x=>[x.start,x.end]),[[0,20],[30,35],[50,60]]);
+ assert.deepEqual(runs.map(x=>[x.start,x.end]),[[0,35],[50,60]]);
  assert.equal(runs.flatMap(r=>r.items).reduce((n,b)=>n+b.end-b.start,0),30);
 });
 
@@ -60,4 +60,16 @@ test('cancelling a morning display frame leaves hidden pre-08:00 minutes intact'
  const [f]=allocationFrames(blocks,'',480);
  assert.deepEqual(removeSlices(blocks,f.items),[{...blocks[0],end:480}]);
  assert.equal(f.sources[0],blocks[0]);
+});
+
+test('detail bands preserve gaps, status and exact source boundaries when clicked',()=>{
+ const blocks=[{id:'1',projectId:'a',start:5,end:10},{id:'2',projectId:'a',start:10,end:20}];
+ const pending=[{projectId:'a',start:20,end:25,pending:true},{projectId:'a',start:25,end:30,pending:true,dismissed:true}];
+ const q=detailQuarters([...blocks,...pending]);
+ assert.deepEqual(q.map(q=>q.parts.map(b=>[b.start,b.end])),[[[5,15]],[[15,20],[20,25],[25,30]]]);
+ const target=q[0].parts[0];
+ assert.deepEqual(coveredSlices(blocks,target).map(x=>x.id),['1','2']);
+ assert.deepEqual(coveredSlices(blocks.slice(1),target),[]);
+ assert.deepEqual(removeSlices(blocks,coveredSlices(blocks,target)),[{...blocks[1],start:15}]);
+ assert.equal(blocks[0].end,10);
 });

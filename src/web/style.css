@@ -1908,22 +1908,39 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
 .dt-blocks .dt-combo .dt-more-parts{font:600 12px/1 system-ui;letter-spacing:1px}
 .dt-drag-tip>footer{margin-top:8px;color:var(--muted);font-size:10px;display:flex;align-items:center;gap:5px}
 .dt-drag-tip>footer span{font:13px/1 system-ui;color:var(--green)}
-.dt-peek{position:absolute;inset:0 0 0 auto;width:0;overflow:hidden;pointer-events:none}
-.dt-peek i{position:absolute;right:0;left:0;height:1px;background:linear-gradient(to right,transparent,color-mix(in srgb,var(--green) 58%,transparent))}
+/* Preview is painted above the bars, below the controls. Hit testing
+   stays on the same outer block throughout the reveal. */
+.dt-peek{position:absolute;inset:0 0 0 auto;width:0;border-radius:inherit;pointer-events:none;z-index:1;background:linear-gradient(to left,color-mix(in srgb,var(--green) 22%,transparent),transparent)}
+.shows-parts>.dt-peek{opacity:0}
 @media(prefers-reduced-motion:no-preference){
- .shows-parts>.dt-bands{animation:dt-unfold 120ms ease-out}
- @keyframes dt-unfold{from{clip-path:inset(0 0 0 calc(100% - 21px));opacity:.55}to{clip-path:inset(0);opacity:1}}
+ .shows-parts>.dt-bands{animation:dt-unfold 165ms ease-out}
+ .shows-parts>.dt-peek{animation:dt-diffuse 340ms cubic-bezier(.22,.68,.26,1) both;transform-origin:right center}
+ @keyframes dt-unfold{from{clip-path:inset(0 0 0 60%);opacity:.45}to{clip-path:inset(0);opacity:1}}
+ @keyframes dt-diffuse{0%{transform:scaleX(1);opacity:1}55%{transform:scaleX(2.27);opacity:.7}100%{transform:scaleX(2.27);opacity:0}}
 }
 .dt-bands{display:none;position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none}
 .shows-parts>.dt-bands{display:flex;flex-direction:column}
 .dt-allocation.shows-parts{background:var(--panel);border-left-color:transparent}
 .dt-allocation>.dt-bands{inset:-1px -1px -1px -4px}
-.dt-suggestion>.dt-bands{inset:2px 1px}
+.dt-suggestion>.dt-bands{inset:-1px}
 .dt-bands>section{flex:1;position:relative;min-height:0}
-.dt-bands i{position:absolute;inset-inline:0;box-sizing:border-box;padding:0 22px 0 4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:400 9px/10px system-ui;align-content:center;color:var(--ink);background:color-mix(in srgb,var(--part) 18%,var(--panel));border-left:3px solid var(--part);box-shadow:inset 0 -1px color-mix(in srgb,var(--panel) 88%,transparent)}
-.dt-bands .is-current i{background:color-mix(in srgb,var(--part) 32%,var(--panel))}
-.dt-bands .is-current{outline:1px solid color-mix(in srgb,var(--green) 50%,transparent);outline-offset:-1px;z-index:1}
+.dt-bands i{position:absolute;inset-inline:0;box-sizing:border-box;padding:0 22px 0 4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:400 8px/9px system-ui;align-content:center;color:var(--ink);background:color-mix(in srgb,var(--part) 15%,var(--panel));border-left:3px solid var(--part);box-shadow:inset 0 -1px color-mix(in srgb,var(--panel) 88%,transparent)}
+.dt-bands .is-current{background:color-mix(in srgb,var(--green) 6%,var(--panel))}
+.dt-bands .is-current i{background:color-mix(in srgb,var(--part) 31%,var(--panel))}
+.dt-bands i.is-pending{border-left:2px dashed var(--part);border-bottom:1px dashed color-mix(in srgb,var(--part) 42%,transparent);box-shadow:none;background:color-mix(in srgb,var(--part) 4%,var(--panel));color:var(--muted)}
+.dt-bands .is-current i.is-pending{background:color-mix(in srgb,var(--part) 13%,var(--panel))}
+.dt-bands i.is-skipped{opacity:.58}
 .dt-allocation.shows-parts>div>span,.dt-suggestion.shows-parts>span :is(b,small){opacity:0}
 .dt-allocation.shows-parts [data-frame-details],.dt-suggestion.shows-parts .dt-suggestion-more,.dt-suggestion.shows-parts>[data-adopt-suggestion]{position:relative;z-index:2}
-.dt-suggestion.shows-parts .dt-bands i{border-left:2px dashed var(--part);padding-right:23px}
-.dt-suggestion.is-group.shows-parts .dt-bands i{padding-right:44px}
+.dt-suggestion.shows-parts .dt-bands i{padding-right:23px}
+.dt-suggestion.shows-parts:has(.dt-suggestion-more) .dt-bands i{padding-right:44px}
+.dt-suggestion>span:has(.dt-suggestion-more){flex:1;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.dt-suggestion>span:has(.dt-suggestion-more)>:is(small,b){grid-column:1}
+.dt-suggestion>span button.dt-suggestion-more{grid-column:2;grid-row:1/3;pointer-events:auto;min-height:0;height:15px;border:0;box-shadow:none;background:transparent;cursor:pointer}
+.dt-suggestion:not(:hover,:focus-within) .dt-more-parts{opacity:0;pointer-events:none}
+.dt-suggestion:is(:hover,:focus-within)>span button.dt-suggestion-more{background:var(--panel)}
+.dt-drag-tip:has(.dt-share){background:var(--panel)}
+.dt-drag-tip>div.dt-share{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 7px}
+.dt-drag-tip .dt-share>i:last-child{grid-column:2/-1;width:100%;height:4px;border-radius:2px;background:linear-gradient(to right,var(--part) var(--share),color-mix(in srgb,var(--part) 13%,transparent) var(--share))}
+.dt-drag-tip>div.is-pending{color:var(--muted)}
+.dt-frame-tip [data-skip-part]{font-size:10px;padding:2px 0;color:var(--muted)}
