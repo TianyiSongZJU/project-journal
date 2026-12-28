@@ -11,6 +11,15 @@ export function suggestionRows(segments=[]){
  return rows;
 }
 
+// Ranking is independent of the selected editor row. First occurrence wins ties.
+export function allocationSummary(items){
+ const totals=new Map();
+ for(const b of items)if(b.projectId)totals.set(b.projectId,(totals.get(b.projectId)||0)+b.end-b.start);
+ let projectId='',longest=0;
+ for(const [id,duration] of totals)if(duration>longest){projectId=id;longest=duration}
+ return {projectId,others:Math.max(0,totals.size-1)};
+}
+
 // The read-only geometry must never replace the exact, editable records.
 export function allocationFrames(blocks,selectedID){
  const frames=[];

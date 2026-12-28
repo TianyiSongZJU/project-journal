@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {projectDistribution,roundedMinutes} from '../web/vision-distribution.js';
-import {suggestionRows,allocationFrames} from '../web/suggestion-rows.js';
+import {suggestionRows,allocationFrames,allocationSummary} from '../web/suggestion-rows.js';
 test('repeated observations cannot inflate time; keep conflict and missing samples separate',()=>{
  const d=projectDistribution({slots:[{at:0,seconds:480,clues:[
   {at:0,count:5,minutes:[{at:0,project:'a',count:4},{at:1,project:'b',count:1}]},
@@ -29,4 +29,10 @@ test('precise allocations share only overlapping quarter frames, preserving exac
  const frames=allocationFrames(items,'b');
  assert.deepEqual(frames.map(f=>[f.displayStart,f.displayEnd,f.primary.id,f.items.length]),[[0,15,'b',2],[15,30,'c',1]]);
  assert.deepEqual(items.map(i=>[i.start,i.end]),[[5,10],[10,15],[15,20]]);
+});
+test('frame title totals repeated projects, ignores unassigned time and keeps the first tie',()=>{
+ const items=['a','b','b','a','c',''].map((projectId,i)=>({projectId,start:i*5,end:i*5+5}));
+ assert.deepEqual(allocationSummary(items),{projectId:'a',others:2});
+ assert.deepEqual(allocationSummary(items.slice(0,3)),{projectId:'b',others:1});
+ assert.deepEqual(allocationSummary(items.slice(4)),{projectId:'c',others:0});
 });

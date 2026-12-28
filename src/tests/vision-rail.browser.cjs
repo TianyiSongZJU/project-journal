@@ -204,6 +204,30 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.equal(await allocation.count(),1);
   assert.match(await page.locator('#dt-selected-total').innerText(),/^10 *分/);
   await allocation.hover();await shot('combined');
+  const more=allocation.locator('[data-frame-details]');
+  assert.equal(await allocation.locator('div>span').innerText(),'项目 A');
+  assert.equal(await more.innerText(),'+1');
+  await more.click();
+  const panel=page.locator('.dt-frame-tip');
+  const checks=panel.locator('[data-frame-part]');
+  await panel.waitFor();
+  assert.equal(await checks.count(),2);
+  await shot('details');
+  await checks.first().uncheck();
+  assert.match(await page.locator('#dt-selected-total').innerText(),/^5 *分/);
+  assert.equal(await allocation.locator('div>span').innerText(),'项目 B');
+  await page.waitForFunction(()=>document.querySelector('#dt-inline-save').textContent.includes('已保存'));
+  await checks.first().check();
+  assert.match(await page.locator('#dt-selected-total').innerText(),/^10 *分/);
+  await page.keyboard.press('Escape');
+  await panel.waitFor({state:'hidden'});
+  await allocation.hover();
+  await allocation.locator('[data-cancel-block]').click();
+  assert.equal(await allocation.count(),0);
+  await page.waitForFunction(()=>document.querySelector('#dt-inline-save').textContent.includes('已保存'));
+  assert.equal(await page.locator('.dt-suggestion.is-group').count(),1);
+  await page.locator('.dt-suggestion.is-group [data-adopt-suggestion]').click();
+  await page.waitForFunction(()=>document.querySelectorAll('.dt-block-row').length===2&&document.querySelector('#dt-inline-save').textContent.includes('已保存'));
   await page.mouse.move(0,0);
   evidence.splice(0,evidence.length,
    {...evidence[0],app:'ChatGPT',seconds:300,visionClues:[part('aaaaa'),{},{}]},

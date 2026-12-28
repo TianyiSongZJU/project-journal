@@ -1,4 +1,4 @@
-import {allocationFrames,suggestionRows} from './suggestion-rows.js';
+import {allocationFrames,allocationSummary,suggestionRows} from './suggestion-rows.js';
 import {distributionHTML} from './vision-distribution.js';
 import {visionRail,wireVisionRail} from './vision-rail.js';
 import {toolbarIcon} from './toolbar-icons.js';
@@ -29,6 +29,7 @@ export function setupDayTimeline({getState,flushMain,applyEnvelope,toast,esc,get
  const root=$('#auto-cards');const windowsClients=isDesktopHost()?setupClientTimeline({esc,initialView,onViewChange}):null;const clone=v=>structuredClone(v),stored=()=>getState().timelineDays?.[day]||{blocks:[],applied:[]};
  const project=id=>getState().projects.find(p=>p.id===id),color=id=>project(id)?.color||'#a19578',label=id=>project(id)?projectLabel(project(id)):'待分配';
  document.addEventListener('pointerdown',event=>{
+  if(framePopup&&!framePopup.contains(event.target)&&!event.target.closest('[data-frame-details]'))closeFramePopup();
   const picker=root.querySelector('.dt-file-picker[open]');
   if(picker&&!picker.contains(event.target))picker.open=false;
  });
@@ -88,8 +89,52 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
  function layoutApplicationNames(){for(const area of root.querySelectorAll('[data-app-label-index]')){const data=appLabelRuns[Number(area.dataset.appLabelIndex)];if(!data||!area.clientWidth)continue;const {run,scale}=data,text=run.app==='其他'?'...':appName(run.app);let probe=area.querySelector('.dt-area-name');if(!probe){probe=document.createElement('span');probe.className='dt-area-name';area.append(probe)}const style=getComputedStyle(probe);if(nameMeasure)nameMeasure.font=style.font;const pixels=(nameMeasure?nameMeasure.measureText(text).width:text.length*parseFloat(style.fontSize))+parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)+2,labels=applicationLabels(run.slots,run.start,scale,pixels/area.clientWidth*100);area.querySelectorAll('.dt-area-name').forEach(el=>el.remove());for(const label of labels){const name=document.createElement('span');name.className='dt-area-name';name.dataset.labelAt=label.at;Object.assign(name.style,{left:label.left+'%',width:label.width+'%',top:label.top+'px'});name.textContent=text;area.append(name)}}}
  function fileNodes(files,range,scale){const groups=new Map();for(const f of files.filter(f=>f.at>=range.start&&f.at<range.end)){const id=f.projectId||'';if(!groups.has(id))groups.set(id,[]);groups.get(id).push(f)}return [...groups].sort(([a],[b])=>{const ids=getState().projects.map(p=>p.id);return (ids.indexOf(a)<0?999:ids.indexOf(a))-(ids.indexOf(b)<0?999:ids.indexOf(b))}).map(([pid,items],lane)=>{const rows=groups.size<=4?groups.size:3,cap=Math.max(38,180/groups.size),offset=lane%rows*20,step=Math.max(15,Math.ceil(38/(scale*15))*15),slots=fileSlots(items.map(f=>({...f,rawAt:f.at,at:range.start+Math.floor((f.at-range.start)/step)*step})),range.start,range.end),ids=new Map(),seen=new Set();for(const f of items){const key=f.path||f.name;if(!ids.has(key))ids.set(key,ids.size+1)}const hasNotes=items.some(item=>item.note),first=slots[0]?.at,last=slots.at(-1)?.at,name=project(pid)?.name||'未关联项目',origin=Math.max(0,(first-range.start)*scale-(windowsClients?26+Math.min(5,groups.size-1)*20:14+offset)),spineTop=windowsClients?Math.min(18+Math.min(5,lane)*20,(first-range.start)*scale+17-origin):18;return `<div class="dt-file-project" data-file-project="${esc(pid)}" style="top:${origin}px;height:${(last-range.start)*scale+17-origin}px;left:calc(60% + min(${lane*cap}px,${lane/groups.size*40}%));width:min(${cap}px,${40/groups.size}%);--file-label-space:${Math.min(rows,groups.size-lane)};--file-label-offset:${offset}px;--file-label-row:${lane%rows};--file-label-columns:${Math.min(rows,groups.size-Math.floor(lane/rows)*rows)};--file-project-color:${esc(color(pid))}"><span class="dt-file-project-name" data-evidence="${esc(evidenceCard(hasNotes?'修改线索':'文件修改',esc(name),ids.size+(hasNotes?' 项':' 个文件'),'该轨道只显示此项目的修改记录；相同文件版本的跨设备同步已合并'))}">${esc(name)}</span><div class="dt-file-spine" style="top:${spineTop}px;height:${(last-range.start)*scale+17-origin-spineTop}px"></div>${slots.map(slot=>{const noun=slot.items.some(item=>item.note)?'项':'个文件';const detail=evidenceCard(`${fmt(slot.at)}–${fmt(Math.min(1440,slot.at+step))}`,`${slot.files.length} ${noun} · ${slot.items.length} 条记录`,slot.files.slice(0,6).map(f=>`<div class="dt-evidence-file"><b>${esc(f.name)}</b><span>${fileTouchTimes(slot,f)} · ${f.count} 条${f.legacy?'日期线索':'修改记录'}</span></div>`).join(''),[...(new Set(slot.items.flatMap(f=>f.devices||[f.device||'本机'])))].join('、')+(slot.files.length>6?` · 另有 ${slot.files.length-6} ${noun}`:step>15?' · 缩小视图后合并临近节点':''));return `<div tabindex="0" class="dt-file dt-git-node" style="top:${(slot.at-range.start)*scale+3-origin}px" data-evidence="${esc(detail)}" aria-label="${slot.files.length}${noun}，${slot.items.length}条修改记录"><i class="dt-file-node"></i><span class="dt-node-metrics"><span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5h4l2 2V10H3zM7 1.5v2h2M4.5 5.5h3M4.5 7.5h3"/></svg><b>${slot.files.length}</b></span><span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 8 5-5 1.5 1.5-5 5-2 .5zM7 4l1.5 1.5"/></svg><b>${slot.items.length}</b></span></span></div>`}).join('')}</div>`}).join('')}
 
- let evidenceTip=null,evidenceHideTimer=null;
+ let evidenceTip=null,evidenceHideTimer=null,framePopup=null;
+ function closeFramePopup(){
+  framePopup?.remove();framePopup=null;
+ }
+ function openFramePopup(anchor,frame){
+  if(framePopup?.dataset.start===String(frame.displayStart)){closeFramePopup();return}
+  hideEvidence();
+  if(tip)tip.hidden=true;
+  const date=day,items=clone(frame.items);
+  const panel=framePopup=document.createElement('div');
+  panel.className='dt-evidence-tip dt-suggestion-tip dt-frame-tip';
+  panel.dataset.start=frame.displayStart;
+  panel.setAttribute('role','group');
+  panel.setAttribute('aria-label','调整已选时间段');
+  const rows=items.map((b,i)=>`<label class="dt-group-segment" style="--project-color:${esc(color(b.projectId))}"><span><time>${fmt(b.start)}–${fmt(b.end)}</time><small>${b.end-b.start} 分钟</small><b>${esc(label(b.projectId))}</b></span><input type="checkbox" checked data-frame-part="${i}"></label>`).join('');
+  panel.innerHTML=evidenceCard(fmt(frame.displayStart)+'–'+fmt(frame.displayEnd),'',`<div class="dt-breakdown">${rows}</div>`,'');
+  document.body.append(panel);
+  const checks=[...panel.querySelectorAll('[data-frame-part]')];
+  function update(){
+   const activeItems=items.filter((b,i)=>{
+    const selected=blocks.some(x=>key(x)===key(b));
+    checks[i].checked=selected;
+    return selected;
+   });
+   panel.querySelector('header strong').textContent='已选 '+minutes(activeItems)+' 分钟';
+  }
+  panel.onchange=e=>{
+   const check=e.target,b=items[Number(check.dataset.framePart)];
+   if(!b||day!==date||drag||reviewingSuggestion||!active){closeFramePopup();return}
+   if(check.checked){
+    if(blocks.some(x=>x.id===b.id)||!valid(b)||(b.projectId&&!project(b.projectId))){
+     update();toast('这段时间已被占用或项目已移除，请重新核对',true);return;
+    }
+    blocks.push({...b});selectedID=b.id;
+   }else{
+    blocks=blocks.filter(x=>key(x)!==key(b));
+    if(selectedID===b.id)selectedID='';
+   }
+   mutated();update();
+  };
+  update();
+  placeTimelinePopover(panel,{beside:true,anchor:anchor.getBoundingClientRect(),scroller:root.querySelector('.dt-scroll')});
+  checks[0].focus({preventScroll:true});
+ }
  function hideGuideTip(){
+  closeFramePopup();
   clearTimeout(evidenceHideTimer);
   if(evidenceTip){evidenceTip.hidden=true;evidenceTip.replaceChildren()}
   root.querySelectorAll('.is-evidence-active:not(.dt-match-tick)').forEach(el=>el.classList.remove('is-evidence-active'));
@@ -126,7 +171,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   }
   update();
  }
- function wireEvidence(){wireVisionRail(root,hideGuideTip);root.querySelectorAll('[data-evidence]').forEach(el=>{if(el.classList.contains('dt-match-tick'))return;const show=()=>{if(activityRange.isOpen()||activityRange.isDragging()||drag)return;hideEvidence();el.classList.add('is-evidence-active');if(!evidenceTip){evidenceTip=document.createElement('div');evidenceTip.className='dt-evidence-tip';document.body.append(evidenceTip);evidenceTip.onpointerenter=()=>clearTimeout(evidenceHideTimer);evidenceTip.onpointerleave=()=>{clearTimeout(evidenceHideTimer);evidenceHideTimer=setTimeout(hideEvidence,450)}}const beside=el.matches('.dt-suggestion');evidenceTip.classList.toggle('dt-suggestion-tip',beside);evidenceTip.classList.toggle('dt-activity-evidence-tip',el.classList.contains('dt-app-area'));evidenceTip.classList.toggle('dt-time-evidence-tip',el.hasAttribute('data-segment'));evidenceTip.innerHTML=el.dataset.evidence; if(beside)wireSegmentActions(suggestionList.find(s=>s.id===el.dataset.suggestion)); evidenceTip.hidden=false;
+ function wireEvidence(){wireVisionRail(root,hideGuideTip);root.querySelectorAll('[data-evidence]').forEach(el=>{if(el.classList.contains('dt-match-tick'))return;const show=()=>{if(framePopup||activityRange.isOpen()||activityRange.isDragging()||drag)return;hideEvidence();el.classList.add('is-evidence-active');if(!evidenceTip){evidenceTip=document.createElement('div');evidenceTip.className='dt-evidence-tip';document.body.append(evidenceTip);evidenceTip.onpointerenter=()=>clearTimeout(evidenceHideTimer);evidenceTip.onpointerleave=()=>{clearTimeout(evidenceHideTimer);evidenceHideTimer=setTimeout(hideEvidence,450)}}const beside=el.matches('.dt-suggestion');evidenceTip.classList.toggle('dt-suggestion-tip',beside);evidenceTip.classList.toggle('dt-activity-evidence-tip',el.classList.contains('dt-app-area'));evidenceTip.classList.toggle('dt-time-evidence-tip',el.hasAttribute('data-segment'));evidenceTip.innerHTML=el.dataset.evidence; if(beside)wireSegmentActions(suggestionList.find(s=>s.id===el.dataset.suggestion)); evidenceTip.hidden=false;
  const position=()=>{
   if(evidenceTip.hidden||!el.isConnected)return;
   const anchor=el.frameAnchor||el;
@@ -217,14 +262,30 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   root.querySelector('.dt-blocks').innerHTML=frames.map(frame=>{
    const {primary:b,items,displayStart,displayEnd}=frame;
    const combo=items.length>1,partial=combo||b.start!==displayStart||b.end!==displayEnd;
-   const ids=[...new Set(items.map(item=>item.projectId))];
-   const name=ids.length>1?ids.length+' 个项目':label(b.projectId);
+   const {projectId,others}=allocationSummary(items);
+   const name=combo?project(projectId)?.name||'待分配':label(b.projectId);
+   const more=combo?`<button type="button" data-frame-details aria-label="查看并调整 ${fmt(displayStart)}至${fmt(displayEnd)} 的 ${items.length} 段时间" title="查看并调整各时间段">${others?'+'+others:'···'}</button>`:'';
    const summary=items.map(item=>fmt(item.start)+'–'+fmt(item.end)+' '+label(item.projectId)).join('，');
    const resize=edge=>partial?'':`<button type="button" class="dt-resize ${edge}" data-edge="${edge}" aria-label="调整${edge==='start'?'起始':'结束'}时间，方向键每次15分钟"></button>`;
-   const cancel=combo?'':`<button type="button" class="dt-cancel-selection" data-cancel-block="${esc(b.id)}" aria-label="取消 ${fmt(b.start)} 时间段"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9"/></svg></button>`;
-   return `<div class="dt-allocation ${segmentSize(frame)} ${b.projectId?'assigned':'pending'} ${selectedID===b.id?'focused':''} ${items.some(changedBlock)?'modified':'applied'} ${partial?'dt-precise':''}" data-block="${esc(b.id)}" style="top:${(displayStart-start)*scale}px;height:${(displayEnd-displayStart)*scale}px;--project-color:${combo?'var(--green)':esc(color(b.projectId))}" tabindex="0" role="button" aria-label="${esc(summary)}">${cancel}${resize('start')}<div><time>${fmt(b.start)}–${fmt(b.end)}</time><span>${esc(name)}</span></div>${resize('end')}</div>`;
+   const cancelLabel=combo?`取消 ${fmt(displayStart)}至${fmt(displayEnd)} 的全部 ${items.length} 段时间`:`取消 ${fmt(b.start)} 时间段`;
+   const cancel=`<button type="button" class="dt-cancel-selection" data-cancel-block="${esc(b.id)}" aria-label="${cancelLabel}" title="${cancelLabel}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9"/></svg></button>`;
+   return `<div class="dt-allocation ${segmentSize(frame)} ${projectId?'assigned':'pending'} ${selectedID===b.id?'focused':''} ${items.some(changedBlock)?'modified':'applied'} ${partial?'dt-precise':''} ${combo?'dt-combo':''}" data-block="${esc(b.id)}" style="top:${(displayStart-start)*scale}px;height:${(displayEnd-displayStart)*scale}px;--project-color:${esc(color(projectId))}" tabindex="0" role="${combo?'group':'button'}" aria-label="${esc(summary)}">${cancel}${resize('start')}<div><time>${fmt(b.start)}–${fmt(b.end)}</time><span>${esc(name)}</span>${more}</div>${resize('end')}</div>`;
   }).join('');
-  root.querySelectorAll('[data-cancel-block]').forEach(button=>button.onclick=e=>{e.stopPropagation();blocks=blocks.filter(b=>b.id!==button.dataset.cancelBlock);selectedID='';mutated()});root.querySelector('.dt-selection-hint').hidden=!!blocks.length;root.querySelectorAll('[data-block]').forEach(el=>{const show=e=>{if(drag)return;if(el.remainder){el.remainder.onpointerenter?.();return}const b=blocks.find(b=>b.id===el.dataset.block);if(!b)return;hideEvidence();const r=el.getBoundingClientRect();tooltip(e?.clientX!=null?e:{clientX:r.right,clientY:r.top+r.height/2},b,false,byId.get(b.id)?.items)};el.onpointerenter=show;el.onpointermove=e=>{if(!drag&&tip&&!tip.hidden)positionBlockTip(e)};el.onpointerleave=()=>{el.remainder?.onpointerleave?.();if(!drag&&tip)tip.hidden=true};el.addEventListener('focusin',()=>{show();requestAnimationFrame(()=>{if(el.contains(document.activeElement))show()})});el.addEventListener('focusout',()=>{if(!drag&&tip)tip.hidden=true});el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectSegment(el.dataset.block)}if(e.target.dataset.edge&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();const b=blocks.find(b=>b.id===el.dataset.block),next={...b,[e.target.dataset.edge]:b[e.target.dataset.edge]+(e.key==='ArrowUp'?-15:15)};if(valid(next)){Object.assign(b,next);mutated()}else toast('调整后会重叠或超出当天范围',true)}}});paintSuggestions()}
+  root.querySelectorAll('[data-cancel-block]').forEach(button=>button.onclick=e=>{
+   e.stopPropagation();
+   const frame=byId.get(button.dataset.cancelBlock);
+   if(!frame||drag||reviewingSuggestion)return;
+   hideEvidence();
+   const removed=new Set(frame.items.map(b=>b.id));
+   blocks=blocks.filter(b=>!removed.has(b.id));
+   if(removed.has(selectedID))selectedID='';
+   mutated();
+  });
+  root.querySelector('.dt-selection-hint').hidden=!!blocks.length;
+  root.querySelectorAll('[data-block]').forEach(el=>{
+   const details=el.querySelector('[data-frame-details]');
+   if(details)details.onclick=e=>{e.stopPropagation();openFramePopup(el,byId.get(el.dataset.block))};
+   const show=e=>{if(drag||framePopup)return;if(el.remainder){el.remainder.onpointerenter?.();return}const b=blocks.find(b=>b.id===el.dataset.block);if(!b)return;hideEvidence();const r=el.getBoundingClientRect();tooltip(e?.clientX!=null?e:{clientX:r.right,clientY:r.top+r.height/2},b,false,byId.get(b.id)?.items)};el.onpointerenter=show;el.onpointermove=e=>{if(!drag&&tip&&!tip.hidden)positionBlockTip(e)};el.onpointerleave=()=>{el.remainder?.onpointerleave?.();if(!drag&&tip)tip.hidden=true};el.addEventListener('focusin',()=>{show();requestAnimationFrame(()=>{if(el.contains(document.activeElement))show()})});el.addEventListener('focusout',()=>{if(!drag&&tip)tip.hidden=true});el.onkeydown=e=>{if(e.target!==el&&!e.target.dataset.edge)return;if(e.key==='Enter'||e.key===' '){e.preventDefault();selectSegment(el.dataset.block)}if(e.target.dataset.edge&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();const b=blocks.find(b=>b.id===el.dataset.block),next={...b,[e.target.dataset.edge]:b[e.target.dataset.edge]+(e.key==='ArrowUp'?-15:15)};if(valid(next)){Object.assign(b,next);mutated()}else toast('调整后会重叠或超出当天范围',true)}}});paintSuggestions()}
  function overlap(b){return blocks.find(other=>other.id!==b.id&&other.start<b.end&&other.end>b.start)}
  function valid(b){return b.start>=0&&b.end<=1440&&b.end>b.start&&!overlap(b)}
  // Run once on a confirmed gesture, never on selection, redraw or autosave.
@@ -318,7 +379,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
  function wirePointer(range,scale){const lane=root.querySelector('.dt-select-lane'),scroller=root.querySelector('.dt-scroll'),preview=root.querySelector('.dt-preview');const minute=(y,snap=Math.round)=>Math.max(0,Math.min(1440,snap((range.start+(y-lane.getBoundingClientRect().top)/scale)/15+1e-7)*15));
   function update(e){if(!drag)return;drag.last=e;const n=minute(e.clientY);let next;if(drag.original)next={...drag.original,[drag.edge]:Math.abs(e.clientY-drag.initialY)<3?drag.original[drag.edge]:n};else next={id:drag.id,...quarterSelection(drag.anchor,n),projectId:defaultProject};if(next.end<=next.start){if(drag.edge==='start')next.start=next.end-15;else next.end=next.start+15}const bad=overlap(next);drag.next=next;drag.bad=bad;preview.hidden=false;preview.classList.toggle('conflict',!!bad);preview.style.top=(next.start-range.start)*scale+'px';preview.style.height=(next.end-next.start)*scale+'px';preview.style.setProperty('--project-color',color(next.projectId));preview.innerHTML=`<time>${fmt(next.start)}–${fmt(next.end)}</time><strong>${duration((next.end-next.start)*60)}</strong>`;tooltip(e,next,bad)}
   function autoScroll(){if(!drag)return;const r=scroller.getBoundingClientRect(),y=drag.last.clientY;let delta=y<r.top+35?-Math.min(13,(r.top+35-y)/3):y>r.bottom-35?Math.min(13,(y-r.bottom+35)/3):0;if(delta){scroller.scrollTop+=delta;update(drag.last)}raf=requestAnimationFrame(autoScroll)}
-  lane.onpointerdown=e=>{if(e.button!==0||saving)return;const cancel=e.target.closest('[data-cancel-block],[data-adopt-suggestion],[data-dismiss-suggestion]');if(cancel)return;hideEvidence();const blockEl=e.target.closest('[data-block]'),edge=e.target.closest('[data-edge]');if(blockEl&&!edge){selectSegment(blockEl.dataset.block);return}e.preventDefault();const b=blockEl?blocks.find(b=>b.id===blockEl.dataset.block):null;drag={lane,pointer:e.pointerId,initialY:e.clientY,anchor:minute(e.clientY,b?Math.round:Math.floor),id:crypto.randomUUID(),original:b?clone(b):null,edge:edge?.dataset.edge,last:e};lane.setPointerCapture(e.pointerId);root.classList.add('dt-dragging');update(e);raf=requestAnimationFrame(autoScroll)};
+  lane.onpointerdown=e=>{if(e.button!==0||saving)return;const cancel=e.target.closest('[data-cancel-block],[data-frame-details],[data-adopt-suggestion],[data-dismiss-suggestion]');if(cancel)return;hideEvidence();const blockEl=e.target.closest('[data-block]'),edge=e.target.closest('[data-edge]');if(blockEl&&!edge){selectSegment(blockEl.dataset.block);return}e.preventDefault();const b=blockEl?blocks.find(b=>b.id===blockEl.dataset.block):null;drag={lane,pointer:e.pointerId,initialY:e.clientY,anchor:minute(e.clientY,b?Math.round:Math.floor),id:crypto.randomUUID(),original:b?clone(b):null,edge:edge?.dataset.edge,last:e};lane.setPointerCapture(e.pointerId);root.classList.add('dt-dragging');update(e);raf=requestAnimationFrame(autoScroll)};
   lane.onpointermove=e=>{if(drag)update(e)};lane.onpointerup=e=>{if(!drag)return;update(e);const d=drag;cancelDrag();if(d.bad){toast(`与 ${label(d.bad.projectId)} 的已有选区重叠，请调整边界`,true);return}if(!valid(d.next))return;if(d.original&&d.next[d.edge]===d.original[d.edge]){selectSegment(d.original.id);return}if(d.original)Object.assign(blocks.find(b=>b.id===d.original.id),d.next);else blocks.push(d.next);selectedID=d.next.id;mutated();if(!d.original||d.next[d.edge]!==d.original[d.edge])sweepBlock(d.next,e)};lane.onpointercancel=cancelDrag;lane.onlostpointercapture=()=>{if(drag)cancelDrag()};
  }
  document.addEventListener('keydown',e=>{if(e.key==='Escape')hideEvidence();if(e.key==='Escape'&&drag){e.preventDefault();cancelDrag()}if(active&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();persist()}});window.addEventListener('blur',()=>{cancelDrag();if(tip)tip.hidden=true});root.addEventListener('scroll',()=>{if(!drag&&tip)tip.hidden=true},true);

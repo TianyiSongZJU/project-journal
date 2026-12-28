@@ -1874,3 +1874,18 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
 .dt-app-tracks i>span{position:absolute;left:0;z-index:1;width:max-content;max-width:min(112px,100%);white-space:nowrap}
 .dt-app-tracks b{display:block;width:fit-content;box-sizing:border-box;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:10px;line-height:15px;font-weight:600;color:color-mix(in srgb,var(--ink) 80%,var(--app));padding:0 5px;border-left:1px solid var(--app);border-radius:0 4px 4px 0;background:linear-gradient(90deg,color-mix(in srgb,var(--app) 20%,var(--track-paper)),color-mix(in srgb,var(--app) 10%,var(--track-paper)))}
 .dt-app-tracks time{display:block;width:fit-content;margin-left:4px;padding:0 1px;background:var(--track-paper);position:static;transform:none;line-height:13px;font-size:9px;white-space:nowrap;color:var(--muted)}
+
+/* Keep the count clickable even when the project name is truncated. */
+.dt-blocks .dt-allocation.dt-combo>div{flex-flow:row nowrap;align-items:center;justify-content:flex-start;gap:2px;height:100%;padding:0 5px}
+.dt-blocks .dt-combo>div>span{min-width:0;font-size:9px}
+.dt-blocks .dt-combo [data-frame-details]{pointer-events:auto;flex:none;min-height:0;height:min(19px,100%);padding:0 3px;border:0;border-radius:4px;font:600 10px/1 system-ui;color:var(--green);background:color-mix(in srgb,var(--panel) 55%,transparent);box-shadow:none;cursor:pointer}
+.dt-blocks .dt-combo [data-frame-details]:is(:hover,:focus-visible){background:var(--panel)}
+.dt-blocks .dt-combo:is(:hover,:focus-within){z-index:6}
+.dt-blocks .dt-combo>.dt-cancel-selection{top:-5px;right:-4px;width:14px;height:14px;border-radius:50%;background:var(--panel);border:1px solid var(--line);box-shadow:none}
+.dt-blocks .dt-combo>.dt-cancel-selection svg{width:10px;height:10px}
+.dt-frame-tip .dt-group-segment{cursor:pointer;grid-template-columns:minmax(0,1fr) 20px}
+.dt-frame-tip .dt-group-segment b{white-space:normal}
+.dt-frame-tip .dt-group-segment b::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--project-color);margin-right:6px}
+.dt-frame-tip .dt-group-segment>span>small{grid-column:2;margin:0;text-align:right}
+.dt-frame-tip input[type=checkbox]{width:15px;height:15px;margin:0;accent-color:var(--green);cursor:pointer}
+.dt-frame-tip label:has(input:not(:checked)) b{color:var(--muted)}
