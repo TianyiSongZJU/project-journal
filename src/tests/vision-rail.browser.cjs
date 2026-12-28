@@ -62,7 +62,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert((await preview.boundingBox()).x>=(await suggestion.boundingBox()).x+(await suggestion.boundingBox()).width);
   await shot('suggestion-preview');
   assert(await preview.locator('.dt-breakdown > .dt-group-segment').first().isVisible());
-  assert.deepEqual(await preview.locator('p').allInnerTexts(),['其余 10 分钟不计入']);
+  assert.match(await preview.innerText(),/09:00–09:30\s*可计入 30 分钟/);
   const parts=preview.locator('.dt-subparts').first();
   await parts.locator('summary').click();
   assert(await parts.locator('button').count()>=2);
@@ -189,12 +189,19 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.reload();await page.waitForFunction(()=>window.journalViewReady);
   await page.locator('#auto-entry').click();
   await page.locator('#dt-visible-hours').evaluate(el=>{el.value='4';el.dispatchEvent(new Event('change'))});
-  await page.locator('.dt-suggestion.is-group').first().hover();
+  const combo=page.locator('.dt-suggestion.is-group').first();
+  await combo.hover({position:{x:7,y:12}});
+  const nBox=await combo.locator('.dt-suggestion-more').boundingBox(),plusBox=await combo.locator('[data-adopt-suggestion]').boundingBox();
+  assert(plusBox.x-nBox.x-nBox.width>=5);
+  assert(Math.abs(nBox.y+nBox.height/2-plusBox.y-plusBox.height/2)<1);
   await preview.waitFor();
   assert.match(await preview.innerText(),/可计入 10 分钟/);
   assert.equal(await preview.locator('[data-group-adopt]:visible').count(),2);
   await shot('combo');
-  const quarter=await page.locator('.dt-suggestion.is-group').first().boundingBox();
+  const quarter=await combo.boundingBox();
+  await combo.hover({position:{x:quarter.width*.53,y:quarter.height/2}});
+  assert.equal(await combo.locator('.dt-bands i:visible').count(),2);
+  await shot('combo-parts');
   await preview.locator('[data-group-adopt]:visible').first().click();
   const allocation=page.locator('.dt-allocation.dt-precise');
   await allocation.waitFor();
@@ -295,7 +302,9 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   const merged=page.locator('.dt-allocation').first(),single=page.locator('.dt-allocation').last();
   assert.equal(await page.locator('.dt-allocation').count(),2);
   assert.equal(await merged.locator('div>span').innerText(),'探索 / 项目 A');
-  assert.equal(await single.locator('[data-frame-details]').count(),0);
+  const dots=single.locator('[data-frame-details]');
+  await page.mouse.move(0,0);
+  await page.waitForFunction(()=>{const b=document.querySelector('.dt-more-parts');return b&&getComputedStyle(b).opacity==='0'});
   assert.equal(await page.locator('.dt-allocation time:visible').count(),0);
   assert.equal(await page.locator('.dt-project-run:has([data-segment=saved540]) button').count(),3);
   await page.mouse.move(0,0);
@@ -306,16 +315,61 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await merged.hover({position:{x:8,y:12}});
   const hover=page.locator('.dt-drag-tip:visible');
   await hover.waitFor();
-  assert.match(await hover.innerText(),/09:00–09:15/);
-  assert.match(await hover.innerText(),/项目 A\s*10 分钟/);
+  assert.match(await hover.innerText(),/09:00–10:00\s*55 分钟/);
+  assert.match(await hover.innerText(),/09:05–09:10\s*探索 \/ 项目 B/);
+  assert.equal(await merged.locator('.dt-bands:visible').count(),0);
   assert.notEqual(await buttonStyle(),'rgba(0, 0, 0, 0)');
   await shot('quarter-hover');
-  await merged.hover({position:{x:8,y:(await merged.boundingBox()).height*.65}});
+  const rect=await merged.boundingBox();
+  await page.emulateMedia({colorScheme:'dark',reducedMotion:'no-preference'});
+  const peek=merged.locator('.dt-peek');
+  const firstWidth=(await peek.boundingBox()).width;
+  await page.mouse.move(rect.x+rect.width*.29,rect.y+12);
+  assert((await peek.boundingBox()).width>firstWidth);
+  assert.match(await hover.innerText(),/向右移动查看分段/);
+  const initialBox=await count.boundingBox();
+  for(const fraction of [.38,.29,.36,.30,.51]){
+   await page.mouse.move(rect.x+rect.width*fraction,rect.y+12);
+   assert.equal(await merged.locator('.dt-bands').isVisible(),fraction>1/3);
+   assert(await hover.isVisible());
+   assert.deepEqual(await count.boundingBox(),initialBox);
+   assert(await merged.evaluate((el,fraction)=>{
+    const r=el.getBoundingClientRect();
+    return document.elementFromPoint(r.x+r.width*fraction,r.y+12)===el;
+   },fraction));
+  }
+  await merged.hover({position:{x:rect.width*.55,y:12}});
+  assert.equal(await merged.locator('.dt-bands [data-quarter]:visible').count(),4);
+  assert.equal(await merged.locator('.dt-bands .is-current i').count(),3);
+  assert.match(await hover.innerText(),/09:00–09:15/);
+  assert.match(await hover.innerText(),/09:05–09:10/);
+  await merged.evaluate(el=>Promise.all(el.getAnimations({subtree:true}).filter(a=>a.animationName==='dt-unfold').map(a=>a.finished)));
+  await shot('quarter-split');
+  await merged.hover({position:{x:rect.width*.55,y:rect.height*.65}});
   assert.match(await hover.innerText(),/09:30–09:45/);
   assert.match(await hover.innerText(),/10 分钟/);
-  await single.click();await panel.waitFor();
+  await single.hover();
+  assert.equal(await dots.evaluate(el=>getComputedStyle(el).opacity),'1');
+  assert.equal(await merged.locator('.dt-bands:visible').count(),0);
+  await dots.click();await panel.waitFor();
   assert.equal(await checks.count(),2);
   await page.keyboard.press('Escape');
+  const run=page.locator('.dt-project-run:has([data-segment=saved540])');
+  for(const button of await run.locator('button').all()){
+   const box=await button.boundingBox();
+   assert(box.width>0);
+   await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+   const tip=page.locator('.dt-time-tip:visible');
+   await tip.waitFor();
+   assert.equal(await tip.evaluate(el=>getComputedStyle(el).pointerEvents),'none');
+   assert.match(await tip.innerText(),/09:00–10:00\s*50 分钟/);
+  }
+  await shot('run-hover');
+  for(const id of ['saved540','saved550','saved580']){
+   const button=page.locator('[data-segment='+id+']');
+   await button.click({timeout:3000});
+   await page.locator('[data-row='+id+']:visible').waitFor();
+  }
   const adoptDay=page.locator('[data-history-adopt]');
   assert(!await adoptDay.isVisible());
   await page.locator('.dt-history summary').click();
@@ -347,6 +401,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.equal(await cell.locator('i:visible').count(),1);
   if(process.env.JOURNAL_UI_SHOTS)await page.locator('#toast').waitFor({state:'hidden'});
   await cell.hover();
+  assert.equal(await cell.locator('.tr-exact i:visible').count(),3);
   assert.match(await page.locator('#time-review-tip .tr-quarter').innerText(),/项目 B\s*5 分钟/);
   if(process.env.JOURNAL_UI_SHOTS)await page.locator('.tr-paper').screenshot({scale:'css',path:path.join(process.env.JOURNAL_UI_SHOTS,'quarter-day.png')});
   const legend=page.locator('[data-tr-highlight=b]');
@@ -360,7 +415,41 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.mouse.move(0,0);
   await original.waitFor({state:'hidden'});
   assert.equal(await cell.locator('i:visible').count(),1);
+  // An existing, manually confirmed 85 min allocation stays intact after upgrade.
+  await page.emulateMedia({colorScheme:'light'});
+  await page.evaluate(async day=>{
+   const d=await(await fetch('/api/state')).json();
+   const blocks=[['b',1065,1070],['a',1070,1090],['c',1140,1225]]
+    .map(([projectId,start,end])=>({projectId,start,end,id:'old'+start}));
+   d.state.timelineDays={[day]:{blocks,applied:blocks}};
+   d.state.entries=blocks.map(b=>({date:day,projectId:b.projectId,kind:'hours',hours:(b.end-b.start)/60}));
+   const res=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
+   if(!res.ok)throw Error(await res.text());
+  },day);
+  if(process.env.JOURNAL_BROWSER==='webkit')await page.waitForLoadState('networkidle');
+  await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.locator('#auto-entry').click();
+  const old=page.locator('.dt-allocation[data-block=old1140]'),multi=page.locator('.dt-allocation.dt-combo');
+  await page.locator('.dt-app-area').first().waitFor();
+  await old.scrollIntoViewIfNeeded();
+  await page.mouse.move(0,0);
+  await old.hover({position:{x:9,y:25}});
+  await hover.waitFor();
+  assert.match(await hover.innerText(),/19:00–20:30\s*1 小时 25 分钟/);
+  assert.match(await hover.innerText(),/19:00–20:25/);
+  await shot('evening');
+  const corner=async el=>{
+   const r=await el.boundingBox(),c=await el.locator('[data-cancel-block]').boundingBox();
+   assert(Math.abs(c.y-r.y+4)<1.5&&Math.abs(c.x+c.width-r.x-r.width-4)<1.5);
+  };
+  await corner(old);
+  await multi.hover({position:{x:9,y:12}});
+  await corner(multi);
+  assert.match(await hover.innerText(),/17:45–18:15\s*25 分钟/);
+  assert.match(await hover.innerText(),/17:50–18:10/);
+  await shot('evening-combo');
+  assert.equal((await readDay()).blocks[2].end,1225);
   assert.deepEqual(errors,[]);
-  console.log('PASS straight guide, merged quarters, list-only full-day adoption and undo, exact legend spans, light/dark and keyboard');
+  console.log('PASS guide, quarter overview/detail hit testing, exact rail clicks, aligned headers and controls, full-day adoption and undo, legend spans, light/dark and keyboard');
  }finally{if(browser)await browser.close();if(server.exitCode===null){server.kill();await new Promise(r=>server.once('exit',r))}fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exit(1)});

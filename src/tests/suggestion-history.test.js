@@ -31,3 +31,13 @@ test('menu reminders use the same five-minute cells and dismissal boundaries',()
  s.timelineDays[day]={dismissed:[{start:545,end:550,projectId:'p'}]};
  assert.deepEqual(pendingSuggestionDays(s),[]);
 });
+
+test('menu shows the outer quarter and counts only supported minutes',()=>{
+ const s={...sample(),evidence:[{...activity(),seconds:530,attribution:{document:530}}]};
+ const [result]=pendingSuggestionDays(s);
+ assert.equal(result.minutes,5);
+ assert.deepEqual([result.slots[0].start,result.slots[0].end],[540,555]);
+ assert.deepEqual(result.slots[0].segments,[{start:540,end:545,projectId:'p'}]);
+ s.timelineDays[day]={blocks:[{projectId:'p',start:550,end:555}]};
+ assert.deepEqual(pendingSuggestionDays(s),[]);
+});

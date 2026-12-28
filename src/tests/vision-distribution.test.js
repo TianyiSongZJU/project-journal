@@ -48,10 +48,10 @@ test('quarter winners merge by project, never by source id or the active editor'
  assert.deepEqual(removeSlices(blocks,frames[1].items),[...blocks.slice(0,2),b('3','a',10,15),blocks[5]]);
  assert.deepEqual(blocks,before);
 });
-test('project rails join gaps of up to ten minutes without billing the gap',()=>{
+test('project rails join gaps of up to five minutes without billing the gap',()=>{
  const parts=[[0,5],[10,20],[30,35],[50,60]].map(([start,end])=>({start,end}));
  const runs=projectRuns(parts);
- assert.deepEqual(runs.map(x=>[x.start,x.end]),[[0,35],[50,60]]);
+ assert.deepEqual(runs.map(x=>[x.start,x.end]),[[0,20],[30,35],[50,60]]);
  assert.equal(runs.flatMap(r=>r.items).reduce((n,b)=>n+b.end-b.start,0),30);
 });
 

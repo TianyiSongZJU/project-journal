@@ -309,8 +309,8 @@ html.native-mac:has(#page-review.time-view:not([hidden])){border-radius:0 0 16px
 
 /* The legend reveals the original positions, including gaps inside a quarter. */
 .tr-cell>.tr-exact{display:none;position:absolute;inset:0;pointer-events:none}
-.has-highlight .tr-cell:has(>.tr-exact)>i{display:none}
-.has-highlight .tr-cell>.tr-exact{display:block}
+.has-highlight .tr-cell:has(>.tr-exact)>i,.tr-cell:is(:hover,:focus-visible):has(>.tr-exact)>i{display:none}
+.has-highlight .tr-cell>.tr-exact,.tr-cell:is(:hover,:focus-visible)>.tr-exact{display:block}
 .tr-exact>i{position:absolute;top:0;height:100%;border-radius:1px}
 .tr-day-tip .tr-quarter{margin:9px 0;padding:8px 0 10px;border-block:1px solid var(--line)}
 .tr-day-tip .tr-quarter .tr-tip-heading{margin-top:0}

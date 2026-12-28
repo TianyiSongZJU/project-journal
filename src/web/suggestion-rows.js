@@ -22,15 +22,20 @@ export function allocationSummary(items){
 
 // A saved block can cross a change of winner. Clip its display slices only,
 // retaining the original id for the editor and the exact boundaries for undo.
-export function allocationFrames(blocks,selectedID,visibleStart=0){
- const quarters=new Map(),frames=[];
+export function segmentQuarters(blocks,visibleStart=0){
+ const quarters=new Map();
  for(const b of [...blocks].sort((a,b)=>a.start-b.start)){
   for(let t=Math.max(visibleStart,Math.floor(b.start/15)*15);t<b.end;t+=15){
    if(!quarters.has(t))quarters.set(t,[]);
    quarters.get(t).push({...b,start:Math.max(b.start,t),end:Math.min(b.end,t+15)});
   }
  }
- for(const [start,parts] of quarters){
+ return [...quarters].map(([start,parts])=>({start,parts}));
+}
+
+export function allocationFrames(blocks,selectedID,visibleStart=0){
+ const frames=[];
+ for(const {start,parts} of segmentQuarters(blocks,visibleStart)){
   const {projectId}=allocationSummary(parts);
   let frame=frames.at(-1);
   if(!frame||frame.displayEnd!==start||frame.projectId!==projectId||(!projectId&&frame.items.at(-1).id!==parts[0].id)){
@@ -68,7 +73,7 @@ export function removeSlices(blocks,items){
  });
 }
 
-export function projectRuns(items,gap=10){
+export function projectRuns(items,gap=5){
  const runs=[];
  for(const b of [...items].sort((a,b)=>a.start-b.start)){
   const last=runs.at(-1);
