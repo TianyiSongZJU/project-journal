@@ -1758,7 +1758,7 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
 .dt-match-row.is-current small{display:block}
 .dt-match-row.is-current strong{color:var(--ink);white-space:normal;overflow-wrap:anywhere;font-weight:600}
 .dt-match-row.is-current .dt-match-time{color:var(--green);font-weight:600}
-.dt-match-row.is-current::before{opacity:.85}
+.dt-match-row.is-current::before{opacity:.85;mask-image:none}
 .dt-match-row.is-unknown::before{display:none}
 .dt-match-row.is-unknown i{box-sizing:border-box;background:var(--panel);border:1px solid var(--line)}
 @media(prefers-reduced-motion:reduce){.dt-match-tick i{transition:none}}
@@ -1868,6 +1868,7 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
 .dt-match-row.is-current.with-lanes small{display:none}
 .dt-match-row.is-current.with-lanes .dt-app-tracks{display:flex;z-index:1;position:absolute;inset:0 2px 0 63px;gap:6px}
 .dt-app-tracks>div{position:relative;flex:1;min-width:0}
-.dt-app-tracks i{position:absolute;left:0;right:0;font-style:normal;border-left:2px solid var(--app);padding:10px 0 0 5px;box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start}
+.dt-app-tracks i{position:absolute;left:0;right:0;font-style:normal;padding:max(10px,var(--title-inset)) 0 0 6px;box-sizing:border-box;display:flex;flex-direction:column;align-items:flex-start}
+.dt-app-tracks i::before{content:"";position:absolute;left:0;top:var(--title-inset);bottom:0;width:1px;--fade:min(12px,25%);background:linear-gradient(transparent,var(--app) var(--fade),var(--app) calc(100% - var(--fade)),transparent)}
 .dt-app-tracks b{font-size:10px;line-height:14px;font-weight:550;color:var(--ink);background:color-mix(in srgb,var(--app) 13%,var(--panel));padding:1px 5px 1px 6px;margin-left:-5px;border-radius:0 4px 4px 0;width:fit-content;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .dt-app-tracks time{background:color-mix(in srgb,var(--green) 3%,var(--panel));position:static;transform:none;line-height:13px;font-size:9px;white-space:nowrap;color:var(--muted)}

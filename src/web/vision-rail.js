@@ -201,8 +201,18 @@ export function wireVisionRail(root,onOpen){
    row.el.style.height=size+'px';
    const tracks=row.el.querySelector('.dt-app-tracks');
    if(tracks){
-    const readable=active&&!simultaneous&&panelWidth>=98+tracks.childElementCount*78&&y>=6&&
-     [...tracks.querySelectorAll('i')].every(bar=>size*parseFloat(bar.style.height)/100>=40);
+    let readable=active&&!simultaneous&&panelWidth>=98+tracks.childElementCount*78&&y>=6;
+    if(readable){
+     // Keep the original time coordinates. Only clear the title where a
+     // track actually begins underneath it, including wrapped project names.
+     const titleEnd=Math.max(6-y,-7)+row.el.querySelector('strong').offsetHeight+3;
+     for(const bar of tracks.querySelectorAll('i')){
+      const inset=Math.max(0,titleEnd-size*parseFloat(bar.style.top)/100);
+      const height=size*parseFloat(bar.style.height)/100;
+      if(height<40||height-inset<29){readable=false;break}
+      bar.style.setProperty('--title-inset',inset+'px');
+     }
+    }
     row.el.classList.toggle('with-lanes',readable);
    }
    visible.push({row,y,size,active,label:row.el.firstElementChild});

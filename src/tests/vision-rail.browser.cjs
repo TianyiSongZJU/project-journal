@@ -96,13 +96,52 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert((await anchored.boundingBox()).y<before.y-35);
   const appName=await bars.first().locator('b').boundingBox(),appTime=await bars.first().locator('time').boundingBox();
   assert(appTime.y>=appName.y+appName.height);
-  assert.notEqual(await bars.first().evaluate(e=>getComputedStyle(e).borderLeftColor),await bars.last().evaluate(e=>getComputedStyle(e).borderLeftColor));
+  const checkAppLines=async()=>{
+   const title=await anchored.boundingBox();
+   const lines=await bars.evaluateAll(items=>items.map(el=>{
+    const line=getComputedStyle(el,'::before');
+    return {width:line.width,fill:line.backgroundImage,top:el.getBoundingClientRect().top+parseFloat(line.top),
+     textTop:el.querySelector('b').getBoundingClientRect().top};
+   }));
+   for(const line of lines){
+    assert.equal(line.width,'1px');
+    assert.match(line.fill,/linear-gradient/);
+    assert(Math.min(line.top,line.textTop)>=title.y+title.height+2);
+   }
+   assert.equal(new Set(lines.map(line=>line.fill)).size,2);
+  };
+  await checkAppLines();
   assert.match(await tip.evaluate(e=>getComputedStyle(e,'::before').clipPath),/^path/);
   await shot('apps');
   assert.match(await tip.locator('.is-current').innerText(),/ChatGPT\s*09:00–09:15/);
   assert.match(await tip.locator('.is-current').innerText(),/Word\s*09:15–09:30/);
+  // This merged 75-minute run extends beyond the cursor's fade on both sides.
+  await ticks.nth(5).hover();
+  const longRun=tip.locator('.dt-match-row.is-current[data-start]').filter({hasText:'09:45'});
+  await longRun.waitFor();
+  const lineStyle=row=>row.evaluate(el=>{
+   const line=getComputedStyle(el,'::before');
+   return {mask:line.maskImage,opacity:Number(line.opacity),height:parseFloat(line.height)};
+  });
+  const activeLine=await lineStyle(longRun);
+  assert(activeLine.height>360);
+  await shot('long-run');
+  assert.equal(activeLine.mask,'none');
+  const originalName=await anchored.innerText();
+  await anchored.evaluate(el=>{el.textContent='跨应用工作记录与窗口识别的长项目标题'.repeat(2)});
+  await ticks.nth(4).hover();
+  await page.waitForFunction(()=>{
+   const row=document.querySelector('.dt-match-row.is-current');
+   return row.querySelector('strong').offsetHeight>15&&parseFloat(row.querySelector('.dt-app-tracks i').style.getPropertyValue('--title-inset'))>15;
+  });
+  await checkAppLines();
+  await shot('wrapped-title');
+  await anchored.evaluate((el,name)=>{el.textContent=name},originalName);
   await tick.hover();
   await page.waitForFunction(()=>document.querySelector('.dt-match-row.is-current strong')?.textContent==='项目 B');
+  const outsideLine=await lineStyle(tip.locator('.dt-match-row').last());
+  assert.match(outsideLine.mask,/linear-gradient/);
+  assert(outsideLine.opacity<activeLine.opacity);
   await page.waitForFunction(()=>[...document.querySelectorAll('.dt-match-tick.is-evidence-active i')].some(m=>m.getBoundingClientRect().width>12));
   assert.equal(await tip.locator('.dt-match-row').count(),7);
   assert.match(await tip.locator('.dt-match-row').first().getAttribute('aria-label'),/09:00至09:30/);
