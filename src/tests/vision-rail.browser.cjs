@@ -82,19 +82,14 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   const band=await page.locator('.dt-match-range').boundingBox();
   assert(Math.abs(band.height-(await tick.boundingBox()).height*4/15)<1);
   const checkCursor=async()=>{
-   const curve=tip.locator('.dt-match-cursor'),tail=page.locator('.dt-match-continuation');
-   const left=await curve.boundingBox(),right=await tail.boundingBox(),lane=await page.locator('.dt-select-lane').boundingBox();
+   const line=page.locator('.dt-match-cursor');
+   const r=await line.boundingBox(),lane=await page.locator('.dt-select-lane').boundingBox();
    const readout=await page.locator('.dt-match-readout').boundingBox();
-   assert(Math.abs(left.x+left.width-right.x)<1);
-   assert(Math.abs(right.x+right.width-lane.x-lane.width)<1);
-   assert(Math.abs(left.y-right.y)<1);
-   assert(Math.abs(right.y-readout.y-readout.height/2)<1);
-   assert.equal(await tail.evaluate(el=>getComputedStyle(el).pointerEvents),'none');
-   const path=await curve.locator('path').evaluate(el=>{
-    const length=el.getTotalLength();
-    return [0,.5,1].map(t=>el.getPointAtLength(t*length).y);
-   });
-   assert(path[1]<path[0]-1&&Math.abs(path[0]-path[2])<.1);
+   assert(Math.abs(r.x-(await tip.boundingBox()).x)<1);
+   assert(Math.abs(r.x+r.width-lane.x-lane.width)<1);
+   assert.equal(r.height,1);
+   assert(Math.abs(r.y+r.height/2-readout.y-readout.height/2)<1);
+   assert.equal(await line.evaluate(el=>getComputedStyle(el).pointerEvents),'none');
   };
   await checkCursor();
   assert.equal(Math.round((await tip.locator('.is-current').boundingBox()).height),34);
@@ -276,7 +271,96 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   for(const [i,a] of titles.entries())for(const b of titles.slice(i+1))
    assert(a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top);
   assert.match(await bars.last().innerText(),/Microsoft Edge\s*09:04–09:05/);
+  // One dominant project spans four quarters with two switches and an idle gap.
+  await page.evaluate(async day=>{
+   const d=await(await fetch('/api/state')).json();
+   d.state.settings.projectGroups=['探索'];
+   d.state.projects.forEach(p=>p.group='探索');
+   const blocks=[['a',540,545],['b',545,550],['a',550,575],['a',580,600],['c',615,620],['c',625,630]]
+    .map(([projectId,start,end])=>({projectId,start,end,id:'saved'+start}));
+   d.state.timelineDays={[day]:{blocks,applied:blocks,dismissed:[{start:660,end:675,projectId:'a'}]}};
+   d.state.entries=d.state.projects.map(({id})=>({date:day,projectId:id,kind:'hours',hours:blocks.filter(b=>b.projectId===id).reduce((n,b)=>n+b.end-b.start,0)/60}));
+   const res=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
+   if(!res.ok)throw Error(await res.text());
+  },day);
+  const base=Date.parse(day+'T00:00:00+08:00')/1000;
+  evidence.splice(0,evidence.length,...[420,540,645,660,675,735].map(start=>({
+   id:'slot/'+start,date:day,deviceId:'one',deviceName:'Mac',kind:'activity',app:'Word',seconds:900,bucketStart:base+start*60,
+   visionClues:Array.from({length:3},()=>start===675?{count:3,conflict:true}:part('aaaaa'))
+  })));
+  if(process.env.JOURNAL_BROWSER==='webkit')await page.waitForLoadState('networkidle');
+  await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.locator('#auto-entry').click();
+  await page.locator('.dt-blocks .dt-combo').first().waitFor();
+  const merged=page.locator('.dt-allocation').first(),single=page.locator('.dt-allocation').last();
+  assert.equal(await page.locator('.dt-allocation').count(),2);
+  assert.equal(await merged.locator('div>span').innerText(),'探索 / 项目 A');
+  assert.equal(await single.locator('[data-frame-details]').count(),0);
+  assert.equal(await page.locator('.dt-allocation time:visible').count(),0);
+  assert.equal(await page.locator('.dt-project-run:has([data-segment=saved540]) button').count(),3);
+  await page.mouse.move(0,0);
+  const count=merged.locator('[data-frame-details]');
+  const buttonStyle=()=>count.evaluate(el=>getComputedStyle(el).backgroundColor);
+  assert.match(await buttonStyle(),/^(rgba\(0, 0, 0, 0\)|transparent)$/);
+  await shot('quarter-rest');
+  await merged.hover({position:{x:8,y:12}});
+  const hover=page.locator('.dt-drag-tip:visible');
+  await hover.waitFor();
+  assert.match(await hover.innerText(),/09:00–09:15/);
+  assert.match(await hover.innerText(),/项目 A\s*10 分钟/);
+  assert.notEqual(await buttonStyle(),'rgba(0, 0, 0, 0)');
+  await shot('quarter-hover');
+  await merged.hover({position:{x:8,y:(await merged.boundingBox()).height*.65}});
+  assert.match(await hover.innerText(),/09:30–09:45/);
+  assert.match(await hover.innerText(),/10 分钟/);
+  await single.click();await panel.waitFor();
+  assert.equal(await checks.count(),2);
+  await page.keyboard.press('Escape');
+  const adoptDay=page.locator('[data-history-adopt]');
+  assert(!await adoptDay.isVisible());
+  await page.locator('.dt-history summary').click();
+  await page.locator('[data-history-view=list]').click();
+  await page.keyboard.press('Escape');
+  await adoptDay.waitFor();
+  if(process.env.JOURNAL_UI_SHOTS)await page.locator('.auto-overview').screenshot({scale:'css',path:path.join(process.env.JOURNAL_UI_SHOTS,'history.png')});
+  await page.locator('#dt-toggle-suggestions').click();
+  const readDay=()=>page.evaluate(async date=>(await(await fetch('/api/state')).json()).state.timelineDays[date],day);
+  const saved=await readDay();
+  page.setDefaultTimeout(6000);
+  await adoptDay.click();
+  await page.waitForFunction(()=>document.querySelectorAll('.dt-block-row').length===8&&document.querySelector('#dt-inline-save').textContent.includes('已保存')).catch(async e=>{console.log(errors,await page.locator('#toast').textContent(),await readDay());throw e});
+  const after=await readDay();
+  assert.deepEqual(after.blocks.filter(b=>b.id.startsWith('saved')),saved.blocks);
+  assert.deepEqual(after.blocks.filter(b=>!b.id.startsWith('saved')).map(b=>[b.start,b.end]),[[420,435],[645,660]]);
+  assert.deepEqual(after.dismissed,saved.dismissed);
+  await adoptDay.click();
+  assert.deepEqual(await readDay(),after);
+  await page.locator('#undo-action').click();
+  await page.waitForFunction(()=>document.querySelectorAll('.dt-block-row').length===6);
+  assert.deepEqual((await readDay()).blocks,saved.blocks);
+  await page.locator('.workspace-nav [data-page=review]').click();
+  await page.locator('#mode-time').click();
+  if(await page.locator('#tr-by-project').getAttribute('aria-pressed')!=='true')await page.locator('#tr-by-project').click();
+  const cell=page.locator(`[data-tr-row="${day}"] .tr-cell[data-tr-cell="4"]`);
+  await cell.waitFor();
+  assert(await cell.evaluate(el=>el.classList.contains('joins-after')));
+  assert.equal(await cell.locator('i:visible').count(),1);
+  if(process.env.JOURNAL_UI_SHOTS)await page.locator('#toast').waitFor({state:'hidden'});
+  await cell.hover();
+  assert.match(await page.locator('#time-review-tip .tr-quarter').innerText(),/项目 B\s*5 分钟/);
+  if(process.env.JOURNAL_UI_SHOTS)await page.locator('.tr-paper').screenshot({scale:'css',path:path.join(process.env.JOURNAL_UI_SHOTS,'quarter-day.png')});
+  const legend=page.locator('[data-tr-highlight=b]');
+  await legend.hover();
+  const original=cell.locator('.tr-exact [data-tr-project=b]');
+  await original.waitFor();
+  const cbox=await cell.boundingBox(),bBox=await original.boundingBox();
+  assert(Math.abs(bBox.x-cbox.x-cbox.width/3)<1&&Math.abs(bBox.width-cbox.width/3)<1);
+  assert.match(await page.locator('.tr-summary-total').innerText(),/0\.08/);
+  if(process.env.JOURNAL_UI_SHOTS)await page.locator('.tr-paper').screenshot({scale:'css',path:path.join(process.env.JOURNAL_UI_SHOTS,'legend.png')});
+  await page.mouse.move(0,0);
+  await original.waitFor({state:'hidden'});
+  assert.equal(await cell.locator('i:visible').count(),1);
   assert.deepEqual(errors,[]);
-  console.log('PASS grouped project rail, missing minutes, light/dark, keyboard and overview');
+  console.log('PASS straight guide, merged quarters, list-only full-day adoption and undo, exact legend spans, light/dark and keyboard');
  }finally{if(browser)await browser.close();if(server.exitCode===null){server.kill();await new Promise(r=>server.once('exit',r))}fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exit(1)});

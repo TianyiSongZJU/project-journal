@@ -165,7 +165,7 @@ export function groupSuggestions(slots,{gapMinutes=15,quarterMinutes=15,blocks=[
  const windowsOut=[],rank={strong:3,medium:2,mixed:1,low:1,conflict:0};
  for(const [windowStart,items] of [...windows.entries()].sort((a,b)=>a[0]-b[0])){
   const duration=new Map();for(const s of items)duration.set(s.projectId,(duration.get(s.projectId)||0)+(s.end-s.start));
-  const projectIds=[...duration.keys()],main=projectIds.slice().sort((a,b)=>(duration.get(b)-duration.get(a))||a.localeCompare(b))[0];
+  const projectIds=[...duration.keys()],main=projectIds.slice().sort((a,b)=>duration.get(b)-duration.get(a))[0];
   const confidence=items.reduce((best,s)=>(rank[s.confidence]||0)>(rank[best]||0)?s.confidence:best,'low');
   windowsOut.push({start:windowStart,end:windowStart+quarterMinutes,displayBucket:true,displayStart:windowStart,displayEnd:windowStart+quarterMinutes,projectId:main,projectIds,otherProjectIds:projectIds.filter(id=>id!==main),group:projectIds.length>1,segments:items.map(s=>({...s})),confidence,reasons:[...new Set(items.flatMap(s=>s.reasons||[]))],observedMinutes:items.reduce((n,s)=>n+(s.observedMinutes||0),0),devices:[...new Set(items.flatMap(s=>s.devices||[]))]});
  }

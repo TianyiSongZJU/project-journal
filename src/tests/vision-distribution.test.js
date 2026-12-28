@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {projectDistribution,roundedMinutes} from '../web/vision-distribution.js';
-import {suggestionRows,allocationFrames,allocationSummary} from '../web/suggestion-rows.js';
+import {suggestionRows,allocationFrames,allocationSummary,projectRuns,removeSlices} from '../web/suggestion-rows.js';
 test('repeated observations cannot inflate time; keep conflict and missing samples separate',()=>{
  const d=projectDistribution({slots:[{at:0,seconds:480,clues:[
   {at:0,count:5,minutes:[{at:0,project:'a',count:4},{at:1,project:'b',count:1}]},
@@ -35,4 +35,29 @@ test('frame title totals repeated projects, ignores unassigned time and keeps th
  assert.deepEqual(allocationSummary(items),{projectId:'a',others:2});
  assert.deepEqual(allocationSummary(items.slice(0,3)),{projectId:'b',others:1});
  assert.deepEqual(allocationSummary(items.slice(4)),{projectId:'c',others:0});
+});
+
+test('quarter winners merge by project, never by source id or the active editor',()=>{
+ const b=(id,projectId,start,end)=>({id,projectId,start,end});
+ const blocks=[b('1','a',0,5),b('2','b',5,10),b('3','a',10,20),b('4','b',20,40),b('5','a',40,45),b('6','b',60,65)];
+ const before=structuredClone(blocks),frames=allocationFrames(blocks,'3');
+ assert.deepEqual(frames.map(f=>[f.displayStart,f.displayEnd,f.projectId,f.others]),[[0,15,'a',1],[15,45,'b',1],[60,75,'b',0]]);
+ assert.equal(frames[1].primary.id,'3');
+ assert.deepEqual(frames[1].quarters.map(q=>q.parts.map(b=>b.end-b.start)),[[5,10],[10,5]]);
+ assert.deepEqual(removeSlices(blocks,frames[0].items),[b('3','a',15,20),...blocks.slice(3)]);
+ assert.deepEqual(removeSlices(blocks,frames[1].items),[...blocks.slice(0,2),b('3','a',10,15),blocks[5]]);
+ assert.deepEqual(blocks,before);
+});
+test('project rails join gaps of up to ten minutes without billing the gap',()=>{
+ const parts=[[0,5],[10,20],[30,35],[50,60]].map(([start,end])=>({start,end}));
+ const runs=projectRuns(parts);
+ assert.deepEqual(runs.map(x=>[x.start,x.end]),[[0,35],[50,60]]);
+ assert.equal(runs.flatMap(r=>r.items).reduce((n,b)=>n+b.end-b.start,0),30);
+});
+
+test('cancelling a morning display frame leaves hidden pre-08:00 minutes intact',()=>{
+ const blocks=[{id:'early',start:465,end:495,projectId:'a'}];
+ const [f]=allocationFrames(blocks,'',480);
+ assert.deepEqual(removeSlices(blocks,f.items),[{...blocks[0],end:480}]);
+ assert.equal(f.sources[0],blocks[0]);
 });

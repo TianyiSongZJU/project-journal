@@ -1,3 +1,4 @@
+import {allocationSummary} from './suggestion-rows.js';
 import {addDays,dateKey,parseDate,entryHours,otherEntry} from './model.js';
 
 export const TIME_REVIEW_LIMIT=366;
@@ -43,10 +44,18 @@ export function buildTimeReview(state,{start,end,startHour=8,projectIds=[],highl
   let dailyTotal=0,dailyVisible=0,dailyUnlocatedHours=0,dailyMissingEstimates=0;const dailyParts=new Map();
   for(const id of minutes)if(id!==null){dailyParts.set(id,(dailyParts.get(id)||0)+1);dailyTotal++;if(id!=='!conflict')usedProjects.add(id);else conflictMinutes++}
   const cells=summary.map((_,i)=>{
-   const start=(first+i)*15,parts=new Map();let total=0;
-   for(let n=start;n<start+15;n++)if(minutes[n]!==null){total++;parts.set(minutes[n],(parts.get(minutes[n])||0)+1)}
+   const start=(first+i)*15,parts=new Map(),spans=[];let total=0;
+   for(let n=start;n<start+15;n++){
+    const projectId=minutes[n];
+    if(projectId===null)continue;
+    total++;parts.set(projectId,(parts.get(projectId)||0)+1);
+    const last=spans.at(-1);
+    if(last?.projectId===projectId&&last.end===n)last.end++;
+    else spans.push({projectId,start:n,end:n+1});
+   }
    const aggregate=summary[i];if(total)aggregate.days++;aggregate.minutes+=total;for(const [id,value]of parts)aggregate.parts.set(id,(aggregate.parts.get(id)||0)+value);
-   dailyVisible+=total;return {start,minutes:total,parts:[...parts].map(([projectId,minutes])=>({projectId,minutes}))};
+   const dominant=parts.has('!conflict')?'!conflict':allocationSummary(spans).projectId;
+   dailyVisible+=total;return {start,minutes:total,dominant,spans,parts:[...parts].map(([projectId,minutes])=>({projectId,minutes}))};
   });
   for(const e of entriesByDate.get(date)||[]){
    const other=otherEntry(state,e.projectId,date),hours=entryHours(other,state.settings?.estimates||{});

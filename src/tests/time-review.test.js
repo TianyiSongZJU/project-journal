@@ -65,3 +65,16 @@ test('partial quarters count the actual minutes of each accepted project',()=>{
  assert.equal(m.rows[0].cells[4].minutes,10);
  assert.deepEqual(m.rows[0].projectMinutes,[{projectId:'a',minutes:5},{projectId:'b',minutes:5}]);
 });
+
+test('the overview can join matching quarters without moving minority minutes or filling gaps',()=>{
+ const state=fixture();
+ state.timelineDays[date].applied=[block(540,545),block(545,550,'b'),block(550,560),block(565,570)];
+ const m=buildTimeReview(state,options);
+ const [one,two]=m.rows[0].cells.slice(4,6);
+ assert.deepEqual([one.dominant,two.dominant],['a','a']);
+ assert.deepEqual(one.spans.map(p=>[p.start,p.end,p.projectId]),[[540,545,'a'],[545,550,'b'],[550,555,'a']]);
+ assert.deepEqual(two.spans.map(p=>[p.start,p.end]),[[555,560],[565,570]]);
+ assert.equal(m.totalMinutes,25);
+ assert.deepEqual(m.averageSummary[4].parts,[{projectId:'a',minutes:10},{projectId:'b',minutes:5}]);
+ assert.equal(m.summary[5].minutes,10);
+});

@@ -1,5 +1,5 @@
 const key=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
-export function setupTimelineHistory({getState,getStamps,getDay,changeDay,review,esc}){
+export function setupTimelineHistory({getState,getStamps,getDay,changeDay,adoptDay,review,esc}){
  const panel=document.querySelector('.auto-date-panel');
  const history=document.createElement('details');history.className='dt-history';panel.append(history);
  const shortcuts=document.createElement('div');shortcuts.className='dt-history-shortcuts';shortcuts.setAttribute('role','group');shortcuts.setAttribute('aria-label','列表日期快捷操作');shortcuts.hidden=true;history.after(shortcuts);
@@ -18,7 +18,12 @@ export function setupTimelineHistory({getState,getStamps,getDay,changeDay,review
   const listed=dates().filter(matches);
   const current=getDay(),currentInfo=info(current),older=listed.find(d=>d<current),newer=[...listed].reverse().find(d=>d>current);
   shortcuts.hidden=view!=='list';
-  shortcuts.innerHTML=`<button type="button" data-history-browse="older" ${busy||!older?'disabled':''} aria-label="上一个列表日期" title="${older?'上一个日期：'+older:'已到最早日期'}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg></button><button type="button" data-history-browse="newer" ${busy||!newer?'disabled':''} aria-label="下一个列表日期" title="${newer?'下一个日期：'+newer:'已到最近日期'}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button><button type="button" class="dt-history-quick-read" data-history-quick-read ${busy||!currentInfo.clue||currentInfo.read?'disabled':''} aria-label="${esc(current+' 标为已读')}" title="${esc(currentInfo.read?current+' 已读':'将 '+current+' 标为已读')}">${currentInfo.read?'已读':'标为已读'}</button>`;
+  shortcuts.innerHTML=`<button type="button" data-history-browse="older" ${busy||!older?'disabled':''} aria-label="上一个列表日期" title="${older?'上一个日期：'+older:'已到最早日期'}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg></button><button type="button" data-history-browse="newer" ${busy||!newer?'disabled':''} aria-label="下一个列表日期" title="${newer?'下一个日期：'+newer:'已到最近日期'}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button><button type="button" class="dt-history-quick-read" data-history-quick-read ${busy||!currentInfo.clue||currentInfo.read?'disabled':''} aria-label="${esc(current+' 标为已读')}" title="${esc(currentInfo.read?current+' 已读':'将 '+current+' 标为已读')}">${currentInfo.read?'已读':'标为已读'}</button><button type="button" class="dt-history-quick-read" data-history-adopt ${busy?'disabled':''} title="${esc('采纳 '+current+' 全天可用建议，保留已选时段，跳过已忽略和冲突建议')}">采纳全天建议</button>`;
+  shortcuts.querySelector('[data-history-adopt]').onclick=async()=>{
+   if(busy||view!=='list'||current!==getDay())return;
+   busy=true;draw();
+   try{await adoptDay(current)}finally{busy=false;draw()}
+  };
   shortcuts.querySelector('[data-history-browse=older]').onclick=()=>browse(older);
   shortcuts.querySelector('[data-history-browse=newer]').onclick=()=>browse(newer);
   shortcuts.querySelector('[data-history-quick-read]').onclick=()=>mark([current],true);

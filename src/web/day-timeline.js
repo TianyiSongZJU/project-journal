@@ -1,4 +1,4 @@
-import {allocationFrames,allocationSummary,suggestionRows} from './suggestion-rows.js';
+import {allocationFrames,removeSlices,projectRuns,suggestionRows} from './suggestion-rows.js';
 import {distributionHTML} from './vision-distribution.js';
 import {visionRail,wireVisionRail} from './vision-rail.js';
 import {toolbarIcon} from './toolbar-icons.js';
@@ -46,7 +46,7 @@ export function setupDayTimeline({getState,flushMain,applyEnvelope,toast,esc,get
  function adopt(){const d=stored();blocks=clone(d.blocks||[]);applied=clone(d.applied||[]);baseline=allocationSnapshot(d);dirty=false;if(defaultProject&&!project(defaultProject))defaultProject='';if(!defaultProject)defaultProject=[...blocks].reverse().find(b=>project(b.projectId))?.projectId||''}
  function status(text,error=false){const el=$('#auto-draft-status');el.textContent=text;el.classList.toggle('auto-error',error);const inline=root.querySelector('#dt-inline-save');if(inline){inline.textContent=error?'未保存':dirty?'保存中…':'已保存';inline.classList.toggle('auto-error',error)}}
  async function refresh(){const generation=++loadGeneration,res=await fetch('/api/auto/timeline');if(!res.ok)throw Error('活动线索读取失败');const data=await res.json();if(generation!==loadGeneration)return;evidence=data.evidence||[];evidenceWarnings=data.warnings||[];dateStamps=data.dateStamps||{};if(!dirty&&!saving&&!drag&&!activityRange.isDragging())adopt()}
- const historyUI=setupTimelineHistory({getState,getStamps:()=>dateStamps,getDay:()=>day,changeDay,esc,review:async dates=>{try{if(!Object.keys(dates).length)return false;if(!await flush()||!await flushMain())return false;const live=await(await fetch('/api/state')).json();const res=await fetch('/api/auto/timeline/review',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:live.revision,dates})}),value=await res.json();if(!res.ok)throw Error(value.error||'已读状态保存失败');applyEnvelope(value);toast('已更新日期的已读状态');return true}catch(e){toast(e.message,true);return false}}});
+ const historyUI=setupTimelineHistory({getState,getStamps:()=>dateStamps,getDay:()=>day,changeDay,adoptDay,esc,review:async dates=>{try{if(!Object.keys(dates).length)return false;if(!await flush()||!await flushMain())return false;const live=await(await fetch('/api/state')).json();const res=await fetch('/api/auto/timeline/review',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:live.revision,dates})}),value=await res.json();if(!res.ok)throw Error(value.error||'已读状态保存失败');applyEnvelope(value);toast('已更新日期的已读状态');return true}catch(e){toast(e.message,true);return false}}});
  function renderDates(){historyUI.render();root.closest('#auto-layout').classList.remove('empty-inbox');$('#auto-overview-title').textContent='记录';$('#auto-date-title').textContent='';$('#auto-day-actions').hidden=true}
  function localMinute(ts){const d=new Date(ts*1000);return d.getHours()*60+d.getMinutes()+d.getSeconds()/60}
  function guides(displayOnly=false){const {activities,files}=evidenceGuides(displayOnly?evidence.filter(e=>windowsClients.includes(e)):evidence,day);activities.sort((a,b)=>a.start-b.start||a.end-b.end);const laneEnds=[];for(const a of activities){let lane=laneEnds.findIndex(end=>end<=a.start);if(lane<0)lane=laneEnds.length;laneEnds[lane]=a.end;a.lane=lane}return {activities,files,lanes:Math.max(1,laneEnds.length)}}
@@ -97,7 +97,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   if(framePopup?.dataset.start===String(frame.displayStart)){closeFramePopup();return}
   hideEvidence();
   if(tip)tip.hidden=true;
-  const date=day,items=clone(frame.items);
+  const date=day,items=frame.items;
   const panel=framePopup=document.createElement('div');
   panel.className='dt-evidence-tip dt-suggestion-tip dt-frame-tip';
   panel.dataset.start=frame.displayStart;
@@ -109,7 +109,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   const checks=[...panel.querySelectorAll('[data-frame-part]')];
   function update(){
    const activeItems=items.filter((b,i)=>{
-    const selected=blocks.some(x=>key(x)===key(b));
+    const selected=blocks.some(x=>x.id===b.id&&x.start<=b.start&&x.end>=b.end);
     checks[i].checked=selected;
     return selected;
    });
@@ -119,12 +119,13 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
    const check=e.target,b=items[Number(check.dataset.framePart)];
    if(!b||day!==date||drag||reviewingSuggestion||!active){closeFramePopup();return}
    if(check.checked){
-    if(blocks.some(x=>x.id===b.id)||!valid(b)||(b.projectId&&!project(b.projectId))){
+    const source=frame.sources[Number(check.dataset.framePart)];
+    if(!valid(source)||(b.projectId&&!project(b.projectId))){
      update();toast('这段时间已被占用或项目已移除，请重新核对',true);return;
     }
-    blocks.push({...b});selectedID=b.id;
+    blocks=blocks.filter(x=>x.id!==b.id);blocks.push({...source});selectedID=b.id;
    }else{
-    blocks=blocks.filter(x=>key(x)!==key(b));
+    blocks=removeSlices(blocks,[b]);
     if(selectedID===b.id)selectedID='';
    }
    mutated();update();
@@ -196,50 +197,75 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
  document.addEventListener('visibilitychange',()=>{clearTimeout(nowTimer);if(active&&!document.hidden){const grid=root.querySelector('.dt-grid');if(grid)showNow({start:Number(grid.dataset.start),end:Number(grid.dataset.end)},Number(grid.dataset.scale));}});
  const confidenceLabel={strong:'依据较强',medium:'依据一般',low:'依据较弱',mixed:'含多种依据',conflict:'项目待核对'};
  function confidenceBadge(level){const text={low:'较弱',medium:'一般',strong:'较强',mixed:'混合',conflict:'待判断'}[level]||'混合',count={low:1,medium:2,strong:3}[level],shape=count?`<svg class="dt-confidence-bars" viewBox="0 0 17 14" aria-hidden="true">${[0,1,2].map(i=>`<rect x="${i*6}" y="${10-i*4}" width="4" height="${4+i*4}" rx="1" class="${i<count?'on':''}"/>`).join('')}</svg>`:level==='conflict'?'<svg viewBox="0 0 17 14" aria-hidden="true"><path d="M8.5 1.5 16 12.5H1z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8.5 5v3M8.5 10v.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>':'<svg viewBox="0 0 17 14" aria-hidden="true"><rect x="1" y="5" width="8" height="8" rx="1.4" fill="none" stroke="currentColor"/><rect x="7" y="1" width="8" height="8" rx="1.4" fill="none" stroke="currentColor"/></svg>';return `<span class="dt-confidence ${level}" role="img" aria-label="${confidenceLabel[level]||'混合线索'}${count?'，'+count+'格，共三格':''}">${shape}<span>${text}</span></span>`}
- function paintSuggestions(){
-  const layer=root.querySelector('.dt-suggestions');
-  if(!layer)return;
+ function suggestionsFor(start,end,{group=false}={}){
   const known=getState().projects.map(p=>p.id).join('/');
   const rulesKey=JSON.stringify(suggestionRules);
   if(!suggestionCache||suggestionCache.evidence!==evidence||suggestionCache.day!==day||suggestionCache.gap!==fileGap||suggestionCache.known!==known||suggestionCache.rules!==rulesKey){
    const g=guides();
    suggestionCache={evidence,day,gap:fileGap,known,rules:rulesKey,slots:suggestTimeSlots({...g,projectIds:getState().projects.map(p=>p.id),gapMinutes:fileGap,rules:suggestionRules})};
   }
-  const grid=root.querySelector('.dt-grid'),start=Number(grid.dataset.start),end=Number(grid.dataset.end),date=new Date(),nowEnd=day>today()?0:day===today()?Math.floor((date.getHours()*60+date.getMinutes())/5)*5:1440;
-  suggestionList=showSuggestions?availableSuggestions(suggestionCache.slots,blocks,{start,end,nowEnd,dismissed:stored().dismissed||[],includeDismissed:true,group:true,gapMinutes:fileGap}):[];
+  const date=new Date(),nowEnd=day>today()?0:day===today()?Math.floor((date.getHours()*60+date.getMinutes())/5)*5:1440;
+  return availableSuggestions(suggestionCache.slots,blocks,{start,end,nowEnd,dismissed:stored().dismissed||[],includeDismissed:group,group,gapMinutes:fileGap});
+ }
+ async function adoptDay(date){
+  if(!active||date!==day||drag||reviewingSuggestion)return;
+  if(!await flush()||date!==day||!active||drag)return;
+  const additions=suggestionsFor(0,1440).filter(s=>s.confidence!=='conflict'&&s.projectId&&project(s.projectId))
+   .map(({start,end,projectId})=>({id:crypto.randomUUID(),start,end,projectId}));
+  if(!additions.length){toast('当天没有可采纳的建议');return}
+  if(additions.some((b,i)=>!valid(b)||(i&&additions[i-1].end>b.start))){
+   toast('建议时间有重叠，请逐段核对',true);return;
+  }
+  hideEvidence();
+  blocks.push(...additions);
+  mutated();
+  if(await persist())toast(`已采纳 ${date} 的 ${minutes(additions)} 分钟建议，可撤销`);
+ }
+ function paintSuggestions(){
+  const layer=root.querySelector('.dt-suggestions');
+  if(!layer)return;
+  const grid=root.querySelector('.dt-grid'),start=Number(grid.dataset.start),end=Number(grid.dataset.end);
+  suggestionList=showSuggestions?suggestionsFor(start,end,{group:true}):[];
   const segmentRows=(s,rows)=>rows.map(({index,count,start,end})=>{
    const item=s.segments[index];
    const action=(i,n,from,to)=>`<button type="button" data-group-adopt="${i}" data-parts="${n}" aria-label="采纳 ${esc(label(item.projectId))} ${fmt(from)}至${fmt(to)}">＋</button>`;
    const pieces=count>1?`<details class="dt-subparts" data-ui-panel="suggestion-parts"><summary>分段采纳 · ${count} 段</summary>${s.segments.slice(index,index+count).map((p,j)=>`<div><time>${fmt(p.start)}–${fmt(p.end)}</time>${action(index+j,1,p.start,p.end)}</div>`).join('')}</details>`:'';
-   return `<div class="dt-group-segment" data-group-segment="${index}"><span><time>${fmt(start)}–${fmt(end)}</time>${confidenceBadge(item.confidence)}${s.group?`<b>${esc(project(item.projectId)?.name||'')}</b>`:''}<small>${(item.reasons||[]).map(esc).join(' · ')}</small></span>${action(index,count,start,end)}</div>${pieces}`;
+   return `<div class="dt-group-segment" data-group-segment="${index}"><span><time>${fmt(start)}–${fmt(end)}</time>${confidenceBadge(item.confidence)}${s.group?`<b>${esc(label(item.projectId))}</b>`:''}<small>${(item.reasons||[]).map(esc).join(' · ')}</small></span>${action(index,count,start,end)}</div>${pieces}`;
   }).join('');
   layer.innerHTML=suggestionList.map(s=>{
    const isConflict=s.confidence==='conflict',isGroup=!!s.group&&Array.isArray(s.segments),isBucket=!!s.displayBucket&&Array.isArray(s.segments),adoptAll=isGroup||(isBucket&&s.segments.length>1),visualStart=s.displayStart??s.start,visualEnd=s.displayEnd??s.end,hasDetails=isGroup||isBucket,other=entryHours(otherEntry(getState(),s.projectId,day),getState().settings.estimates),otherCount=isGroup?(s.otherProjectIds||[]).length:0;
-   const title=isConflict?'待核对':`${esc(label(s.projectId))}${otherCount?` <em class="dt-suggestion-more">+${otherCount}</em>`:''}`;
+   const title=isConflict?'待核对':`${esc(label(s.projectId))}`;
    const segments=s.segments||[];
    const minutes=hasDetails?segments.reduce((n,x)=>n+x.end-x.start,0):visualEnd-visualStart;
    const mixed=segments.some(x=>x.confidence!==s.confidence);
    const heading=isGroup?(otherCount+1)+' 个项目':title;
    const strength=isGroup?'':confidenceBadge(mixed?'mixed':s.confidence);
    const reasons=s.reasons.filter(reason=>reason!=='窗口识别到该项目'||!s.reasons.includes('多次识别到同一项目')).map(reason=>'<p>'+esc(reason)+'</p>').join('');
-   const shared=blocks.some(b=>b.start<visualEnd&&visualStart<b.end);
+   const selected=blocks.filter(b=>b.start<visualEnd&&visualStart<b.end);
+   const shared=selected.length>0;
+   const selectedMinutes=shared?selected.reduce((sum,b)=>sum+Math.min(visualEnd,b.end)-Math.max(visualStart,b.start),0):0;
    const split=segments.length>1||(shared&&segments.length===1),rows=suggestionRows(segments);
    const breakdown=split?`<div class="dt-breakdown" role="group" aria-label="时间段及依据">${segmentRows(s,rows)}</div>`:'';
    const detail=evidenceCard(fmt(visualStart)+'–'+fmt(visualEnd)+(isConflict?'':'　可计入 '+minutes+' 分钟'),
     `<span class="dt-suggestion-title"><span>${heading}</span>${strength}</span>`,
+    (shared?selected.map(b=>`<p>已选 ${esc(label(b.projectId))} · ${Math.min(visualEnd,b.end)-Math.max(visualStart,b.start)} 分钟</p>`).join(''):'')+
     (split?'':reasons)+
-    (minutes<visualEnd-visualStart?`<p>其余 ${visualEnd-visualStart-minutes} 分钟不计入</p>`:'')+
+    (minutes+selectedMinutes<visualEnd-visualStart?`<p>其余 ${visualEnd-visualStart-minutes-selectedMinutes} 分钟不计入</p>`:'')+
     (isConflict&&s.projectIds?.length?'<p>涉及项目：'+s.projectIds.map(id=>esc(label(id))).join('、')+'</p>':'')+
     breakdown,
     (other>0?'当天另有其他已记 '+duration(other*3600)+'，请核对是否重复。':'')+(isConflict?'项目线索不一致，请手动划定时间。':s.devices?.length?esc(s.devices.join('、')):''));
    const labelText=isGroup?`${label(s.projectId)}${otherCount?`及另外 ${otherCount} 个项目`:''}`:label(s.projectId);
-   return `<div class="dt-suggestion ${shared?'dt-remainder':''} ${s.confidence} ${isGroup?'is-group':''} ${isBucket?'is-bucket':''} ${segmentSize(s)} ${s.dismissed?'is-dismissed':''} ${reminderRange&&visualStart<reminderRange.end&&visualEnd>reminderRange.start&&(!reminderRange.projectId||s.projectId===reminderRange.projectId)?'reminder-target':''}" data-suggestion="${esc(s.id)}" data-evidence="${esc(detail)}" style="top:${(visualStart-start)*SCALE}px;height:${(visualEnd-visualStart)*SCALE}px;--project-color:${esc(color(s.projectId))}" role="group" tabindex="${isConflict||s.dismissed?0:-1}" aria-label="${s.dismissed?'已不采纳建议':isConflict?'多项目':'建议'} ${fmt(visualStart)}至${fmt(visualEnd)} ${esc(labelText)} ${confidenceLabel[s.confidence]}"><span><small>${isConflict?'多项目':isGroup?'组合建议':'建议'}</small><b>${isConflict?(segmentSize(s)?'多项目':'待核对'):esc(project(s.projectId)?.name||'')}${otherCount?` <em class="dt-suggestion-more">+${otherCount}</em>`:''}</b></span>${isConflict?'':`<button type="button" data-adopt-suggestion="${esc(s.id)}" aria-label="${adoptAll?'全部采纳':'采纳'} ${fmt(visualStart)}至${fmt(visualEnd)} ${esc(labelText)} 的建议"><svg viewBox="0 0 20 20" aria-hidden="true">${isGroup?'<path opacity=".58" stroke-width="1.35" transform="translate(0.5 -0.5) translate(10 10) scale(.91) translate(-10 -10) rotate(10 14 6)" d="M11 6h6M14 3v6"/><path transform="translate(0.5 -0.5) translate(10 10) scale(.91) translate(-10 -10) rotate(-7 8 12)" d="M2 12h12M8 6v12"/>':'<path d="M4 10h12M10 4v12"/>'}</svg></button>`}${s.dismissed?'':`<button type="button" class="dt-cancel-selection" data-dismiss-suggestion="${esc(s.id)}" aria-label="不采纳 ${fmt(visualStart)}至${fmt(visualEnd)} 的建议" title="不采纳这段建议"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9"/></svg></button>`}</div>`;
+   return `<div class="dt-suggestion ${shared?'dt-remainder':''} ${s.confidence} ${isGroup?'is-group':''} ${isBucket?'is-bucket':''} ${segmentSize(s)} ${s.dismissed?'is-dismissed':''} ${reminderRange&&visualStart<reminderRange.end&&visualEnd>reminderRange.start&&(!reminderRange.projectId||s.projectId===reminderRange.projectId)?'reminder-target':''}" data-suggestion="${esc(s.id)}" data-evidence="${esc(detail)}" style="top:${(visualStart-start)*SCALE}px;height:${(visualEnd-visualStart)*SCALE}px;--project-color:${esc(color(s.projectId))}" role="group" tabindex="${isConflict||s.dismissed?0:-1}" aria-label="${s.dismissed?'已不采纳建议':isConflict?'多项目':'建议'} ${fmt(visualStart)}至${fmt(visualEnd)} ${esc(labelText)} ${confidenceLabel[s.confidence]}"><span><small>${isConflict?'多项目':isGroup?'组合建议':'建议'}</small><b>${isConflict?(segmentSize(s)?'多项目':'待核对'):esc(label(s.projectId))}</b>${otherCount?`<em class="dt-suggestion-more">+${otherCount}</em>`:''}</span>${isConflict?'':`<button type="button" data-adopt-suggestion="${esc(s.id)}" aria-label="${adoptAll?'全部采纳':'采纳'} ${fmt(visualStart)}至${fmt(visualEnd)} ${esc(labelText)} 的建议"><svg viewBox="0 0 20 20" aria-hidden="true">${isGroup?'<path opacity=".58" stroke-width="1.35" transform="translate(0.5 -0.5) translate(10 10) scale(.91) translate(-10 -10) rotate(10 14 6)" d="M11 6h6M14 3v6"/><path transform="translate(0.5 -0.5) translate(10 10) scale(.91) translate(-10 -10) rotate(-7 8 12)" d="M2 12h12M8 6v12"/>':'<path d="M4 10h12M10 4v12"/>'}</svg></button>`}${s.dismissed?'':`<button type="button" class="dt-cancel-selection" data-dismiss-suggestion="${esc(s.id)}" aria-label="不采纳 ${fmt(visualStart)}至${fmt(visualEnd)} 的建议" title="不采纳这段建议"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9"/></svg></button>`}</div>`;
   }).join('');
   for(const el of root.querySelectorAll('.dt-allocation.dt-precise')){
-   const from=start+parseFloat(el.style.top)/SCALE,to=from+parseFloat(el.style.height)/SCALE;
-   const index=suggestionList.findIndex(s=>!s.dismissed&&s.start<to&&s.end>from);
-   el.remainder=layer.children[index];
-   if(el.remainder)el.remainder.frameAnchor=el;
+   const {displayStart,displayEnd}=el.frame;
+   el.remainders=new Map();
+   suggestionList.forEach((s,i)=>{
+    if(s.dismissed||s.start>=displayEnd||s.end<=displayStart)return;
+    const pending=layer.children[i];
+    pending.frameAnchor=el;
+    for(let t=s.displayStart??s.start;t<(s.displayEnd??s.end);t+=15)el.remainders.set(t,pending);
+   });
   }
   layer.querySelectorAll('[data-adopt-suggestion]').forEach(button=>{
    button.onfocus=()=>{const el=button.closest('[data-evidence]');el?.dispatchEvent(new FocusEvent('focus'))};
@@ -257,50 +283,80 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   wireEvidence();
   const toggle=root.querySelector('#dt-toggle-suggestions');toggle.classList.toggle('active',showSuggestions);toggle.setAttribute('aria-pressed',String(showSuggestions));const conflicts=suggestionList.filter(s=>!s.dismissed&&s.confidence==='conflict').length;toggle.title=evidenceWarnings.join('；')||(conflicts?conflicts+' 处项目冲突，需核对':'显示或隐藏规则建议区间');toggle.dataset.warning=String(!!evidenceWarnings.length||!!conflicts);
  }
- function paintBlocks(){if(!drag&&tip)tip.hidden=true;const grid=root.querySelector('.dt-grid');if(!grid)return;const start=Number(grid.dataset.start),scale=SCALE;const frames=allocationFrames(blocks,selectedID);
-  const byId=new Map(frames.map(f=>[f.primary.id,f]));
+ function paintBlocks(){if(!drag&&tip)tip.hidden=true;const grid=root.querySelector('.dt-grid');if(!grid)return;const start=Number(grid.dataset.start),scale=SCALE;const frames=allocationFrames(blocks,selectedID,start);
   root.querySelector('.dt-blocks').innerHTML=frames.map(frame=>{
    const {primary:b,items,displayStart,displayEnd}=frame;
    const combo=items.length>1,partial=combo||b.start!==displayStart||b.end!==displayEnd;
-   const {projectId,others}=allocationSummary(items);
-   const name=combo?project(projectId)?.name||'待分配':label(b.projectId);
-   const more=combo?`<button type="button" data-frame-details aria-label="查看并调整 ${fmt(displayStart)}至${fmt(displayEnd)} 的 ${items.length} 段时间" title="查看并调整各时间段">${others?'+'+others:'···'}</button>`:'';
+   const {projectId,others}=frame;
+   const name=label(projectId);
+   const more=others?`<button type="button" data-frame-details aria-label="查看并调整 ${fmt(displayStart)}至${fmt(displayEnd)} 的 ${items.length} 段时间" title="查看并调整各时间段">+${others}</button>`:'';
    const summary=items.map(item=>fmt(item.start)+'–'+fmt(item.end)+' '+label(item.projectId)).join('，');
    const resize=edge=>partial?'':`<button type="button" class="dt-resize ${edge}" data-edge="${edge}" aria-label="调整${edge==='start'?'起始':'结束'}时间，方向键每次15分钟"></button>`;
-   const cancelLabel=combo?`取消 ${fmt(displayStart)}至${fmt(displayEnd)} 的全部 ${items.length} 段时间`:`取消 ${fmt(b.start)} 时间段`;
+   const cancelLabel=combo?`取消 ${fmt(displayStart)}至${fmt(displayEnd)} 的全部 ${items.length} 段时间`:`取消 ${fmt(items[0].start)}至${fmt(items[0].end)} 时间段`;
    const cancel=`<button type="button" class="dt-cancel-selection" data-cancel-block="${esc(b.id)}" aria-label="${cancelLabel}" title="${cancelLabel}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9"/></svg></button>`;
-   return `<div class="dt-allocation ${segmentSize(frame)} ${projectId?'assigned':'pending'} ${selectedID===b.id?'focused':''} ${items.some(changedBlock)?'modified':'applied'} ${partial?'dt-precise':''} ${combo?'dt-combo':''}" data-block="${esc(b.id)}" style="top:${(displayStart-start)*scale}px;height:${(displayEnd-displayStart)*scale}px;--project-color:${esc(color(projectId))}" tabindex="0" role="${combo?'group':'button'}" aria-label="${esc(summary)}">${cancel}${resize('start')}<div><time>${fmt(b.start)}–${fmt(b.end)}</time><span>${esc(name)}</span>${more}</div>${resize('end')}</div>`;
+   return `<div class="dt-allocation ${segmentSize(frame)} ${projectId?'assigned':'pending'} ${selectedID===b.id?'focused':''} ${frame.sources.some(changedBlock)?'modified':'applied'} ${partial?'dt-precise':''} ${combo?'dt-combo':''}" data-block="${esc(b.id)}" style="top:${(displayStart-start)*scale}px;height:${(displayEnd-displayStart)*scale}px;--project-color:${esc(color(projectId))}" tabindex="0" role="${combo?'group':'button'}" aria-label="${esc(summary)}">${cancel}${resize('start')}<div><span>${esc(name)}</span>${more}</div>${resize('end')}</div>`;
   }).join('');
   root.querySelectorAll('[data-cancel-block]').forEach(button=>button.onclick=e=>{
    e.stopPropagation();
-   const frame=byId.get(button.dataset.cancelBlock);
+   const frame=button.closest('[data-block]').frame;
    if(!frame||drag||reviewingSuggestion)return;
    hideEvidence();
-   const removed=new Set(frame.items.map(b=>b.id));
-   blocks=blocks.filter(b=>!removed.has(b.id));
-   if(removed.has(selectedID))selectedID='';
+   blocks=removeSlices(blocks,frame.items);
+   if(!blocks.some(b=>b.id===selectedID))selectedID='';
    mutated();
   });
   root.querySelector('.dt-selection-hint').hidden=!!blocks.length;
-  root.querySelectorAll('[data-block]').forEach(el=>{
+  root.querySelectorAll('[data-block]').forEach((el,i)=>{
    const details=el.querySelector('[data-frame-details]');
-   if(details)details.onclick=e=>{e.stopPropagation();openFramePopup(el,byId.get(el.dataset.block))};
-   const show=e=>{if(drag||framePopup)return;if(el.remainder){el.remainder.onpointerenter?.();return}const b=blocks.find(b=>b.id===el.dataset.block);if(!b)return;hideEvidence();const r=el.getBoundingClientRect();tooltip(e?.clientX!=null?e:{clientX:r.right,clientY:r.top+r.height/2},b,false,byId.get(b.id)?.items)};el.onpointerenter=show;el.onpointermove=e=>{if(!drag&&tip&&!tip.hidden)positionBlockTip(e)};el.onpointerleave=()=>{el.remainder?.onpointerleave?.();if(!drag&&tip)tip.hidden=true};el.addEventListener('focusin',()=>{show();requestAnimationFrame(()=>{if(el.contains(document.activeElement))show()})});el.addEventListener('focusout',()=>{if(!drag&&tip)tip.hidden=true});el.onkeydown=e=>{if(e.target!==el&&!e.target.dataset.edge)return;if(e.key==='Enter'||e.key===' '){e.preventDefault();selectSegment(el.dataset.block)}if(e.target.dataset.edge&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();const b=blocks.find(b=>b.id===el.dataset.block),next={...b,[e.target.dataset.edge]:b[e.target.dataset.edge]+(e.key==='ArrowUp'?-15:15)};if(valid(next)){Object.assign(b,next);mutated()}else toast('调整后会重叠或超出当天范围',true)}}});paintSuggestions()}
+   const frame=el.frame=frames[i];
+   if(details)details.onclick=e=>{e.stopPropagation();openFramePopup(el,frame)};
+   const quarterAt=e=>{
+    const y=e?.clientY;
+    const index=y==null?0:Math.floor((y-el.getBoundingClientRect().top)/(scale*15));
+    return frame.quarters[Math.max(0,Math.min(index,frame.quarters.length-1))];
+   };
+   el.selectAt=e=>{
+    if(!frame.others&&frame.items.length>1){e?.stopPropagation();openFramePopup(el,frame);return}
+    const parts=quarterAt(e).parts;
+    selectSegment((parts.find(b=>b.projectId===frame.projectId)||parts[0]).id);
+   };
+   let shown=null,pending=null;
+   const show=e=>{
+    if(drag||framePopup)return;
+    const q=quarterAt(e),remainder=el.remainders?.get(q.start);
+    if(q===shown&&remainder===pending&&(pending||tip&&!tip.hidden)){
+     if(tip&&!tip.hidden&&e)positionBlockTip(e);
+     return;
+    }
+    shown=q;pending=remainder;
+    if(tip)tip.hidden=true;
+    hideEvidence();
+    if(pending){pending.onpointerenter?.();return}
+    const r=el.getBoundingClientRect();
+    tooltip(e||{clientX:r.right,clientY:r.top+Math.min(r.height,scale*15)/2},frame.primary,false,q);
+   };
+   const leave=()=>{pending?.onpointerleave?.();shown=pending=null;if(!drag&&tip)tip.hidden=true};
+   el.onpointerenter=el.onpointermove=show;
+   el.onpointerleave=leave;
+   el.addEventListener('focusin',()=>show());
+   el.addEventListener('focusout',leave);
+   el.onkeydown=e=>{if(e.target!==el&&!e.target.dataset.edge)return;if(e.key==='Enter'||e.key===' '){e.preventDefault();el.selectAt()}if(e.target.dataset.edge&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();const b=blocks.find(b=>b.id===el.dataset.block),next={...b,[e.target.dataset.edge]:b[e.target.dataset.edge]+(e.key==='ArrowUp'?-15:15)};if(valid(next)){Object.assign(b,next);mutated()}else toast('调整后会重叠或超出当天范围',true)}}});paintSuggestions()}
  function overlap(b){return blocks.find(other=>other.id!==b.id&&other.start<b.end&&other.end>b.start)}
  function valid(b){return b.start>=0&&b.end<=1440&&b.end>b.start&&!overlap(b)}
  // Run once on a confirmed gesture, never on selection, redraw or autosave.
  function sweepBlock(block,event,suggestion){
-  const el=root.querySelector('.dt-allocation.focused');
+  const range=suggestion||block;
+  const el=[...root.querySelectorAll('.dt-allocation.focused')].find(node=>node.frame.displayStart<=range.start&&node.frame.displayEnd>range.start);
   if(!el||el.dataset.block!==block.id)return;
-  const range=suggestion||block,minutes=block.end-block.start;
+  const {displayStart,displayEnd}=el.frame,minutes=displayEnd-displayStart;
   // A suggestion can join neighbouring blocks. Leave their existing fill intact.
-  if(suggestion){
-   el.style.setProperty('--sweep-top',100*(range.start-block.start)/minutes+'%');
-   el.style.setProperty('--sweep-bottom',100*(block.end-range.end)/minutes+'%');
+  if(suggestion||displayStart!==block.start||displayEnd!==block.end){
+   el.style.setProperty('--sweep-top',100*(range.start-displayStart)/minutes+'%');
+   el.style.setProperty('--sweep-bottom',100*Math.max(0,displayEnd-range.end)/minutes+'%');
   }
   // Use the painted range after snapping, including when released outside the lane.
   const bounds=el.getBoundingClientRect(),width=el.clientWidth;
-  const top=bounds.top+el.clientTop+el.clientHeight*(range.start-block.start)/minutes;
+  const top=bounds.top+el.clientTop+el.clientHeight*(range.start-displayStart)/minutes;
   const height=el.clientHeight*(range.end-range.start)/minutes;
   const keyboard=event.type==='click'&&event.detail===0;
   const clamp=(offset,size)=>keyboard?size/2:Math.max(0,Math.min(size,offset));
@@ -330,7 +386,20 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
    pinnedIds:()=>new Set([...(info||projectInfo())].filter(([,v])=>v.next>0||v.base>0||v.base===null).map(([id])=>id))
   });
  }
- function renderList(){const list=root.querySelector('#dt-block-list');if(!list)return;root.querySelector('#dt-count').textContent=blocks.length?`${blocks.length} 段${blocks.some(b=>!b.projectId)?' · 有待分配':''}`:'拖出第一段时间';root.querySelector('#dt-selected-total').textContent=duration(minutes(blocks)*60);const info=projectInfo(),ids=[...info.keys()].filter(id=>{const p=info.get(id);return p.base!==0||p.next!==0});list.innerHTML=ids.map(id=>{const p=info.get(id),xs=blocks.filter(b=>b.projectId===id),start=(fullDay||blocks.some(b=>b.start<480))?0:480,span=1440-start;return `<section class="dt-project-group" style="--project-color:${esc(color(id))}"><header><span>${groupBadge(project(id))}<span class="dt-project-name">${esc(project(id)?.name||'待分配')}</span></span><strong>${p.total==null?'待配置':compact(p.total*60)}</strong></header>${xs.length?`<div class="dt-project-rail" aria-label="${esc(label(id))} 当天时间段"><div class="dt-rail-baseline"></div>${xs.map(b=>`<button class="dt-project-segment ${selectedID===b.id?'focused':''}" data-segment="${esc(b.id)}" style="left:${(b.start-start)/span*100}%;width:${(b.end-b.start)/span*100}%" aria-label="${fmt(b.start)}至${fmt(b.end)} ${esc(label(id))}" data-evidence="${esc(`<div class="dt-time-tip"><time>${fmt(b.start)}–${fmt(b.end)}</time><strong>${duration((b.end-b.start)*60)}</strong></div>`)}"></button>`).join('')}</div><div class="dt-rail-labels"><span>${fmt(start)}</span><span>${start===0?'12:00':'16:00'}</span><span>24:00</span></div>`:''}${xs.map(b=>`<div class="dt-block-row ${b.id===selectedID?'focused':''}" data-row="${esc(b.id)}" ${b.id!==selectedID?'hidden':''} style="--project-color:${esc(color(b.projectId))}"><span class="dt-row-dot"></span><div class="dt-row-times"><select data-field="start" aria-label="开始时间">${options(b.start)}</select><span>–</span><select data-field="end" aria-label="结束时间">${options(b.end,true)}</select></div><strong>${duration((b.end-b.start)*60)}</strong><div class="dt-row-project">${projectPicker(b.projectId,'dt-project-'+b.id,'时间段所属项目')}<button class="quiet dt-unassign" data-unassign aria-label="改为待分配" title="改为待分配" ${!b.projectId?'hidden':''}>×</button></div><small class="dt-block-state">${b.projectId?changedBlock(b)?'保存中':'已计入':'待分配'}</small><button type="button" class="quiet dt-delete" data-delete aria-label="删除 ${fmt(b.start)} 时间段">×</button></div>`).join('')}</section>`}).join('')||'<p class="dt-empty-selections">在左侧划定时间，再分配给项目。</p>';list.querySelectorAll('[data-segment]').forEach(el=>el.onclick=()=>selectSegment(el.dataset.segment,true));
+ function projectRail(xs,start,span,id){
+  const pct=n=>100*n/span+'%';
+  return projectRuns(xs).map(run=>{
+   const x=n=>100*(n-run.start)/(run.end-run.start);
+   const buttons=run.items.map((b,i)=>{
+    const prev=run.items[i-1],next=run.items[i+1];
+    const left=prev?(prev.end+b.start)/2:b.start,right=next?(b.end+next.start)/2:b.end;
+    const detail=`<div class="dt-time-tip"><time>${fmt(b.start)}–${fmt(b.end)}</time><strong>${duration((b.end-b.start)*60)}</strong></div>`;
+    return `<button class="dt-project-segment ${selectedID===b.id?'focused':''}" data-segment="${esc(b.id)}" style="left:${x(left)}%;right:${100-x(right)}%" aria-label="${fmt(b.start)}至${fmt(b.end)} ${esc(label(id))}" data-evidence="${esc(detail)}"></button>`;
+   }).join('');
+   return `<div class="dt-project-run" style="left:${pct(run.start-start)};width:${pct(run.end-run.start)}">${buttons}</div>`;
+  }).join('');
+ }
+ function renderList(){const list=root.querySelector('#dt-block-list');if(!list)return;root.querySelector('#dt-count').textContent=blocks.length?`${blocks.length} 段${blocks.some(b=>!b.projectId)?' · 有待分配':''}`:'拖出第一段时间';root.querySelector('#dt-selected-total').textContent=duration(minutes(blocks)*60);const info=projectInfo(),ids=[...info.keys()].filter(id=>{const p=info.get(id);return p.base!==0||p.next!==0});list.innerHTML=ids.map(id=>{const p=info.get(id),xs=blocks.filter(b=>b.projectId===id),start=(fullDay||blocks.some(b=>b.start<480))?0:480,span=1440-start;return `<section class="dt-project-group" style="--project-color:${esc(color(id))}"><header><span>${groupBadge(project(id))}<span class="dt-project-name">${esc(project(id)?.name||'待分配')}</span></span><strong>${p.total==null?'待配置':compact(p.total*60)}</strong></header>${xs.length?`<div class="dt-project-rail" aria-label="${esc(label(id))} 当天时间段"><div class="dt-rail-baseline"></div>${projectRail(xs,start,span,id)}</div><div class="dt-rail-labels"><span>${fmt(start)}</span><span>${start===0?'12:00':'16:00'}</span><span>24:00</span></div>`:''}${xs.map(b=>`<div class="dt-block-row ${b.id===selectedID?'focused':''}" data-row="${esc(b.id)}" ${b.id!==selectedID?'hidden':''} style="--project-color:${esc(color(b.projectId))}"><span class="dt-row-dot"></span><div class="dt-row-times"><select data-field="start" aria-label="开始时间">${options(b.start)}</select><span>–</span><select data-field="end" aria-label="结束时间">${options(b.end,true)}</select></div><strong>${duration((b.end-b.start)*60)}</strong><div class="dt-row-project">${projectPicker(b.projectId,'dt-project-'+b.id,'时间段所属项目')}<button class="quiet dt-unassign" data-unassign aria-label="改为待分配" title="改为待分配" ${!b.projectId?'hidden':''}>×</button></div><small class="dt-block-state">${b.projectId?changedBlock(b)?'保存中':'已计入':'待分配'}</small><button type="button" class="quiet dt-delete" data-delete aria-label="删除 ${fmt(b.start)} 时间段">×</button></div>`).join('')}</section>`}).join('')||'<p class="dt-empty-selections">在左侧划定时间，再分配给项目。</p>';list.querySelectorAll('[data-segment]').forEach(el=>el.onclick=()=>selectSegment(el.dataset.segment,true));
   list.querySelectorAll('[data-row]').forEach(row=>{const b=blocks.find(b=>b.id===row.dataset.row);row.onpointerdown=e=>{if(e.target.closest('button,select,input,summary'))return;selectedID=b.id;paintBlocks();row.classList.add('focused');for(const other of list.querySelectorAll('[data-row]'))if(other!==row)other.classList.remove('focused')};row.querySelectorAll('[data-field]').forEach(el=>el.onchange=()=>{const next={...b,[el.dataset.field]:Number(el.value)};if(!valid(next)){toast('时间段不能重叠，且结束时间要晚于开始时间',true);renderList();return}Object.assign(b,next);selectedID=b.id;mutated()});const select=row.querySelector('select[id]');mountDayPicker(select,info);select.onchange=()=>{b.projectId=select.value;defaultProject=select.value;selectedID=b.id;mutated();const def=root.querySelector('#dt-default-project');if(def){def.value=defaultProject;def._projectCaption?.();root.querySelector('#dt-clear-default').hidden=!defaultProject}};row.querySelector('[data-unassign]').onclick=()=>{b.projectId='';mutated()};row.querySelector('[data-delete]').onclick=()=>{blocks=blocks.filter(x=>x.id!==b.id);mutated()};});renderTotals();root.querySelector('#dt-persist-note').textContent=blocks.some(b=>!b.projectId)?'待分配的选区也会保存；选择项目后自动计入。':''}
  function totals(xs){const m=new Map();for(const b of assigned(xs))m.set(b.projectId,(m.get(b.projectId)||0)+b.end-b.start);return m}
  const compact=seconds=>duration(seconds).replaceAll(' ','').replace('分钟','分');
@@ -342,11 +411,10 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
 
  // Acknowledging the save must not replace a block during its afterglow.
  function refreshSavedBlocks(){
-  const byId=new Map(allocationFrames(blocks,selectedID).map(f=>[f.primary.id,f]));
   for(const el of root.querySelectorAll('.dt-allocation[data-block]')){
-   const block=byId.get(el.dataset.block);
+   const block=el.frame;
    if(!block)continue;
-   const modified=block.items.some(changedBlock);
+   const modified=block.sources.some(changedBlock);
    el.classList.toggle('modified',modified);
    el.classList.toggle('applied',!modified);
   }
@@ -372,14 +440,18 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
  });
  async function flush(){if(reviewingSuggestion)return false;if(saving&&!await saving)return false;if(dirty)return persist();return true}
  async function changeDay(value,{atNow=false,range=null}={}){if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||drag)return false;if(!await flush()||onSelectedDateChange&&!await flushMain())return false;day=value;pendingNowJump=atNow;if(atNow&&new Date().getHours()<8)fullDay=true;onSelectedDateChange?.(value);selectedID='';scrollTop=null;reminderRange=range;if(range){if(range.start<480)fullDay=true;showSuggestions=true;restoredScrollMinute=Math.max(0,range.start-30);visibleHours=Math.min(24,Math.max(visibleHours,Math.ceil((range.end-range.start+60)/60)))}adopt();render();if(range)requestAnimationFrame(()=>root.querySelector('.dt-suggestion.reminder-target')?.focus({preventScroll:true}));return true}
- let tip=null;function tooltip(e,b,bad,items){if(!tip){tip=document.createElement('div');tip.className='dt-drag-tip';tip.setAttribute('role','tooltip');document.body.append(tip)}tip.hidden=false;tip.classList.toggle('conflict',!!bad);tip.innerHTML=`<strong>${fmt(b.start)}–${fmt(b.end)}<span>${duration((b.end-b.start)*60)}</span></strong><div><i style="background:${esc(color(b.projectId))}"></i>${esc(label(b.projectId))}</div>${bad?`<small>与 ${esc(label(bad.projectId))} ${fmt(bad.start)}–${fmt(bad.end)} 重叠</small>`:''}`;if(items?.length>1)tip.innerHTML=`<strong>组合时段<span>${minutes(items)} 分钟</span></strong>`+items.map(item=>`<div><i style="background:${esc(color(item.projectId))}"></i>${fmt(item.start)}–${fmt(item.end)}　${esc(label(item.projectId))}</div>`).join('');
+ let tip=null;function tooltip(e,b,bad,quarter){if(!tip){tip=document.createElement('div');tip.className='dt-drag-tip';tip.setAttribute('role','tooltip');document.body.append(tip)}tip.hidden=false;tip.classList.toggle('conflict',!!bad);tip.innerHTML=`<strong>${fmt(b.start)}–${fmt(b.end)}<span>${duration((b.end-b.start)*60)}</span></strong><div><i style="background:${esc(color(b.projectId))}"></i>${esc(label(b.projectId))}</div>${bad?`<small>与 ${esc(label(bad.projectId))} ${fmt(bad.start)}–${fmt(bad.end)} 重叠</small>`:''}`;if(quarter){
+   const {start,parts}=quarter;
+   tip.innerHTML=`<strong>${fmt(start)}–${fmt(start+15)}<span>${minutes(parts)} 分钟</span></strong>`+
+    [...totals(parts),...(parts.some(b=>!b.projectId)?[['',minutes(parts.filter(b=>!b.projectId))]]:[])].sort((a,b)=>b[1]-a[1]).map(([id,n])=>`<div><i style="background:${esc(color(id))}"></i>${esc(label(id))}<span>${n} 分钟</span></div>`).join('');
+  }
   positionBlockTip(e)}
  function positionBlockTip(e){const r=tip.getBoundingClientRect();let x=e.clientX+18,y=e.clientY-r.height-16;if(x+r.width>innerWidth-12)x=e.clientX-r.width-18;if(y<12)y=e.clientY+20;tip.style.left=Math.max(12,Math.min(x,innerWidth-r.width-12))+'px';tip.style.top=Math.max(12,Math.min(y,innerHeight-r.height-12))+'px'}
  function cancelDrag(){if(!drag)return;try{drag.lane.releasePointerCapture(drag.pointer)}catch{}drag=null;cancelAnimationFrame(raf);raf=0;if(tip)tip.hidden=true;root.querySelector('.dt-preview')?.setAttribute('hidden','');root.classList.remove('dt-dragging')}
  function wirePointer(range,scale){const lane=root.querySelector('.dt-select-lane'),scroller=root.querySelector('.dt-scroll'),preview=root.querySelector('.dt-preview');const minute=(y,snap=Math.round)=>Math.max(0,Math.min(1440,snap((range.start+(y-lane.getBoundingClientRect().top)/scale)/15+1e-7)*15));
   function update(e){if(!drag)return;drag.last=e;const n=minute(e.clientY);let next;if(drag.original)next={...drag.original,[drag.edge]:Math.abs(e.clientY-drag.initialY)<3?drag.original[drag.edge]:n};else next={id:drag.id,...quarterSelection(drag.anchor,n),projectId:defaultProject};if(next.end<=next.start){if(drag.edge==='start')next.start=next.end-15;else next.end=next.start+15}const bad=overlap(next);drag.next=next;drag.bad=bad;preview.hidden=false;preview.classList.toggle('conflict',!!bad);preview.style.top=(next.start-range.start)*scale+'px';preview.style.height=(next.end-next.start)*scale+'px';preview.style.setProperty('--project-color',color(next.projectId));preview.innerHTML=`<time>${fmt(next.start)}–${fmt(next.end)}</time><strong>${duration((next.end-next.start)*60)}</strong>`;tooltip(e,next,bad)}
   function autoScroll(){if(!drag)return;const r=scroller.getBoundingClientRect(),y=drag.last.clientY;let delta=y<r.top+35?-Math.min(13,(r.top+35-y)/3):y>r.bottom-35?Math.min(13,(y-r.bottom+35)/3):0;if(delta){scroller.scrollTop+=delta;update(drag.last)}raf=requestAnimationFrame(autoScroll)}
-  lane.onpointerdown=e=>{if(e.button!==0||saving)return;const cancel=e.target.closest('[data-cancel-block],[data-frame-details],[data-adopt-suggestion],[data-dismiss-suggestion]');if(cancel)return;hideEvidence();const blockEl=e.target.closest('[data-block]'),edge=e.target.closest('[data-edge]');if(blockEl&&!edge){selectSegment(blockEl.dataset.block);return}e.preventDefault();const b=blockEl?blocks.find(b=>b.id===blockEl.dataset.block):null;drag={lane,pointer:e.pointerId,initialY:e.clientY,anchor:minute(e.clientY,b?Math.round:Math.floor),id:crypto.randomUUID(),original:b?clone(b):null,edge:edge?.dataset.edge,last:e};lane.setPointerCapture(e.pointerId);root.classList.add('dt-dragging');update(e);raf=requestAnimationFrame(autoScroll)};
+  lane.onpointerdown=e=>{if(e.button!==0||saving)return;const cancel=e.target.closest('[data-cancel-block],[data-frame-details],[data-adopt-suggestion],[data-dismiss-suggestion]');if(cancel)return;hideEvidence();const blockEl=e.target.closest('[data-block]'),edge=e.target.closest('[data-edge]');if(blockEl&&!edge){blockEl.selectAt(e);return}e.preventDefault();const b=blockEl?blocks.find(b=>b.id===blockEl.dataset.block):null;drag={lane,pointer:e.pointerId,initialY:e.clientY,anchor:minute(e.clientY,b?Math.round:Math.floor),id:crypto.randomUUID(),original:b?clone(b):null,edge:edge?.dataset.edge,last:e};lane.setPointerCapture(e.pointerId);root.classList.add('dt-dragging');update(e);raf=requestAnimationFrame(autoScroll)};
   lane.onpointermove=e=>{if(drag)update(e)};lane.onpointerup=e=>{if(!drag)return;update(e);const d=drag;cancelDrag();if(d.bad){toast(`与 ${label(d.bad.projectId)} 的已有选区重叠，请调整边界`,true);return}if(!valid(d.next))return;if(d.original&&d.next[d.edge]===d.original[d.edge]){selectSegment(d.original.id);return}if(d.original)Object.assign(blocks.find(b=>b.id===d.original.id),d.next);else blocks.push(d.next);selectedID=d.next.id;mutated();if(!d.original||d.next[d.edge]!==d.original[d.edge])sweepBlock(d.next,e)};lane.onpointercancel=cancelDrag;lane.onlostpointercapture=()=>{if(drag)cancelDrag()};
  }
  document.addEventListener('keydown',e=>{if(e.key==='Escape')hideEvidence();if(e.key==='Escape'&&drag){e.preventDefault();cancelDrag()}if(active&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();persist()}});window.addEventListener('blur',()=>{cancelDrag();if(tip)tip.hidden=true});root.addEventListener('scroll',()=>{if(!drag&&tip)tip.hidden=true},true);

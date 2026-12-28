@@ -37,7 +37,7 @@
 .tr-cells{display:grid;grid-template-columns:repeat(var(--tr-slots),minmax(0,1fr));gap:0;min-width:0;align-items:center;background:repeating-linear-gradient(to right,transparent 0,transparent calc(100% / var(--tr-hours) - 1px),var(--tone-surface-dbe3d433,#dbe3d433) calc(100% / var(--tr-hours) - 1px),var(--tone-surface-dbe3d433,#dbe3d433) calc(100% / var(--tr-hours)))}
 .tr-cell{display:flex;width:100%;height:16px;min-height:0;margin:0;padding:1px .5px;border:0;background:transparent;box-shadow:none;border-radius:0;position:relative;line-height:1}
 .tr-cell::before{content:'';position:absolute;inset:2px .5px;background:var(--tone-surface-e6eadf80,#e6eadf80);border-radius:2px}.tr-cell.has-time::before{display:none}
-.tr-cell>i{display:block;height:100%;position:relative;border-radius:2px;pointer-events:none}.tr-cell.joins-before{padding-left:0}.tr-cell.joins-after{padding-right:0}.tr-cell.joins-before>i:first-child{border-top-left-radius:0;border-bottom-left-radius:0}.tr-cell.joins-after>i:last-child{border-top-right-radius:0;border-bottom-right-radius:0}
+.tr-cell>i{display:block;height:100%;position:relative;border-radius:2px;pointer-events:none}.tr-cell.joins-before{padding-left:0}.tr-cell.joins-after{padding-right:0}.tr-cell.joins-before>i:first-child{border-top-left-radius:0;border-bottom-left-radius:0}.tr-cell.joins-after>i{border-top-right-radius:0;border-bottom-right-radius:0}
 .tr-cell:hover,.tr-cell:focus-visible{background:transparent;z-index:1;outline:1px solid var(--tone-line-6b8b59,#6b8b59);outline-offset:1px;border-radius:3px;box-shadow:none}
 .tr-day-total{text-align:right;font-size:10px;color:var(--tone-ink-7f8f71,#7f8f71);font-variant-numeric:tabular-nums;padding-right:3px;white-space:nowrap}
 .tr-summary{margin-top:16px;padding-top:13px;border-top:1px solid var(--tone-line-dfe5d7,#dfe5d7);align-items:end}
@@ -306,3 +306,11 @@ html.native-mac:has(#page-review.time-view:not([hidden])){border-radius:0 0 16px
 #page-review .tr-overview-metrics strong{display:inline-flex;align-items:baseline;font:400 28px/1 Georgia,var(--serif)}
 #page-review .tr-overview-metrics strong small{font:400 11px/1.4 system-ui}
 #page-review .tr-days-count{margin-left:8px}
+
+/* The legend reveals the original positions, including gaps inside a quarter. */
+.tr-cell>.tr-exact{display:none;position:absolute;inset:0;pointer-events:none}
+.has-highlight .tr-cell:has(>.tr-exact)>i{display:none}
+.has-highlight .tr-cell>.tr-exact{display:block}
+.tr-exact>i{position:absolute;top:0;height:100%;border-radius:1px}
+.tr-day-tip .tr-quarter{margin:9px 0;padding:8px 0 10px;border-block:1px solid var(--line)}
+.tr-day-tip .tr-quarter .tr-tip-heading{margin-top:0}

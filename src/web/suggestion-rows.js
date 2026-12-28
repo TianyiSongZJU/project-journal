@@ -20,19 +20,61 @@ export function allocationSummary(items){
  return {projectId,others:Math.max(0,totals.size-1)};
 }
 
-// The read-only geometry must never replace the exact, editable records.
-export function allocationFrames(blocks,selectedID){
- const frames=[];
+// A saved block can cross a change of winner. Clip its display slices only,
+// retaining the original id for the editor and the exact boundaries for undo.
+export function allocationFrames(blocks,selectedID,visibleStart=0){
+ const quarters=new Map(),frames=[];
  for(const b of [...blocks].sort((a,b)=>a.start-b.start)){
-  const start=Math.floor(b.start/15)*15,end=Math.ceil(b.end/15)*15;
+  for(let t=Math.max(visibleStart,Math.floor(b.start/15)*15);t<b.end;t+=15){
+   if(!quarters.has(t))quarters.set(t,[]);
+   quarters.get(t).push({...b,start:Math.max(b.start,t),end:Math.min(b.end,t+15)});
+  }
+ }
+ for(const [start,parts] of quarters){
+  const {projectId}=allocationSummary(parts);
   let frame=frames.at(-1);
-  if(!frame||frame.displayEnd<=start){
-   frame={displayStart:start,displayEnd:end,items:[],primary:b};
+  if(!frame||frame.displayEnd!==start||frame.projectId!==projectId||(!projectId&&frame.items.at(-1).id!==parts[0].id)){
+   frame={displayStart:start,projectId,quarters:[],items:[]};
    frames.push(frame);
   }
-  frame.displayEnd=Math.max(frame.displayEnd,end);
-  frame.items.push(b);
-  if(b.id===selectedID)frame.primary=b;
+  frame.displayEnd=start+15;
+  frame.quarters.push({start,parts});
+  for(const part of parts){
+   const last=frame.items.at(-1);
+   if(last?.id===part.id&&last.end===part.start)last.end=part.end;
+   else frame.items.push({...part});
+  }
+ }
+ const originals=new Map(blocks.map(b=>[b.id,b]));
+ for(const frame of frames){
+  const {items,projectId}=frame;
+  frame.sources=items.map(b=>originals.get(b.id));
+  frame.primary=frame.sources.find(b=>b.id===selectedID)||frame.sources.find(b=>b.projectId===projectId)||frame.sources[0];
+  frame.others=new Set(items.map(b=>b.projectId).filter(id=>id&&id!==projectId)).size;
  }
  return frames;
+}
+
+// Only remove the portion inside the clicked frame, even if the source spans two.
+export function removeSlices(blocks,items){
+ const removed=new Map(items.map(item=>[item.id,item]));
+ return blocks.flatMap(b=>{
+  const part=removed.get(b.id);
+  if(!part||part.end<=b.start||part.start>=b.end)return [b];
+  const keep=[];
+  if(b.start<part.start)keep.push({...b,end:part.start});
+  if(b.end>part.end)keep.push({...b,start:part.end,id:keep.length?crypto.randomUUID():b.id});
+  return keep;
+ });
+}
+
+export function projectRuns(items,gap=10){
+ const runs=[];
+ for(const b of [...items].sort((a,b)=>a.start-b.start)){
+  const last=runs.at(-1);
+  if(last&&b.start-last.end<=gap){
+   last.end=b.end;last.items.push(b);
+  }else runs.push({start:b.start,end:b.end,items:[b]});
+ }
+ return runs;
 }
