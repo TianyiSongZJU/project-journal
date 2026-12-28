@@ -18,6 +18,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
    const data=await(await fetch('/api/state')).json();
    data.state.projects=['a','b','c'].map((id,i)=>({id,name:'项目 '+id.toUpperCase(),color:['#67948c','#c3a372','#9685af'][i],note:'',deadlines:[]}));
    data.state.entries=[];data.state.timelineDays={};
+   data.state.settings.appAliases=[{name:'Microsoft Edge',aliases:['msedge','BrowserAlias']}];
    const res=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
    if(!res.ok)throw Error(await res.text());
   });
@@ -80,6 +81,22 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.equal(await tip.locator('.is-current .dt-match-time').innerText(),'09:34');
   const band=await page.locator('.dt-match-range').boundingBox();
   assert(Math.abs(band.height-(await tick.boundingBox()).height*4/15)<1);
+  const checkCursor=async()=>{
+   const curve=tip.locator('.dt-match-cursor'),tail=page.locator('.dt-match-continuation');
+   const left=await curve.boundingBox(),right=await tail.boundingBox(),lane=await page.locator('.dt-select-lane').boundingBox();
+   const readout=await page.locator('.dt-match-readout').boundingBox();
+   assert(Math.abs(left.x+left.width-right.x)<1);
+   assert(Math.abs(right.x+right.width-lane.x-lane.width)<1);
+   assert(Math.abs(left.y-right.y)<1);
+   assert(Math.abs(right.y-readout.y-readout.height/2)<1);
+   assert.equal(await tail.evaluate(el=>getComputedStyle(el).pointerEvents),'none');
+   const path=await curve.locator('path').evaluate(el=>{
+    const length=el.getTotalLength();
+    return [0,.5,1].map(t=>el.getPointAtLength(t*length).y);
+   });
+   assert(path[1]<path[0]-1&&Math.abs(path[0]-path[2])<.1);
+  };
+  await checkCursor();
   assert.equal(Math.round((await tip.locator('.is-current').boundingBox()).height),34);
   await ticks.first().hover();
   await tip.locator('.is-current .dt-app-tracks').waitFor();const firstTick=await ticks.first().boundingBox();
@@ -111,6 +128,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
    assert.equal(new Set(lines.map(line=>line.fill)).size,2);
   };
   await checkAppLines();
+  assert.deepEqual(await bars.first().locator('b').evaluate(el=>[getComputedStyle(el).fontSize,getComputedStyle(el).fontWeight]),['9px','500']);
   assert.match(await tip.evaluate(e=>getComputedStyle(e,'::before').clipPath),/^path/);
   await shot('apps');
   assert.match(await tip.locator('.is-current').innerText(),/ChatGPT\s*09:00–09:15/);
@@ -169,6 +187,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.locator('.dt-scroll').evaluate(el=>{el.scrollTop+=25});
   await page.waitForFunction(()=>Math.abs(document.querySelector('.dt-match-panel').getBoundingClientRect().top-document.querySelector('.dt-scroll').getBoundingClientRect().top)<2);
   await shot('narrow');
+  await checkCursor();
   await page.setViewportSize({width:1120,height:720});
   evidence.splice(0,evidence.length,{...evidence[0],seconds:600,visionClues:[part('aaaaa'),part('bbbbb'),{}]});
   if(process.env.JOURNAL_BROWSER==="webkit")await page.waitForLoadState("networkidle");
@@ -242,7 +261,8 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   const short=await bars.first().boundingBox(),long=await bars.last().boundingBox();
   assert.equal(short.y,long.y);
   assert.equal(long.height,short.height*2);
-  evidence.push({...evidence[0],app:'Microsoft Edge',id:'app/third',seconds:60,visionClues:[part('----a'),{},{}]});
+  evidence.push({...evidence[0],app:'BROWSERALIAS.exe',id:'app/third',seconds:60,visionClues:[part('----a'),{},{}]},
+   {...evidence[0],app:'msedge',id:'app/fourth',seconds:60,visionClues:[part('----a'),{},{}]});
   await page.reload();await page.waitForFunction(()=>window.journalViewReady);
   await page.locator('#auto-entry').click();
   await ticks.first().hover({position:{x:4,y:5}});

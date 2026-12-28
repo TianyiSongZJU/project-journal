@@ -125,7 +125,6 @@
 #page-settings :is(#vision-options,#mcp-options)>summary h2{
  display:flex;align-items:center;flex-wrap:wrap;flex:1;gap:6px 9px;margin:0
 }
-#page-settings :is(#vision-options,#mcp-options)>summary svg{width:17px;height:17px;stroke:var(--green);stroke-width:1.65;fill:none;stroke-linejoin:round}
 #page-settings :is(#vision-options,#mcp-options)>summary::after{
  content:"";width:6px;height:6px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin-inline:1px 5px
 }

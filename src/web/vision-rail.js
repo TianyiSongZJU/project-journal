@@ -163,10 +163,15 @@ export function wireVisionRail(root,onOpen){
  const marker=grid.querySelector('.dt-match-range')||document.createElement('div');
  marker.className='dt-match-range';grid.append(marker);
  const rows=[...panel.children].map(el=>({el,start:Number(el.dataset.start),end:Number(el.dataset.end)}));
- const cursor=document.createElement('div');
- cursor.className='dt-match-cursor';
+ const cursor=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ const stroke=document.createElementNS(cursor.namespaceURI,'path');
+ cursor.append(stroke);
+ cursor.setAttribute('class','dt-match-cursor');
  cursor.setAttribute('aria-hidden','true');
  panel.append(cursor);
+ const continuation=document.createElement('div');
+ continuation.className='dt-match-continuation';
+ marker.replaceChildren(continuation);
  const readout=document.createElement('span');
  readout.className='dt-match-readout';
  rail.append(readout);
@@ -196,12 +201,15 @@ export function wireVisionRail(root,onOpen){
   }
   const focus=period?Number(period.dataset.start):pointerY-rr.top;
   const end=period?Number(period.dataset.end):focus;
-  // Both scales meet at the pointer, so changing the active run never
-  // changes the projection of its neighbours.
+  // The ruler and the unscaled grid stay at the pointer. Lift the magnified
+  // content and its guide together, independent of which run is active.
   const at=pointerY==null?(focus+end)/2:pointerY-rr.top;
-  const origin=rr.top-top+at;
+  const gridY=rr.top-top+at;
+  const lift=Math.max(0,Math.min(12*(1-1/zoom),gridY-1));
+  const origin=gridY-lift;
   const minute=Math.max(0,Math.min(1439,Math.floor(Number(grid.dataset.start)+at/Number(rail.dataset.scale))));
-  cursor.style.top=origin+'px';
+  cursor.style.top=gridY+'px';
+  continuation.style.top=(at-focus)+'px';
   readout.style.top=at+'px';
   readout.textContent=String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');
   const leftTop=origin+(focus-at)*zoom,leftBottom=origin+(end-at)*zoom;
@@ -209,6 +217,8 @@ export function wireVisionRail(root,onOpen){
   // Horizontal tangents at both joins keep even asymmetric zooms smooth.
   const join=Number.parseFloat(getComputedStyle(panel).getPropertyValue('--join-width'));
   const mid=join/2;
+  const width=panel.clientWidth,lead=Math.min(20,(width-join)/2);
+  stroke.setAttribute('d',`M0 0.5 C${lead/2} 0.5 ${lead/2} ${.5-lift} ${lead} ${.5-lift} H${width-join} C${width-mid} ${.5-lift} ${width-mid} 0.5 ${width} 0.5`);
   panel.style.setProperty('--join',`path("M0 ${leftTop} C${mid} ${leftTop} ${mid} ${outerTop} ${join} ${outerTop} L${join} ${outerBottom} C${mid} ${outerBottom} ${mid} ${leftBottom} 0 ${leftBottom} Z")`);
   marker.style.top=focus+'px';
   marker.style.height=(end-focus)+'px';

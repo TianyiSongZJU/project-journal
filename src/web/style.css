@@ -1859,7 +1859,8 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
 .dt-blocks .dt-precise>div span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 /* The expanded band meets the original grid only along the right edge. */
 .dt-match-row.is-current{right:var(--join-width);background:color-mix(in srgb,var(--green) 3%,transparent);border-radius:6px 0 0 6px}
-.dt-match-cursor{position:absolute;inset-inline:0 var(--join-width);height:1px;pointer-events:none;background:color-mix(in srgb,var(--green) 53%,transparent);box-shadow:0 1px 4px color-mix(in srgb,var(--green) 15%,transparent)}
+.dt-match-cursor{position:absolute;left:0;width:100%;height:1px;overflow:visible;pointer-events:none;fill:none;stroke:color-mix(in srgb,var(--green) 53%,transparent);stroke-width:1px}
+.dt-match-continuation{position:absolute;left:-1px;right:0;height:1px;pointer-events:none;background:linear-gradient(90deg,color-mix(in srgb,var(--green) 53%,transparent),color-mix(in srgb,var(--green) 32%,transparent) 45%,color-mix(in srgb,var(--green) 26%,transparent))}
 .dt-match-readout{display:none;position:absolute;right:19px;transform:translateY(-50%);padding:2px;background:var(--panel);border-radius:3px;color:var(--green);font:550 10px/12px system-ui;font-variant-numeric:tabular-nums;pointer-events:none}
 .dt-match-rail.is-expanded>.dt-match-readout{display:block}
 .dt-match-row.is-current .dt-match-label{z-index:1}
@@ -1872,7 +1873,7 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
 .dt-app-tracks i{position:absolute;left:0;right:0;font-style:normal}
 .dt-app-tracks i::before{content:"";position:absolute;left:0;top:var(--title-inset);bottom:0;width:1px;background:linear-gradient(var(--app) max(65%,100% - 14px),transparent)}
 .dt-app-tracks i>span{position:absolute;left:0;z-index:1;width:max-content;max-width:min(112px,100%);white-space:nowrap}
-.dt-app-tracks b{display:block;width:fit-content;box-sizing:border-box;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:10px;line-height:15px;font-weight:600;color:color-mix(in srgb,var(--ink) 80%,var(--app));padding:0 5px;border-left:1px solid var(--app);border-radius:0 4px 4px 0;background:linear-gradient(90deg,color-mix(in srgb,var(--app) 20%,var(--track-paper)),color-mix(in srgb,var(--app) 10%,var(--track-paper)))}
+.dt-app-tracks b{display:block;width:fit-content;box-sizing:border-box;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:9px;line-height:14px;font-weight:500;color:color-mix(in srgb,var(--ink) 70%,var(--app));padding:0 5px;border-left:1px solid var(--app);border-radius:0 4px 4px 0;background:linear-gradient(90deg,color-mix(in srgb,var(--app) 20%,var(--track-paper)),color-mix(in srgb,var(--app) 10%,var(--track-paper)))}
 .dt-app-tracks time{display:block;width:fit-content;margin-left:4px;padding:0 1px;background:var(--track-paper);position:static;transform:none;line-height:13px;font-size:9px;white-space:nowrap;color:var(--muted)}
 
 /* Keep the count clickable even when the project name is truncated. */

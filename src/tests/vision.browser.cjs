@@ -16,9 +16,14 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
    const res=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
    if(!res.ok)throw Error(await res.text());
   });
-  await page.waitForLoadState('networkidle');
+  if(process.env.JOURNAL_BROWSER==='webkit')await page.waitForLoadState('networkidle');
   await page.reload();await page.waitForFunction(()=>window.journalViewReady);
   await page.locator('[data-page=settings]').first().evaluate(el=>el.click());
+  const serviceHeadings=page.locator(':is(#mcp-options,#vision-options)>summary h2');
+  assert.equal(await serviceHeadings.count(),2);
+  assert.equal(await serviceHeadings.locator('svg').count(),0);
+  const reference=await page.locator('#alias-panel>h2').boundingBox();
+  for(const heading of await serviceHeadings.all())assert(Math.abs((await heading.boundingBox()).x-reference.x)<1);
 
   await page.evaluate(()=>{window.journalVisionPermission=async check=>({supported:true,accessibility:check==='accessibility',granted:true})});
   await page.route('**/api/auto/vision/settings',async route=>{
