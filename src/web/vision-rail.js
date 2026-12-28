@@ -98,10 +98,10 @@ export function visionRail(activities,range,scale,{esc,fmt,project,color,appColo
   const label=unknown?'未匹配':esc(name(r.id));
   const apps=[...r.intervals];
   const meta=apps.map(([app,parts])=>`<small style="--app:${colors.get(app)}">${esc(app)} <span>${parts.map(p=>fmt(p.start)+'–'+fmt(p.end)).join('、')}</span></small>`).join('');
-  const tracks=apps.length<2?'':`<div class="dt-app-tracks" aria-hidden="true">${apps.map(([app,parts])=>
-   `<div style="--app:${colors.get(app)}">${parts.map(p=>{
+  const tracks=apps.length<2?'':`<div class="dt-app-tracks" aria-hidden="true">${apps.map(([app,parts],i)=>
+   `<div style="--app:${colors.get(app)};--column:${i/apps.length};--spread:${i/(apps.length-1)}">${parts.map(p=>{
     const offset=100*(p.start-r.start)/(r.end-r.start),height=100*(p.end-p.start)/(r.end-r.start);
-    return `<i style="top:${offset}%;height:${height}%"><b>${esc(app)}</b><time>${fmt(p.start)}–${fmt(p.end)}</time></i>`;
+    return `<i style="top:${offset}%;height:${height}%"><span><b>${esc(app)}</b><time>${fmt(p.start)}–${fmt(p.end)}</time></span></i>`;
    }).join('')}</div>`).join('')}</div>`;
   return `<div aria-label="${fmt(r.start)}至${fmt(r.end)} ${label} ${r.step} 分钟精度" class="dt-match-row${unknown?' is-unknown':''}" style="--dot:${r.id?esc(color(r.id)):'var(--muted)'}" data-start="${(r.start-range.start)*scale}" data-end="${(r.end-range.start)*scale}">
    <div class="dt-match-label"><span class="dt-match-time">${fmt(r.start)}</span><i></i>
@@ -116,6 +116,35 @@ export function visionRail(activities,range,scale,{esc,fmt,project,color,appColo
   return `<button type="button" class="dt-match-tick" style="top:${(q.start-range.start)*scale}px;height:${15*scale}px" aria-label="${time} 窗口识别，${esc(q.rows.map(r=>name(r.id)).join('、'))}">${ticks}</button>`;
  });
  return `<div class="dt-match-rail" data-scale="${scale}" role="group" aria-label="窗口识别时间刻度">${buttons.join('')}<div class="dt-match-panel dt-match-tip" hidden aria-label="窗口识别线索">${runs}</div></div>`;
+}
+
+// Captions can cover a neighbouring line, but never another caption. Keep
+// the bars on the time scale and stagger only the text that needs space.
+function placeAppTracks(tracks,size,titleEnd,viewportTop){
+ const bars=[...tracks.querySelectorAll('i')].map(bar=>{
+  const start=size*parseFloat(bar.style.top)/100;
+  const end=start+size*parseFloat(bar.style.height)/100;
+  const left=bar.parentElement.offsetLeft,caption=bar.firstElementChild;
+  return {bar,start,end,left,right:left+caption.offsetWidth,height:caption.offsetHeight};
+ }).sort((a,b)=>a.start-b.start);
+ const placed=[];
+ let bottom=titleEnd;
+ for(const item of bars){
+  const {bar,start,end,left,right,height}=item;
+  const top=Math.max(start,titleEnd);
+  bar.style.setProperty('--title-inset',(top-start)+'px');
+  const caption=bar.firstElementChild;
+  caption.style.visibility=end<=viewportTop?'hidden':'';
+  if(end<=viewportTop)continue;
+  let y=top;
+  for(const prev of placed){
+   if(left<prev.right&&right>prev.left)y=Math.max(y,prev.bottom+3);
+  }
+  caption.style.top=(y-start)+'px';
+  placed.push({left,right,bottom:y+height});
+  bottom=Math.max(bottom,y+height);
+ }
+ return Math.max(size,bottom);
 }
 
 export function wireVisionRail(root,onOpen){
@@ -187,7 +216,6 @@ export function wireVisionRail(root,onOpen){
   // Separate the fixed-scale marks from the labels. Let the focused label
   // borrow room from neighbours without stretching the time axis.
   const visible=[];
-  const panelWidth=panel.clientWidth;
   const simultaneous=panel.querySelectorAll('.is-current').length>1;
   for(const row of rows){
    const y=origin+(row.start-at)*zoom;
@@ -199,23 +227,9 @@ export function wireVisionRail(root,onOpen){
    row.el.style.setProperty('--axis-focus',(origin-y)+'px');
    row.el.style.top=y+'px';
    row.el.style.height=size+'px';
-   const tracks=row.el.querySelector('.dt-app-tracks');
-   if(tracks){
-    let readable=active&&!simultaneous&&panelWidth>=98+tracks.childElementCount*78&&y>=6;
-    if(readable){
-     // Keep the original time coordinates. Only clear the title where a
-     // track actually begins underneath it, including wrapped project names.
-     const titleEnd=Math.max(6-y,-7)+row.el.querySelector('strong').offsetHeight+3;
-     for(const bar of tracks.querySelectorAll('i')){
-      const inset=Math.max(0,titleEnd-size*parseFloat(bar.style.top)/100);
-      const height=size*parseFloat(bar.style.height)/100;
-      if(height<40||height-inset<29){readable=false;break}
-      bar.style.setProperty('--title-inset',inset+'px');
-     }
-    }
-    row.el.classList.toggle('with-lanes',readable);
-   }
-   visible.push({row,y,size,active,label:row.el.firstElementChild});
+   const tracks=active&&!simultaneous&&row.el.querySelector('.dt-app-tracks');
+   row.el.classList.toggle('with-lanes',!!tracks);
+   visible.push({y,size,active,tracks,label:row.el.firstElementChild});
   }
   const occupied=[];
   const focused=visible.filter(x=>x.active);
@@ -226,7 +240,8 @@ export function wireVisionRail(root,onOpen){
    next=Math.max(next,Math.min(h-total-6,item.y-7));
    item.label.style.top=(next-item.y)+'px';
    item.label.style.opacity=1;
-   occupied.push([next,item.row.el.classList.contains('with-lanes')?item.y+item.size:next+height]);next+=height+5;total-=height+5;
+   const bottom=item.tracks?item.y+placeAppTracks(item.tracks,item.size,next-item.y+height+3,-item.y):next+height;
+   occupied.push([next,bottom]);next+=height+5;total-=height+5;
   }
   for(const {label,y,size} of visible.filter(x=>!x.active).sort((a,b)=>Math.abs(a.y-origin)-Math.abs(b.y-origin))){
    const height=label.offsetHeight,start=y-7;

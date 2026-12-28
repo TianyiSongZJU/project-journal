@@ -218,6 +218,20 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   const short=await bars.first().boundingBox(),long=await bars.last().boundingBox();
   assert.equal(short.y,long.y);
   assert.equal(long.height,short.height*2);
+  evidence.push({...evidence[0],app:'Microsoft Edge',id:'app/third',seconds:60,visionClues:[part('----a'),{},{}]});
+  await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.locator('#auto-entry').click();
+  await ticks.first().hover({position:{x:4,y:5}});
+  await bars.nth(2).waitFor();
+  await shot('three-apps');
+  const titles=await bars.locator('span').evaluateAll(labels=>labels.map(label=>{
+   const {left,right,top,bottom}=label.getBoundingClientRect();
+   return {left,right,top,bottom};
+  }));
+  assert.equal(titles.length,3);
+  for(const [i,a] of titles.entries())for(const b of titles.slice(i+1))
+   assert(a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top);
+  assert.match(await bars.last().innerText(),/Microsoft Edge\s*09:04–09:05/);
   assert.deepEqual(errors,[]);
   console.log('PASS grouped project rail, missing minutes, light/dark, keyboard and overview');
  }finally{if(browser)await browser.close();if(server.exitCode===null){server.kill();await new Promise(r=>server.once('exit',r))}fs.rmSync(dir,{recursive:true,force:true})}
