@@ -1,0 +1,185 @@
+process.env.TZ='Asia/Shanghai';
+const {chromium,webkit}=require(process.env.JOURNAL_PLAYWRIGHT_MODULE||'playwright');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
+(async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'journal-rail-')),data=path.join(dir,'data'),local=path.join(dir,'local');fs.mkdirSync(data);fs.mkdirSync(local);
+ const server=spawn(process.env.JOURNAL_CORE,['--ui-only','--no-open','--data-dir',data,'--auto-home',local],{stdio:'ignore'});let browser;
+ try{
+  const sessionFile=path.join(os.tmpdir(),'project-journal-'+crypto.createHash('sha256').update(data).digest('hex').slice(0,24)+'.json');for(let i=0;i<150&&!fs.existsSync(sessionFile);i++)await new Promise(r=>setTimeout(r,100));const session=JSON.parse(fs.readFileSync(sessionFile));
+  browser=await(process.env.JOURNAL_BROWSER==='webkit'?webkit.launch({headless:true}):chromium.launch({channel:'msedge',headless:true}));
+  const page=await browser.newPage({viewport:{width:1240,height:850},deviceScaleFactor:2,timezoneId:'Asia/Shanghai'}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+
+  await page.clock.setFixedTime(new Date('2026-12-10T12:00:00+08:00'));
+  await page.addInitScript(()=>{window.journalMacHost=true;addEventListener('DOMContentLoaded',()=>{document.documentElement.classList.add('native-mac');const css=document.createElement('link');css.rel='stylesheet';css.href='macos.css';document.head.append(css)})});
+  await page.goto(session.url+'/?token='+session.token);await page.waitForFunction(()=>window.journalViewReady);
+
+  const day='2026-12-10';
+  await page.evaluate(async()=>{
+   const data=await(await fetch('/api/state')).json();
+   data.state.projects=['a','b','c'].map((id,i)=>({id,name:'项目 '+id.toUpperCase(),color:['#67948c','#c3a372','#9685af'][i],note:'',deadlines:[]}));
+   data.state.entries=[];data.state.timelineDays={};
+   const res=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+   if(!res.ok)throw Error(await res.text());
+  });
+  const part=names=>{
+   const minutes=Array.from(names,(project,at)=>({project,at,count:1})).filter(m=>m.project!=='-');
+   const ids=new Set(minutes.map(m=>m.project));
+   return {minutes,count:minutes.length,project:ids.size===1?minutes[0].project:'',conflict:ids.size>1};
+  };
+  const evidence=Array.from({length:8},(_,i)=>({
+   id:'app/'+i,date:day,deviceId:'one',deviceName:'Mac',kind:'activity',app:i%2?'Word':'ChatGPT',
+   bucketStart:Date.parse(day+'T09:00:00+08:00')/1000+i*900,seconds:i===2?780:900,
+   visionClues:i===2?['aa--b','bbbcc','aaaaa'].map(part):[{project:'a',count:2},{project:'a',count:1},{project:'a',count:2}]
+  }));
+  await page.route('**/api/auto/timeline',async route=>{
+   if(route.request().method()!=='GET')return route.continue();
+   const response=await route.fetch(),json=await response.json();json.evidence=evidence;
+   await route.fulfill({response,json});
+  });
+  if(process.env.JOURNAL_BROWSER==="webkit")await page.waitForLoadState("networkidle");
+  await page.reload();await page.waitForFunction(()=>window.journalViewReady);await page.locator('#auto-entry').click();
+  const ticks=page.locator('.dt-match-tick'),tick=ticks.nth(2);
+  await tick.waitFor();assert.equal(await ticks.count(),8);
+  assert.equal(await page.locator('.dt-app-area .dt-vision-mark').count(),0);
+  const shot=async name=>{
+   if(!process.env.JOURNAL_UI_SHOTS)return;
+   fs.mkdirSync(process.env.JOURNAL_UI_SHOTS,{recursive:true});
+   await page.locator('.dt-workspace').screenshot({scale:"css",path:path.join(process.env.JOURNAL_UI_SHOTS,name+'.png')});
+  };
+  await shot('rest');
+  await page.locator('.dt-app-area').first().hover();
+  await page.locator('.dt-distribution:visible').waitFor();
+  const distribution=await page.locator('.dt-distribution').innerText();
+  assert.match(distribution,/预估项目时间/);
+  assert.doesNotMatch(distribution,/≈|秒/);
+  await shot('distribution');
+  await page.mouse.move(0,0);
+  const suggestion=page.locator('.dt-suggestion').first();
+  await suggestion.hover();
+  const preview=page.locator('.dt-suggestion-tip:visible');
+  await preview.waitFor();
+  assert((await preview.boundingBox()).x>=(await suggestion.boundingBox()).x+(await suggestion.boundingBox()).width);
+  await shot('suggestion-preview');
+  assert(await preview.locator('.dt-breakdown > .dt-group-segment').first().isVisible());
+  assert.deepEqual(await preview.locator('p').allInnerTexts(),['其余 10 分钟不计入']);
+  const parts=preview.locator('.dt-subparts').first();
+  await parts.locator('summary').click();
+  assert(await parts.locator('button').count()>=2);
+  await parts.locator('summary').click();
+  await preview.locator('[data-group-adopt]').first().waitFor();
+  await page.mouse.move(0,0);
+  await preview.waitFor({state:'hidden'});
+  const width=()=>tick.evaluate(el=>Math.max(...[...el.children].map(x=>x.getBoundingClientRect().width)));
+  const idle=await width();
+  await tick.hover();
+  const tip=page.locator('.dt-match-tip:not([hidden])');
+  await tip.waitFor();
+  await page.waitForFunction(()=>[...document.querySelectorAll('.dt-match-tick i')].some(m=>m.getBoundingClientRect().width>12));
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.dt-client-column')).opacity==='0');
+  await shot('rail');
+  assert.equal(await tip.locator('.is-current .dt-match-time').innerText(),'09:34');
+  const band=await page.locator('.dt-match-range').boundingBox();
+  assert(Math.abs(band.height-(await tick.boundingBox()).height*4/15)<1);
+  assert.equal(Math.round((await tip.locator('.is-current').boundingBox()).height),34);
+  await ticks.first().hover();
+  await tip.locator('.is-current .dt-app-tracks').waitFor();const firstTick=await ticks.first().boundingBox();
+  const anchored=tip.locator('.is-current strong');
+  const before=await anchored.boundingBox();
+  await page.mouse.move(firstTick.x+2,firstTick.y+firstTick.height*.8);
+  await page.waitForTimeout(180);
+  assert((await anchored.boundingBox()).y<before.y-3);
+  const bars=tip.locator('.is-current .dt-app-tracks i');
+  assert.equal(await bars.count(),2);
+  assert.equal((await bars.last().boundingBox()).y-(await bars.first().boundingBox()).y,126);
+  await ticks.nth(1).hover();
+  await page.waitForTimeout(170);
+  assert((await anchored.boundingBox()).y<before.y-35);
+  const appName=await bars.first().locator('b').boundingBox(),appTime=await bars.first().locator('time').boundingBox();
+  assert(appTime.y>=appName.y+appName.height);
+  assert.notEqual(await bars.first().evaluate(e=>getComputedStyle(e).borderLeftColor),await bars.last().evaluate(e=>getComputedStyle(e).borderLeftColor));
+  assert.match(await tip.evaluate(e=>getComputedStyle(e,'::before').clipPath),/^path/);
+  await shot('apps');
+  assert.match(await tip.locator('.is-current').innerText(),/ChatGPT\s*09:00–09:15/);
+  assert.match(await tip.locator('.is-current').innerText(),/Word\s*09:15–09:30/);
+  await tick.hover();
+  await page.waitForFunction(()=>document.querySelector('.dt-match-row.is-current strong')?.textContent==='项目 B');
+  await page.waitForFunction(()=>[...document.querySelectorAll('.dt-match-tick.is-evidence-active i')].some(m=>m.getBoundingClientRect().width>12));
+  assert.equal(await tip.locator('.dt-match-row').count(),7);
+  assert.match(await tip.locator('.dt-match-row').first().getAttribute('aria-label'),/09:00至09:30/);
+  assert.match(await tip.locator('.is-unknown').innerText(),/09:32/);
+  assert.match(await tip.locator('.is-current').innerText(),/项目 B/);
+  assert((await tip.boundingBox()).x>(await tick.boundingBox()).x);
+  const guideBox=await page.locator('.dt-guides').boundingBox(),tickBox=await tick.boundingBox();
+  await page.mouse.move(tickBox.x+tickBox.width-3,tickBox.y+tickBox.height/2);
+  await page.waitForFunction(idle=>[...document.querySelectorAll('.dt-match-tick i')].some(mark=>mark.getBoundingClientRect().width>idle+1),idle);
+
+  assert(Math.abs((await tip.boundingBox()).x-guideBox.x)<1);
+  await page.mouse.move(0,0);await tip.waitFor({state:'hidden'});
+  await page.emulateMedia({colorScheme:'dark',reducedMotion:'reduce'});
+  await page.waitForFunction(()=>matchMedia('(prefers-color-scheme: dark)').matches);
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))));
+  await tick.focus();await tip.waitFor();await shot('dark-rail');
+  await page.keyboard.press('ArrowDown');await page.waitForFunction(()=>document.activeElement===document.querySelectorAll('.dt-match-tick')[3]);
+  await page.keyboard.press('Escape');await tip.waitFor({state:'hidden'});
+  await page.locator('#dt-visible-hours').evaluate(el=>{el.value='16';el.dispatchEvent(new Event('change'))});
+  await page.waitForFunction(()=>document.querySelectorAll('.dt-match-tick i').length===8);
+  await tick.hover();await tip.waitFor();await shot('overview');
+  await page.locator('.dt-suggestion b').first().waitFor();
+  await page.setViewportSize({width:940,height:700});
+  await tick.hover();await tip.waitFor();
+  await page.locator('.dt-scroll').evaluate(el=>{el.scrollTop+=25});
+  await page.waitForFunction(()=>Math.abs(document.querySelector('.dt-match-panel').getBoundingClientRect().top-document.querySelector('.dt-scroll').getBoundingClientRect().top)<2);
+  await shot('narrow');
+  await page.setViewportSize({width:1120,height:720});
+  evidence.splice(0,evidence.length,{...evidence[0],seconds:600,visionClues:[part('aaaaa'),part('bbbbb'),{}]});
+  if(process.env.JOURNAL_BROWSER==="webkit")await page.waitForLoadState("networkidle");
+  await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.locator('#auto-entry').click();
+  await page.locator('#dt-visible-hours').evaluate(el=>{el.value='4';el.dispatchEvent(new Event('change'))});
+  await page.locator('.dt-suggestion.is-group').first().hover();
+  await preview.waitFor();
+  assert.match(await preview.innerText(),/可计入 10 分钟/);
+  assert.equal(await preview.locator('[data-group-adopt]:visible').count(),2);
+  await shot('combo');
+  const quarter=await page.locator('.dt-suggestion.is-group').first().boundingBox();
+  await preview.locator('[data-group-adopt]:visible').first().click();
+  const allocation=page.locator('.dt-allocation.dt-precise');
+  await allocation.waitFor();
+  await page.waitForFunction(()=>document.querySelector('#dt-inline-save').textContent.includes('已保存'));
+  assert(Math.abs((await allocation.boundingBox()).height-quarter.height)<3);
+  assert.match(await page.locator('#dt-selected-total').innerText(),/^5 *分/);
+  assert.equal(await page.locator('.dt-remainder>span').isVisible(),false);
+  await shot('partial');
+  assert(await preview.isVisible());
+  assert.equal(await preview.locator('[data-group-adopt]:disabled').innerText(),'✓');
+  assert.equal(await allocation.locator('time').isVisible(),false);
+  if(process.env.JOURNAL_BROWSER==='webkit'){
+   await page.mouse.move(0,0);
+   await preview.waitFor({state:'hidden'});
+   await allocation.hover();
+   await preview.waitFor();
+   assert.equal(await preview.locator('[data-group-adopt]:enabled').count(),1);
+  }
+  await preview.locator('[data-group-adopt]:enabled').click();
+  await page.waitForFunction(()=>document.querySelectorAll('.dt-block-row').length===2&&document.querySelector('#dt-inline-save').textContent.includes('已保存'));
+  assert.equal(await allocation.count(),1);
+  assert.match(await page.locator('#dt-selected-total').innerText(),/^10 *分/);
+  await allocation.hover();await shot('combined');
+  await page.mouse.move(0,0);
+  evidence.splice(0,evidence.length,
+   {...evidence[0],app:'ChatGPT',seconds:300,visionClues:[part('aaaaa'),{},{}]},
+   {...evidence[0],app:'VSCode',id:'app/second',seconds:600,visionClues:[part('aaaaa'),part('aaaaa'),{}]});
+  if(process.env.JOURNAL_BROWSER==='webkit')await page.waitForLoadState('networkidle');
+  await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.locator('#auto-entry').click();
+  await ticks.first().hover({position:{x:4,y:5}});
+  await tip.locator('.is-current.with-lanes').waitFor({timeout:4500});
+  await page.waitForTimeout(220);
+  await shot('parallel-apps');
+  const short=await bars.first().boundingBox(),long=await bars.last().boundingBox();
+  assert.equal(short.y,long.y);
+  assert.equal(long.height,short.height*2);
+  assert.deepEqual(errors,[]);
+  console.log('PASS grouped project rail, missing minutes, light/dark, keyboard and overview');
+ }finally{if(browser)await browser.close();if(server.exitCode===null){server.kill();await new Promise(r=>server.once('exit',r))}fs.rmSync(dir,{recursive:true,force:true})}
+})().catch(e=>{console.error(e);process.exit(1)});

@@ -1,0 +1,31 @@
+.slash-picker.work-suggest{width:min(272px,96vw)}
+.slash-picker header small{font-size:11px;color:var(--muted)}
+.slash-picker .work-results :is(b,svg){width:17px;height:17px;flex:none;display:grid;place-items:center;color:var(--green);font:600 11px/17px system-ui}
+.slash-picker .work-results :is(span,small){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slash-picker .work-results button{gap:9px;min-height:29px}
+.slash-picker .work-results button:hover:not(.selected){background:transparent;color:var(--ink)}
+.markdown-live .ProseMirror a[href^="#journal-note/"]{cursor:pointer;color:var(--green);text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--green) 38%,transparent);text-underline-offset:3px}
+
+#quick-find{width:min(580px,94vw);max-height:80vh;padding:10px;border-radius:16px;background:var(--panel);color:var(--ink);border:1px solid var(--line);margin:12vh auto auto}
+#quick-find[open]{display:flex;flex-direction:column;gap:6px}
+#quick-find header,#quick-find nav,#quick-find footer,#quick-find .find-row{display:flex;align-items:center;gap:8px}
+#quick-find svg{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none;width:17px;height:17px;color:var(--green)}
+#quick-find header{padding:3px 4px 3px 10px;background:var(--editor-bg);border-radius:8px}
+#quick-find input{flex:1;min-width:0;background:transparent;border:0;box-shadow:none;outline:none;padding:6px 0;font:inherit;font-size:14px}
+#quick-find button{padding:4px 8px;min-height:26px;border:none;background:none;box-shadow:none;font-size:12px;border-radius:6px;color:var(--muted)}
+#quick-find nav{gap:3px;flex-wrap:wrap}
+#quick-find button:hover,#quick-find [aria-pressed=true],#quick-find [aria-selected=true]{background:color-mix(in srgb,var(--green) 10%,transparent);color:var(--green)}
+#quick-find button:focus-visible,#quick-find header:focus-within{outline:1px solid color-mix(in srgb,var(--green) 50%,transparent)}
+#quick-find #find-list{overflow:auto;min-height:0;max-height:50vh;overscroll-behavior:contain}
+#quick-find .find-row{padding:8px 10px;gap:10px;border-radius:8px;cursor:pointer;font-size:13px}
+#quick-find .find-row>div{flex:1;min-width:0}
+#quick-find small,#quick-find strong,#quick-find nav span{display:block;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#quick-find small,#quick-find nav span,#quick-find footer,#quick-find p{font-size:11px;color:var(--muted)}
+#quick-find .find-row>small{max-width:34%;font-variant-numeric:tabular-nums}
+#quick-find .find-row button{color:var(--green);font-size:11px;flex:none}
+#quick-find footer{justify-content:space-between;padding:4px 8px 0}
+#quick-find .find-more,#quick-find p{display:block;margin:10px auto;text-align:center}
+.markdown-live .ProseMirror a[href^="#journal-mark/"]{font-size:.9em;font-weight:600;line-height:0;padding:.06em .35em;border-radius:.35em;background:color-mix(in srgb,var(--green) 10%,transparent);color:var(--green);text-decoration:none}
+.journal-note-tip{pointer-events:none;position:fixed;inset:auto;margin:0;box-sizing:border-box;width:min(310px,92vw);border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel);color:var(--ink);font-size:12px;line-height:1.6;box-shadow:0 8px 28px #0002;overflow-wrap:anywhere}
+.journal-note-tip strong{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--green)}
+.journal-note-tip span{margin-top:4px;white-space:pre-line;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}

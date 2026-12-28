@@ -52,6 +52,15 @@ export function applicationRuns(activities,start,end){
   current.end=slot.at+15;
   const seconds=apps.reduce((n,a)=>n+a.seconds,0),total=slot.apps.reduce((n,a)=>n+a.seconds,0),denominator=Math.max(900,total),before=columns.slice(0,lane).reduce((n,_,index)=>n+shownApps(slot,index).reduce((sum,a)=>sum+a.seconds,0),0);
   current.seconds+=seconds;current.slots.push({at:slot.at,seconds,left:before/denominator*100,width:seconds/denominator*100});
+  // Keep the marker and the evidence attached to the exact quarter, even in a long run.
+  const vision=apps.flatMap(a=>a.items.filter(item=>item.projectId&&item.basis?.vision>0)
+   .map(item=>({projectId:item.projectId,seconds:Math.min(item.basis.vision,item.seconds??a.seconds)})));
+  const quarter=current.slots.at(-1);
+  if(vision.length)quarter.vision=vision;
+  // Five-minute observations are local display detail, never active seconds.
+  const clues=apps.flatMap(a=>a.items.flatMap(item=>(item.visionClues||[]).flatMap((clue,i)=>
+   clue.count>0?[{...clue,app:a.app,at:slot.at+i*5}]:[])));
+  if(clues.length)quarter.clues=clues.sort((a,b)=>a.at-b.at);
   for(const a of apps)current.apps.set(a.app,(current.apps.get(a.app)||0)+a.seconds);
  }});
  return {columns,runs};

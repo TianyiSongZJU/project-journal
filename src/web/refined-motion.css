@@ -1,0 +1,40 @@
+/* Native drag keeps the actual hit targets in place. Indicate the insertion edge. */
+#work-links .wl-row.motion-drag{opacity:.44;background:var(--wl-soft)}
+#work-links .wl-row.wl-drop{box-shadow:inset 0 2px var(--green)}
+#work-links .motion-drag~.wl-row.wl-drop{box-shadow:inset 0 -2px var(--green)}
+
+@media(prefers-reduced-motion:no-preference){
+ /* Use the same entry curve as the checklist menu. Keep the calendar's dimensions
+    unchanged because its placement code measures it immediately after opening. */
+ :is(.sidebar-more,#review-more,#project-filter,#project-sort-menu,.project-status-menu)[open]>
+ :is(.sidebar-menu,.more-popover,.filter-popover,.project-sort-popover,.project-status-options),
+ .project-picker-menu[popover]:popover-open,#work-links .wl-menu,
+ .month-view .review-analytics>.fold-panel[open]>.fold-content{
+  transform-origin:right top;animation:journal-reveal 145ms var(--motion-settle)
+ }
+ .project-picker-menu[popover]:popover-open,details.project-status-menu[open]>.project-status-options{transform-origin:left top}
+ .month-view .review-analytics>.fold-panel[open]>.fold-content{transform-origin:left bottom}
+ .checklist-menu-popover:popover-open{transform-origin:right top}
+ .shared-calendar:popover-open{animation:calendar-appear 130ms ease-out}
+ @keyframes calendar-appear{from{opacity:0}to{opacity:1}}
+
+ /* The native disclosure state, focus and rapid reversals stay browser-owned. */
+ @supports selector(details::details-content) and (transition-behavior:allow-discrete){
+  :is(#page-projects,#page-review:not(.month-view)) .fold-panel::details-content{
+   display:grid;grid-template-rows:minmax(0,0fr);overflow:clip;opacity:0;
+   transition:grid-template-rows 200ms var(--motion-settle),opacity 140ms ease-out,content-visibility 200ms allow-discrete
+  }
+  :is(#page-projects,#page-review:not(.month-view)) .fold-panel[open]::details-content{grid-template-rows:minmax(0,1fr);opacity:1}
+ }
+
+ :is(#deadline-done,[data-deadline-check],.weekly-goal input[type=checkbox]):enabled{
+  transition:background-color 115ms ease-out,border-color 115ms ease-out,scale 140ms var(--motion-settle)
+ }
+ :is(#deadline-done,[data-deadline-check],.weekly-goal input[type=checkbox]):enabled:active{scale:.89}
+ .just-checked>input:checked::after,input.motion-check:checked::after{animation:check-reveal 160ms ease-out}
+ .deadline-surface.just-checked .completed-text,.weekly-goal.is-done .motion-check~input[type=text]{animation:task-finish 220ms ease-out}
+ .distribution-row[style*="--rank-shift"]{animation:rank-settle 195ms var(--motion-settle)}
+ @keyframes rank-settle{from{translate:0 var(--rank-shift)}to{translate:0 0}}
+ .calendar-surface :is(.heat-day,.month-day-wrap){transition:background-color 150ms ease-out}
+ #work-links .wl-row{transition:opacity 115ms ease-out,background-color 115ms ease-out}
+}

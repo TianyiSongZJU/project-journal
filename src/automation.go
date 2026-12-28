@@ -156,6 +156,7 @@ type AutoStats struct {
 	TitleAccess     bool   `json:"titleAccess"`
 }
 type AutoCollector struct {
+	vision       visionManager
 	mu           sync.Mutex
 	store        *Store
 	home         string
@@ -337,7 +338,7 @@ func matchBinding(path string, c AutoConfig) *AutoBinding {
 func (a *AutoCollector) saveConfig(c AutoConfig, base string) error {
 	c = autoRules(c)
 	for key := range c.SuggestionRules {
-		if key != "document" && key != "filename" && key != "folder" && key != "files" && key != "gap" && key != "ignoreBulk" {
+		if key != "document" && key != "filename" && key != "folder" && key != "vision" && key != "files" && key != "gap" && key != "ignoreBulk" {
 			return errors.New("未知的建议区间规则")
 		}
 	}
@@ -730,6 +731,7 @@ func (a *AutoCollector) flush() error {
 	return nil
 }
 func (a *AutoCollector) close() {
+	a.vision.stop()
 	a.mu.Lock()
 	a.closed = true
 	if a.stopMonitor != nil {
@@ -747,48 +749,10 @@ func (a *AutoCollector) matchActivity(v AutoActivity, c AutoConfig) string {
 	return pid
 }
 func (a *AutoCollector) matchActivityEvidence(v AutoActivity, c AutoConfig) (string, string) {
-	if v.Document != "" {
-		if b := matchBinding(v.Document, c); b != nil {
-			return b.ProjectID, "document"
-		}
-	}
-	hay := strings.ToLower(v.Title)
-	// A known document filename can identify its project without reading the document.
-	matched := map[string]bool{}
-	for key := range a.log.Index {
-		name := strings.ToLower(filepath.Base(key))
-		stem := strings.TrimSuffix(name, filepath.Ext(name))
-		if len([]rune(stem)) < 3 || !strings.Contains(hay, stem) {
-			continue
-		}
-		for _, b := range c.Bindings {
-			if strings.HasPrefix(key, b.ProjectID+"/") && under(strings.TrimPrefix(key, b.ProjectID+"/"), b.Path) {
-				file := strings.TrimPrefix(key, b.ProjectID+"/")
-				if info, err := os.Stat(file); err == nil && info.Mode().IsRegular() {
-					matched[b.ProjectID] = true
-				}
-			}
-		}
-	}
-	if len(matched) == 1 {
-		for id := range matched {
-			return id, "filename"
-		}
-	}
-	if len(matched) > 1 {
-		return "", ""
-	}
-	var pid string
-	for _, b := range c.Bindings {
-		name := strings.ToLower(filepath.Base(b.Path))
-		if len([]rune(name)) >= 3 && strings.Contains(hay, name) {
-			if pid != "" && pid != b.ProjectID {
-				return "", ""
-			}
-			pid = b.ProjectID
-		}
-	}
-	return pid, "folder"
+	// Titles and document paths are available on some systems, but they are
+	// incomplete and ambiguous in practice. Keep this method for compatibility
+	// with old callers while ensuring new activity never relies on them.
+	return "", ""
 }
 func (a *AutoCollector) ingestActivity(v AutoActivity) {
 	c, _ := a.configSnapshot()
@@ -832,11 +796,12 @@ func (a *AutoCollector) ingestActivity(v AutoActivity) {
 	if app == "" || app == "Finder" || strings.EqualFold(app, "explorer.exe") {
 		return
 	}
+	// Foreground window titles and document paths are not reliable enough to
+	// identify a project. Attribution comes from background file changes or
+	// the separate, opt-in visual evidence path.
 	var pid, basis string
 	if strings.Contains(app, "项目手记") || strings.EqualFold(app, "ProjectJournal") || strings.EqualFold(app, "ProjectJournal.exe") {
 		app = "项目手记"
-	} else {
-		pid, basis = a.matchActivityEvidence(*prev, c)
 	}
 	end := start.Add(time.Duration(elapsed * float64(time.Second)))
 	for start.Before(end) {

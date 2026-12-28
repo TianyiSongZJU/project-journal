@@ -28,7 +28,11 @@ html body button.work-trigger>svg{width:18px;height:18px;stroke-width:1.25}
 #work-links header strong {display:flex;align-items:center;gap:6px;margin-left:4px;font-size:inherit;white-space:nowrap;font-weight:600;color:var(--green)}
 #work-links header.wl-heading button.ui-action[data-action=close]{color:var(--green)}
 #work-links header.wl-heading button.ui-action[data-action=search]{margin-left:auto}
-#work-links .wl-inline-search~.checklist-menu{margin-left:0}
+#work-links header.wl-heading strong+button[data-action=recent]{margin-left:auto}
+#work-links header.wl-heading button[data-action=recent][aria-pressed=true]{
+ color:var(--green);background:color-mix(in srgb,var(--green) 14%,var(--panel))!important
+}
+#work-links.wl-quick .wl-heading:has(.wl-inline-search:not([hidden])) strong{display:none}
 #work-links header input.wl-inline-search[type=search]{flex:1;min-width:0;width:0;min-height:28px;height:28px;padding:0 7px;border:0;border-radius:7px;background:var(--wl-soft);font-size:11px}
 #work-links header .wl-inline-search[hidden]{display:none}
 #work-links.wl-quick header.wl-heading {padding-inline:3px 2px;padding-bottom:8px}
@@ -48,7 +52,7 @@ html body button.work-trigger>svg{width:18px;height:18px;stroke-width:1.25}
 :is(#work-links,#work-editor) svg{display:block;width:17px;height:17px;flex:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;fill:none}
 :is(#work-links,#work-editor) input:not([type=checkbox]),#work-editor textarea{min-width:0;flex:1;font-size:12px;min-height:32px;padding:6px 9px}
 #work-editor textarea{resize:vertical;min-height:68px;max-height:26vh;line-height:1.6;font-family:inherit}
-#work-links .checklist-menu{margin:0 0 0 auto}
+#work-links .checklist-menu{margin:0}
 #work-links button[data-action=close]:last-child:not(.checklist-menu ~ *){margin-left:auto}
 #work-links .wl-filtered summary{color:var(--green);background:var(--wl-hover)!important}
 #work-links .wl-filtered summary::after{display:block!important;content:""!important;position:absolute;right:1px;top:1px;width:4px;height:4px;background:currentColor;border-radius:50%}
@@ -111,8 +115,6 @@ html body button.work-trigger>svg{width:18px;height:18px;stroke-width:1.25}
 #work-links .checklist-menu .checklist-option-toggles{display:flex!important;flex-wrap:wrap;justify-content:flex-end;width:146px!important}
 #work-links .checklist-menu .checklist-option-toggles>button{width:auto!important;padding:0 6px!important;height:28px!important;min-height:28px!important}
 #work-links .checklist-option-toggles>button:is([data-kind=chat],[data-kind=code]){min-width:65px}
-#work-links .checklist-menu .checklist-option-segments{padding:0;gap:3px}
-#work-links .checklist-menu .checklist-option-segments>button{height:28px!important;min-height:28px!important}
 #work-links .checklist-option-section[data-menu-section=notes]{border-top:1px solid var(--line);padding-top:10px;margin-top:4px}
 
 .ProseMirror .work-mention{display:inline-flex;align-items:center;gap:4px;max-width:min(100%,26em);vertical-align:-.15em;height:1.25em;padding:0 .42em;margin:0 .1em;border-radius:5px;color:var(--green);background:color-mix(in srgb,var(--green) 10%,var(--panel));font:500 .88em/1.2 system-ui;cursor:pointer}
@@ -130,3 +132,28 @@ html body button.work-trigger>svg{width:18px;height:18px;stroke-width:1.25}
 .work-results{position:relative;overflow:auto;overscroll-behavior:contain;color:var(--muted)}
 .work-results button{width:100%}
 .work-results small{margin-left:auto;max-width:42%;color:var(--muted);font-size:11px}
+
+/* Use the same small surface in new and existing work entries. */
+#work-editor form{position:relative}
+#work-editor form header{gap:9px}
+#work-editor button.wl-icon-choice,#work-editor #wl-icons button{
+ display:grid;place-items:center;width:32px;height:32px;padding:0;border-radius:8px;color:var(--green);
+ font:500 11px/1 system-ui
+}
+#work-editor button.wl-icon-choice{
+ flex:none;background:var(--wl-hover);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--green) 13%,transparent)
+}
+#work-editor :is(.wl-icon-choice,#wl-icons) svg{width:19px;height:19px;stroke-width:1.5}
+#work-editor #wl-icons:not([hidden]){
+ position:absolute;inset:37px auto auto -5px;z-index:2;display:grid;grid-template-columns:repeat(4,30px);
+ gap:3px;padding:7px 7px 4px;border-radius:12px;background:var(--panel);border:1px solid var(--line);
+ box-shadow:0 3px 9px #0001,0 10px 24px #0002;transform-origin:18px 0
+}
+#work-editor #wl-icons small{grid-column:1/-1;text-align:center;line-height:21px}
+#work-editor #wl-icons button{color:var(--ink);width:30px;height:30px}
+#work-editor #wl-icons button:hover{background:var(--wl-hover);color:var(--green)}
+#work-editor #wl-icons button[aria-pressed=true],#work-editor .wl-icon-choice[aria-expanded=true]{
+ background:color-mix(in srgb,var(--green) 15%,var(--panel));color:var(--green)
+}
+#work-editor #wl-icons button:focus-visible{outline:1px solid var(--green);outline-offset:-1px}
+#work-editor #wl-icons button:focus:not(:focus-visible){outline:none}

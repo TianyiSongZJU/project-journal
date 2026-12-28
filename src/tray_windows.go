@@ -121,9 +121,17 @@ func runWindow(address string) {
 				currentAuto.mu.Unlock()
 				stats = effectiveAutoStats(c, stats)
 				status := "● " + stats.Status
-				if stats.Status == "监听中" {
+				if stats.Status == "待绑定资料夹" && c.Enabled && c.Activity {
+					status = "● 前台时长"
+					if extra := currentAuto.visionStatus(); extra != "" {
+						status += " · " + extra
+					}
+				} else if stats.Status == "监听中" {
 					if c.Activity {
 						status += " · 文件＋时长辅助"
+						if extra := currentAuto.visionStatus(); extra != "" {
+							status += " · " + extra
+						}
 					} else {
 						status += " · 仅文件活动"
 					}

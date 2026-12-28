@@ -814,12 +814,19 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
  }
  func updateTrackingMenu(_ state:[String:Any]){
   let enabled=state["enabled"]as?Bool ?? false,activity=state["activityEnabled"]as?Bool ?? false,status=state["status"]as?String ?? "正在读取"
-  let listening=status=="监听中",paused=status=="已暂停",title="自动记录"
-  let detail=listening ? (activity ? "文件与时长":"仅文件"):paused ? "已暂停":status
-  menuTrackingInfo?.toolTip=listening ? (activity ? "记录文件活动，并辅助回忆投入时长":"仅记录文件活动"):status
+  let activityOnly=enabled && activity && status=="待绑定资料夹"
+  let listening=status=="监听中" || activityOnly,paused=status=="已暂停",title="自动记录"
+  var visual=observer?.visionStatus ?? ""
+  if !visual.isEmpty {
+   if !AXIsProcessTrusted(){visual="待授权辅助功能"}
+   else if !CGPreflightScreenCaptureAccess(){visual="待授权屏幕录制"}
+  }
+  let base=activityOnly ? "前台时长":"文件与时长"
+  let detail=listening ? (activity ? (visual.isEmpty ? base:base+" · "+visual):"仅文件"):paused ? "已暂停":status
+  menuTrackingInfo?.toolTip=detail
   menuTrackingInfo?.update(title:title,detail:detail,symbol:listening ? "record.circle":paused ? "pause.circle":"exclamationmark.circle",color:listening ? journalMenuGreen:paused ? .secondaryLabelColor:.systemOrange)
   trackingToggleItem?.image=journalMenuSymbol(enabled ? "pause.circle":"play.circle");trackingToggleItem?.title=enabled ? "暂停自动记录":"继续自动记录";trackingToggleItem?.isEnabled = enabled || activity || status != "待绑定资料夹";trackingToggleItem?.state = .off
-  menuTrackingInfo?.toggleSymbol=enabled ? "pause":"play";menuTrackingInfo?.control.toolTip=(enabled ? "暂停自动记录":"继续自动记录")+(listening ? (activity ? " · 文件与时长":" · 仅文件"):"");menuTrackingInfo?.control.setAccessibilityLabel(enabled ? "暂停自动记录":"继续自动记录");menuTrackingInfo?.control.isEnabled=trackingToggleItem?.isEnabled ?? false;menuTrackingInfo?.isEmphasized=listening;menuTrackingInfo?.control.contentTintColor=listening ? journalMenuGreen:journalMenuMuted;menuTrackingInfo?.needsDisplay=true
+  menuTrackingInfo?.toggleSymbol=enabled ? "pause":"play";menuTrackingInfo?.control.toolTip=(enabled ? "暂停自动记录":"继续自动记录")+(listening ? " · "+detail:"");menuTrackingInfo?.control.setAccessibilityLabel(enabled ? "暂停自动记录":"继续自动记录");menuTrackingInfo?.control.isEnabled=trackingToggleItem?.isEnabled ?? false;menuTrackingInfo?.isEmphasized=listening;menuTrackingInfo?.control.contentTintColor=listening ? journalMenuGreen:journalMenuMuted;menuTrackingInfo?.needsDisplay=true
  }
 
  func menuWillOpen(_ menu:NSMenu){observer?.reload();refreshDaySummary()}
@@ -955,6 +962,28 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
    guard let hidden=body["hiddenClients"] as? [String],hidden.count<=128,hidden.allSatisfy({$0.count<=256}) else{reply(["ok":false,"error":"客户端选择无效，请重新选择"]);return}
    UserDefaults.standard.set(hidden,forKey:"JournalHiddenClients");reply(["ok":true])
   }
+  else if action=="visionApp",message.frameInfo.isMainFrame,message.webView === webView {
+    let picker=NSOpenPanel()
+    picker.allowedContentTypes=[.applicationBundle]
+    picker.canChooseFiles=true
+    picker.canChooseDirectories=false
+    picker.directoryURL=URL(fileURLWithPath:"/Applications")
+    picker.beginSheetModal(for:window){result in
+     guard result == .OK,let selected=picker.url,let id=Bundle(url:selected)?.bundleIdentifier else{reply([:]);return}
+     reply(["bundle":id,"name":selected.deletingPathExtension().lastPathComponent])
+    }
+  }
+  else if action=="visionPermission", message.frameInfo.isMainFrame, message.webView === webView, let observer=observer,
+          message.frameInfo.securityOrigin.host=="127.0.0.1", message.frameInfo.securityOrigin.port==observer.server.port {
+   if #available(macOS 14.0, *) {
+    let check = body["check"] as? String ?? "status"
+    if check=="accessibility" && !AXIsProcessTrusted(){observer.requestTitlePermission()}
+    let granted = CGPreflightScreenCaptureAccess() || (check=="screen" && CGRequestScreenCaptureAccess())
+    observer.vision.reportPermission(granted)
+    if check=="screen", !granted, let url = URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {NSWorkspace.shared.open(url)}
+    reply(["ok":true,"granted":granted,"accessibility":AXIsProcessTrusted(),"supported":true])
+   } else { reply(["ok":false,"granted":false,"supported":false]) }
+  }
   else if action=="titlePermission"{observer?.requestTitlePermission();reply(["ok":true])}
  }
  @objc func undoJournal(){stepJournal(-1)}
@@ -1004,7 +1033,16 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
  func webViewDidClose(_ webView:WKWebView){NSApp.terminate(nil)}
  func webView(_ webView:WKWebView,decidePolicyFor navigationAction:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){guard let url=navigationAction.request.url else{decisionHandler(.cancel);return};if navigationAction.shouldPerformDownload{decisionHandler(.download);return};if url.host=="127.0.0.1"||url.scheme=="about"||url.scheme=="blob"{decisionHandler(.allow)}else{decisionHandler(.cancel)}}
  func webView(_ webView:WKWebView,navigationAction:WKNavigationAction,didBecome download:WKDownload){download.delegate=self}
- func webView(_ webView:WKWebView,runOpenPanelWith parameters:WKOpenPanelParameters,initiatedByFrame frame:WKFrameInfo,completionHandler:@escaping([URL]?)->Void){let panel=NSOpenPanel();panel.canChooseDirectories=false;panel.allowsMultipleSelection=false;panel.allowedContentTypes=[.json];panel.beginSheetModal(for:window){ response in completionHandler(response == .OK ? panel.urls:nil)}}
+ func webView(_ webView:WKWebView,runOpenPanelWith parameters:WKOpenPanelParameters,initiatedByFrame frame:WKFrameInfo,completionHandler:@escaping([URL]?)->Void){
+  webView.evaluateJavaScript("document.querySelector('#vision-test input[type=file]')?.dataset.choosing === 'yes'"){[weak self] value,_ in
+   guard let window=self?.window else{completionHandler(nil);return}
+   let panel=NSOpenPanel()
+   panel.canChooseDirectories=false
+   panel.allowsMultipleSelection=false
+   panel.allowedContentTypes=(value as? Bool)==true ? [.jpeg,.png,.webP]:[.json]
+   panel.beginSheetModal(for:window){ response in completionHandler(response == .OK ? panel.urls:nil)}
+  }
+ }
  func download(_ download:WKDownload,decideDestinationUsing response:URLResponse,suggestedFilename:String,completionHandler:@escaping(URL?)->Void){let panel=NSSavePanel();panel.nameFieldStringValue=suggestedFilename;panel.allowedContentTypes=[.json];panel.beginSheetModal(for:window){ reply in completionHandler(reply == .OK ? panel.url:nil)}}
 }
 @main struct JournalMain { static func main(){

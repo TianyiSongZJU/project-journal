@@ -80,6 +80,15 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await sidebar.locator('[data-select-project="x1"]').click();
   const firstId=()=>sidebar.locator('[data-select-project]').first().getAttribute('data-select-project');
   assert.equal(await firstId(),'b');
+  // Changing only project status must preserve recency in both directions.
+  for(const done of [true,false]){
+   await page.click('#complete-project');
+   await page.click('[data-project-completed="'+done+'"]');
+   await page.waitForFunction(done=>document.querySelector('#complete-project').dataset.completed===String(done),done);
+   const saved=await page.evaluate(async()=>(await(await fetch('/api/state')).json()).state.projects.find(p=>p.id==='x1'));
+   assert.equal(saved.completed,done);assert.ok(!saved.updatedAt);
+   assert.equal(await firstId(),'b');
+  }
   await page.locator('#project-detail .markdown-source-toggle').click();
   await page.locator('#project-note').fill('Edited project note');
   assert(await page.evaluate(()=>window.journalFlush()));

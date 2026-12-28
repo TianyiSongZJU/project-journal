@@ -1,3 +1,11 @@
+import {setupVision} from './vision-settings.js';
+import {setupNoteVersions} from './note-versions.js';
+import "./refined-motion.js";
+import {setupQuickFind,locateNote} from './quick-find.js';
+import {setupSlash} from './slash.js';
+import {setupComfort} from './comfort.js';
+import {setupMcpSettings} from './mcp-settings.js';
+let mcpSettings;
 import {setupScrollbars} from './scrollbars.js';
 import {createNavigation} from './navigation.js';
 import {setupOutlineIndex} from './outline-index.js';
@@ -63,12 +71,29 @@ let autoSaveTimer=null,flushPromise=null,inspectorEditVersion=0,recordEditVersio
 let projectDeadlineShowDone=false,inspectorDeadlineShowDone=false;
 let inspectorDate=today,inspectorProject=null,inspectorTab='daily',inspectorDirty=false,sortMode=false;
 const clone=s=>structuredClone(s),uid=()=>crypto.randomUUID(),project=id=>state.projects.find(p=>p.id===id),estimates=()=>state.settings.estimates;
+// Only undo this exact deletion. Never roll a newer edit back with it.
+function deletionToast(message){
+ const saved=revision,cursor=state.history?.cursor;
+ toast(message);
+ if(!cursor)return;
+ const undo=document.createElement('button');
+ undo.type='button';undo.textContent='撤销';
+ undo.onclick=async()=>{
+  undo.disabled=true;
+  if(!await flushDrafts()||(automationUI&&!await automationUI.flush()))return;
+  if(saved!==revision||state.history?.cursor!==cursor||saving||conflict){
+   toast('之后已有新的修改，请在操作历史中查看');return;
+  }
+  await restoreVersion(cursor-1);
+ };
+ $('#toast').append(undo);
+}
 function toast(message,error=false){$('#toast').textContent=message;$('#toast').classList.toggle('error',error);$('#toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').hidden=true,error?12000:3500)}
 async function confirmAction(title,message,html=null){const d=$('#confirm-dialog');$('#confirm-title').textContent=title;$('#confirm-message').textContent=message;if(html)$('#confirm-message').innerHTML=html;d.returnValue='cancel';d.showModal();return new Promise(resolve=>d.addEventListener('close',()=>resolve(d.returnValue==='ok'),{once:true}))}
 function download(data,name){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 function exportData(){const snapshot=clone(state);if(inspectorDirty)writeInspector(snapshot);if(noteDirty&&$('#project-note')){const p=snapshot.projects.find(p=>p.id===currentProject);if(p)p.note=$('#project-note').value}weeklyUI.writeDraft(snapshot);if(recordDirty&&$('#record-dialog').open){const projectId=$('#record-project').value,date=$('#record-date').value,kind=$('#record-kind').value,hours=kind==='hours'?Number($('#record-hours').value):0;if(date&&Number.isFinite(hours)&&hours>=0&&hours<=24){writeDaily(snapshot,projectId,date,kind,hours,$('#record-note').value)}}download(snapshot,`项目手记-${today}.json`)}
 async function load(){const res=await fetch('/api/state');if(!res.ok)throw Error((await res.json()).error||'读取失败');const data=await res.json();state=data.state;inspectorDirty=false;state.projects??=[];state.projects.forEach(p=>p.deadlines??=[]);state.entries??=[];state.settings.estimates??={};revision=data.revision;dataPath=data.dataPath;syncCopies=data.syncCopies||[];conflict=false;renderSyncCopies();$('#save-status').textContent='已保存到本地';$('#save-status').classList.remove('error');if(migrateProjectColors(state)){$('#save-status').textContent='正在更新主题色…';const migration=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,state:{...state,history:undefined}})}),updated=await migration.json();if(!migration.ok)throw Error(updated.error||'主题色更新失败，请重新载入');revision=updated.revision;state.history=updated.history;$('#save-status').textContent='已保存到本地'}if(!currentProject||!project(currentProject))currentProject=state.projects.find(p=>!p.completed)?.id||state.projects[0]?.id||null;filterIds=new Set([...filterIds].filter(id=>project(id)));renderAll()}
-async function commit(next,noteEdit){try{refreshTimeTotals(next)}catch(e){toast(e.message,true);return false}const stamp=new Date().toISOString();for(const p of next.projects){const old=state.projects.find(x=>x.id===p.id);if(!old){p.createdAt||=stamp;p.updatedAt||=stamp}else if(JSON.stringify({...p,updatedAt:''})!==JSON.stringify({...old,updatedAt:''})||JSON.stringify(next.entries.filter(e=>e.projectId===p.id))!==JSON.stringify(state.entries.filter(e=>e.projectId===p.id)))p.updatedAt=stamp;}if(saving){toast('正在保存，请稍候再操作。',true);return false}if(conflict){toast('数据已更新，请先导出未保存内容，再重新载入。',true);return false}saving=true;$('#save-status').textContent='正在保存…';try{const res=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,state:{...next,history:undefined},noteEdit})});const data=await res.json();if(!res.ok){if(res.status===409){conflict=true;state=next;$('#save-status').classList.add('error');showConflict()}throw Error(data.error||'保存失败')}state=next;state.history=data.history;revision=data.revision;$('#save-status').textContent='已保存到本地';$('#save-status').classList.remove('error');renderAll();window.webkit?.messageHandlers?.journalNative?.postMessage({action:'refreshDaySummary'});return true}catch(e){$('#save-status').textContent=conflict?'同步数据有更新':'保存失败，请重试';$('#save-status').classList.add('error');toast(e.message,true);return false}finally{saving=false;renderHistory()}}
+async function commit(next,noteEdit){try{refreshTimeTotals(next)}catch(e){toast(e.message,true);return false}const stamp=new Date().toISOString();for(const p of next.projects){const old=state.projects.find(x=>x.id===p.id);if(!old){p.createdAt||=stamp;p.updatedAt||=stamp}else if(JSON.stringify({...p,updatedAt:undefined,completed:undefined})!==JSON.stringify({...old,updatedAt:undefined,completed:undefined})||JSON.stringify(next.entries.filter(e=>e.projectId===p.id))!==JSON.stringify(state.entries.filter(e=>e.projectId===p.id)))p.updatedAt=stamp;}if(saving){toast('正在保存，请稍候再操作。',true);return false}if(conflict){toast('数据已更新，请先导出未保存内容，再重新载入。',true);return false}saving=true;$('#save-status').textContent='正在保存…';try{const res=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,state:{...next,history:undefined},noteEdit})});const data=await res.json();if(!res.ok){if(res.status===409){conflict=true;state=next;$('#save-status').classList.add('error');showConflict()}throw Error(data.error||'保存失败')}state=next;state.history=data.history;revision=data.revision;$('#save-status').textContent='已保存到本地';$('#save-status').classList.remove('error');renderAll();window.webkit?.messageHandlers?.journalNative?.postMessage({action:'refreshDaySummary'});return true}catch(e){$('#save-status').textContent=conflict?'同步数据有更新':'保存失败，请重试';$('#save-status').classList.add('error');toast(e.message,true);return false}finally{saving=false;renderHistory()}}
 function showConflict(){let banner=$('#conflict-banner');if(banner)return;banner=document.createElement('div');banner.id='conflict-banner';banner.className='error-banner';banner.textContent='磁盘数据已由其他页面或同步软件更新。当前修改尚未保存，请先导出，再重新载入核对。';const ex=document.createElement('button');ex.textContent='导出当前编辑内容';ex.onclick=exportData;const reload=document.createElement('button');reload.textContent='重新载入';reload.onclick=async()=>{if(await confirmAction('重新载入','请先导出当前编辑内容。重新载入将放弃未保存的修改。')){try{await load();banner.remove()}catch(e){toast(e.message,true)}}};banner.append(document.createElement('br'),ex,reload);$('main').prepend(banner)}
 function scopeEntries(){const start=mode==='year'?`${viewYear}-01-01`:`${viewMonth}-01`,end=mode==='year'?`${viewYear}-12-31`:dateKey(new Date(Number(viewMonth.slice(0,4)),Number(viewMonth.slice(5)),0));return state.entries.filter(e=>(!filterIds.size||filterIds.has(e.projectId))&&e.date>=start&&e.date<=end&&inCustomRange(e.date))}
 function inCustomRange(date){return(!$('#range-start').value||date>=$('#range-start').value)&&(!$('#range-end').value||date<=$('#range-end').value)}
@@ -523,7 +548,7 @@ function renderProjects(){rememberView();renderProjectList();const p=project(cur
  };
  paintRecords();
  $('#project-show-done-deadlines').onclick=e=>{e.preventDefault();e.stopPropagation();projectDeadlineShowDone=!projectDeadlineShowDone;uiPreferences.setFlag('projectDone',projectDeadlineShowDone);const b=e.currentTarget;b.setAttribute('aria-pressed',String(projectDeadlineShowDone));b.classList.toggle('active',projectDeadlineShowDone);applyProjectDeadlineFilters()};
- $('#project-note').oninput=()=>{noteDirty=true;noteEditVersion++;setNoteSaveStatus('保存中…');scheduleAutoSave()};$('#save-note').onclick=flushDrafts;$('#clear-project-note').onclick=()=>{$('#project-note').value='';$('#project-note').dispatchEvent(new Event('input',{bubbles:true}))};$('#project-folders').onclick=()=>automationUI?.openBindings(p.id);$('#edit-project').onclick=()=>openProject(p);$$('[data-project-completed]').forEach(button=>button.onclick=async()=>{const completed=button.dataset.projectCompleted==='true';button.closest('details').open=false;if(completed===!!p.completed||!await leaveDirtyNote())return;const next=clone(state);next.projects.find(x=>x.id===p.id).completed=completed;await commit(next)});$('#project-add-record').onclick=()=>openRecord(today,p.id);$('#new-deadline').onclick=e=>{e.preventDefault();openDeadline(p.id)};$$('[data-edit-entry]').forEach(b=>b.onclick=()=>openRecord(b.dataset.editEntry,p.id));$('#delete-project').onclick=async()=>{if(await confirmAction('删除项目',`将删除“${p.name}”及其 ${entries.length} 条每日记录和全部截止节点。删除前会自动备份。`)){const next=clone(state);next.projects=next.projects.filter(x=>x.id!==p.id);next.entries=next.entries.filter(e=>e.projectId!==p.id);for(const d of Object.values(next.timelineDays||{})){d.blocks=(d.blocks||[]).filter(b=>b.projectId!==p.id);d.applied=(d.applied||[]).filter(b=>b.projectId!==p.id)}noteDirty=false;currentProject=next.projects[0]?.id||null;filterIds.delete(p.id);await commit(next)}};setChecklistAvailability($('#project-show-done-deadlines'),p.deadlines.filter(d=>d.done&&priorityMatches(d,uiPreferences.deadlinePriority('project'))).length);setChecklistAvailability($('#project-deadline-priority'),p.deadlines.length);setChecklistToggle($('#project-show-done-deadlines'),{show:projectDeadlineShowDone,count:p.deadlines.filter(d=>d.done&&priorityMatches(d,uiPreferences.deadlinePriority('project'))).length});if(isDesktopHost())refineDesktopProject(p);mountChecklistMenu($('#project-deadline-panel>summary'),[$('#project-deadline-priority'),$('#project-show-done-deadlines'),$('#project-deadline-panel [data-show-cancelled-deadlines]')],{before:$('#new-deadline')?.parentElement===$('#project-deadline-panel>summary')?$('#new-deadline'):null});paintCancelledToggles();automationUI?.refreshFolderWarning()}
+ $('#project-note').oninput=()=>{noteDirty=true;noteEditVersion++;setNoteSaveStatus('保存中…');scheduleAutoSave()};$('#save-note').onclick=flushDrafts;$('#clear-project-note').onclick=()=>{$('#project-note').value='';$('#project-note').dispatchEvent(new Event('input',{bubbles:true}))};$('#project-folders').onclick=()=>automationUI?.openBindings(p.id);$('#edit-project').onclick=()=>openProject(p);$$('[data-project-completed]').forEach(button=>button.onclick=async()=>{const completed=button.dataset.projectCompleted==='true';button.closest('details').open=false;if(completed===!!p.completed||!await leaveDirtyNote())return;const next=clone(state);next.projects.find(x=>x.id===p.id).completed=completed;await commit(next)});$('#project-add-record').onclick=()=>openRecord(today,p.id);$('#new-deadline').onclick=e=>{e.preventDefault();openDeadline(p.id)};$$('[data-edit-entry]').forEach(b=>b.onclick=()=>openRecord(b.dataset.editEntry,p.id));$('#delete-project').onclick=async()=>{if(await confirmAction('删除项目',`将删除“${p.name}”及其 ${entries.length} 条每日记录和全部截止节点。删除前会自动备份。`)){const next=clone(state);next.projects=next.projects.filter(x=>x.id!==p.id);next.entries=next.entries.filter(e=>e.projectId!==p.id);for(const d of Object.values(next.timelineDays||{})){d.blocks=(d.blocks||[]).filter(b=>b.projectId!==p.id);d.applied=(d.applied||[]).filter(b=>b.projectId!==p.id)}noteDirty=false;currentProject=next.projects[0]?.id||null;filterIds.delete(p.id);if(await commit(next))deletionToast('已删除项目')}};setChecklistAvailability($('#project-show-done-deadlines'),p.deadlines.filter(d=>d.done&&priorityMatches(d,uiPreferences.deadlinePriority('project'))).length);setChecklistAvailability($('#project-deadline-priority'),p.deadlines.length);setChecklistToggle($('#project-show-done-deadlines'),{show:projectDeadlineShowDone,count:p.deadlines.filter(d=>d.done&&priorityMatches(d,uiPreferences.deadlinePriority('project'))).length});if(isDesktopHost())refineDesktopProject(p);mountChecklistMenu($('#project-deadline-panel>summary'),[$('#project-deadline-priority'),$('#project-show-done-deadlines'),$('#project-deadline-panel [data-show-cancelled-deadlines]')],{before:$('#new-deadline')?.parentElement===$('#project-deadline-panel>summary')?$('#new-deadline'):null});paintCancelledToggles();automationUI?.refreshFolderWarning()}
 async function saveNote(){const el=$('#project-note');if(!el||!noteDirty)return true;const version=noteEditVersion,next=clone(state);next.projects.find(p=>p.id===currentProject).note=el.value;const ok=await commit(next,{projectId:currentProject});if(ok&&version===noteEditVersion){noteDirty=false;renderProjectList();setNoteSaveStatus('已自动保存')}else if(!ok)setNoteSaveStatus('保存失败');return ok}
 async function leaveDirtyNote(){return flushDrafts()}
 function scheduleAutoSave(){clearTimeout(autoSaveTimer);autoSaveTimer=setTimeout(()=>flushDrafts({finishEditing:false}),700)}
@@ -531,7 +556,7 @@ async function flushDrafts({finishEditing=true}={}){for(const input of document.
 async function saveRecordDraft(){if(!recordDirty)return true;const pid=lastRecordProject,date=lastRecordDate,kind=$('#record-kind').value,hours=kind==='hours'?Number($('#record-hours').value):0;if(!pid||!date||!Number.isFinite(hours)||hours<0||hours>24){toast('小时需介于 0 至 24，填写有效值后会自动保存。',true);recordSaveStatus('尚未保存');return false}const version=recordEditVersion,next=clone(state);try{writeDaily(next,pid,date,kind,hours,$('#record-note').value)}catch(e){toast(e.message,true);recordSaveStatus('尚未保存');return false}const ok=await commit(next,{projectId:pid,date});if(ok&&version===recordEditVersion){recordDirty=false;renderProjectPicker('record',date);recordSaveStatus('已自动保存')}else if(!ok)recordSaveStatus('保存失败');return ok}
 async function closeRecord(){if(await flushDrafts()){$('#record-dialog').close();recordDirty=false}}
 
-function renderSettings(){appearanceUI.apply();applySurfaceHighlights();appAliasSettings.render();const f=$('#estimate-form');['tiny','short','medium','long','extended'].forEach((name,i)=>f.elements[name].value=estimates()[KINDS[i]]??'');$('#data-location').textContent='数据位置：'+dataPath}
+function renderSettings(){mcpSettings?.refreshProjects();appearanceUI.apply();applySurfaceHighlights();appAliasSettings.render();const f=$('#estimate-form');['tiny','short','medium','long','extended'].forEach((name,i)=>f.elements[name].value=estimates()[KINDS[i]]??'');$('#data-location').textContent='数据位置：'+dataPath}
 function renderAll(){refreshMentions();renderReviewDeadlineBadge();renderHistory();if(page==='review')renderReview(false);else{renderFilters();renderStats();}if(page==='projects'&&!noteDirty)renderProjects();renderSettings();if($('#day-dialog').open)renderDayDialog();$('#footer-date').textContent=new Intl.DateTimeFormat('zh-CN',{dateStyle:'long'}).format(new Date())}
 
 const openSyncMerge=setupSyncMerge({prepare:()=>flushDrafts(),afterApply:()=>load(),toast});
@@ -780,7 +805,7 @@ $('#include-completed-projects').onclick=e=>{e.preventDefault();e.stopPropagatio
 document.addEventListener('click',async e=>{const edit=e.target.closest('[data-edit-deadline]');if(edit){if(edit.closest('#month-inspector')&&!await leaveInspector())return;$('#day-dialog').close();openDeadline(edit.dataset.projectId,edit.dataset.editDeadline);}const check=e.target.closest('[data-deadline-check]');if(check){if(check.closest('#month-inspector')&&!await leaveInspector()){check.checked=!check.checked;return}if(!await leaveDirtyNote()){check.checked=!check.checked;return}const next=clone(state);setDeadlineStatus(next.projects.find(p=>p.id===check.dataset.projectId).deadlines.find(d=>d.id===check.dataset.deadlineCheck),check.checked?'done':'pending',today);if(!await commit(next))check.checked=!check.checked;
  else if(check.checked){
   const id=CSS.escape(check.dataset.deadlineCheck);
-  for(const box of document.querySelectorAll(`#month-inspector [data-deadline-check="${id}"]:checked`)){
+  for(const box of document.querySelectorAll(`[data-deadline-check="${id}"][data-project-id="${CSS.escape(check.dataset.projectId)}"]:checked`)){
    box.parentElement.classList.add('just-checked');
   }
  }
@@ -793,7 +818,7 @@ $('#record-project').onchange=async()=>{const pid=$('#record-project').value;if(
 $('#record-date').onchange=async()=>{const date=$('#record-date').value;if(!date||!await flushDrafts()){$('#record-date').value=lastRecordDate;return}$('#record-date').value=date;loadRecordForm()};
 $('#record-form').onsubmit=async e=>{e.preventDefault();await closeRecord()};
 
-$('#delete-record').onclick=async()=>{const pid=$('#record-project').value,date=$('#record-date').value,hasTimeline=appliedHours(state,pid,date)>0;if(!await confirmAction(hasTimeline?'清除其他已记与备注':'删除当日记录',hasTimeline?'清除其他已记时间和当日备注，已计入的时间线会保留。':'将删除这个项目当天的时长和备注，删除前自动备份。'))return;const next=clone(state);writeDaily(next,pid,date,'none',0,'');if(await commit(next)){recordDirty=false;$('#record-dialog').close()}};
+$('#delete-record').onclick=async()=>{const pid=$('#record-project').value,date=$('#record-date').value,hasTimeline=appliedHours(state,pid,date)>0;if(!await confirmAction(hasTimeline?'清除其他已记与备注':'删除当日记录',hasTimeline?'清除其他已记时间和当日备注，已计入的时间线会保留。':'将删除这个项目当天的时长和备注，删除前自动备份。'))return;const next=clone(state);writeDaily(next,pid,date,'none',0,'');if(await commit(next)){recordDirty=false;$('#record-dialog').close();deletionToast(hasTimeline?'已清除其他已记与备注':'已删除当日记录')}};
 $('#project-form').onsubmit=async e=>{e.preventDefault();const next=clone(state),id=$('#project-id').value||uid(),name=$('#project-name').value.trim(),color=$('#project-color').value;if(!name)return;let p=next.projects.find(p=>p.id===id);if(!p){p={id,note:'',completed:false,deadlines:[]};next.projects.push(p)}const group=$('#project-group').value.trim();Object.assign(p,{name,color,group});if(group&&!next.settings.projectGroups?.includes(group))next.settings.projectGroups=[...(next.settings.projectGroups||[]),group];currentProject=id;if(await commit(next)){$('#project-dialog').close();await setPage('projects')}};
 let deadlineSavedSnapshot='',deadlineSaveTimer=null,deadlineSavePromise=null;
 function deadlineDraftSnapshot(){
@@ -836,7 +861,7 @@ $('#deadline-form').addEventListener('change',scheduleDeadlineSave);
 $('#deadline-form').addEventListener('click',e=>{if(e.target.closest('[data-priority],[data-task-status]'))scheduleDeadlineSave()});
 $('#deadline-dialog').addEventListener('cancel',e=>{if(deadlineDraftDirty()||deadlineSavePromise){e.preventDefault();void flushDeadlineDraft().then(ok=>{if(ok)$('#deadline-dialog').close()})}});
 $('#deadline-dialog').addEventListener('close',()=>{clearTimeout(deadlineSaveTimer);deadlineSaveTimer=null});
-$('#deadline-form').onsubmit=async e=>{e.preventDefault();await saveDeadline()};$('#delete-deadline').onclick=async()=>{if(!await confirmAction('删除截止节点','删除这个节点？每日时间记录不受影响。'))return;clearTimeout(deadlineSaveTimer);deadlineSaveTimer=null;if(deadlineSavePromise&&!await deadlineSavePromise)return;const next=clone(state);const p=next.projects.find(p=>p.id===deadlineProject);p.deadlines=p.deadlines.filter(d=>d.id!==$('#deadline-id').value);if(await commit(next))$('#deadline-dialog').close()};
+$('#deadline-form').onsubmit=async e=>{e.preventDefault();await saveDeadline()};$('#delete-deadline').onclick=async()=>{if(!await confirmAction('删除截止节点','删除这个节点？每日时间记录不受影响。'))return;clearTimeout(deadlineSaveTimer);deadlineSaveTimer=null;if(deadlineSavePromise&&!await deadlineSavePromise)return;const next=clone(state);const p=next.projects.find(p=>p.id===deadlineProject);p.deadlines=p.deadlines.filter(d=>d.id!==$('#deadline-id').value);if(await commit(next)){$('#deadline-dialog').close();deletionToast('已删除截止节点')}};
 let restoredView={};
 const viewMemory=createViewMemory(()=>({version:2,work:{recent:workMemory.recent,notes:workMemory.notes,opened:Object.fromEntries(Object.entries(workMemory.opened).sort((a,b)=>b[1]-a[1]).slice(0,250))},ui:uiPreferences.snapshot(),page,mode,weeklyDate:weeklyUI.getView(),weeklySelected:!!selectedWeek,viewYear,viewMonth,date:inspectorDate,currentProject,inspectorProject,inspectorTab,totalUnit,reviewDeselected,inspectedExplicit,filterIds:[...filterIds],rangeStart:$('#range-start').value,rangeEnd:$('#range-end').value,timeReview:timeReviewOptions,scroll:{main:$('main').scrollTop,year:$('#year-calendar').scrollLeft,month:$('#month-calendar').scrollTop},timeline:automationUI?.getView()||restoredView.timeline||{}}));
 const scrollTargets=['main','#project-detail','.settings-sections','#month-inspector','#year-calendar','#month-calendar','.dt-scroll','#project-detail .markdown-live','#month-inspector .markdown-live:not([hidden])','#weekly-workspace .markdown-live','#inspector-note'];
@@ -1133,8 +1158,30 @@ uiPreferences.restore(restoredView.ui);restoreUIPreferences();await load();resto
 window.journalHasUnsaved=()=>weeklyUI.isDirty()||noteDirty||recordDirty||inspectorDirty||saving||conflict;
 automationUI=state?setupAutomation({initialView:restoredView.timeline||{},onViewChange:rememberView,getState:()=>state,flushMain:flushDrafts,applyEnvelope:data=>{state=data.state;revision=data.revision;renderAll();window.webkit?.messageHandlers?.journalNative?.postMessage({action:'refreshDaySummary'})},toast,esc,...(isDesktopHost()?{getSelectedDate:()=>inspectorDate,onSelectedDateChange:date=>{focusInspectorDate(date);viewYear=Number(date.slice(0,4));viewMonth=date.slice(0,7)}}:{})}):null;
 if(automationUI){
+ setupVision({projects:()=>state.projects,esc,toast});
+ mcpSettings=setupMcpSettings({projects:()=>state.projects,flushDrafts,load,toast});
  $('#inspector-project').closest('label').insertAdjacentHTML('afterend',workTrigger('inspector'));
- setupWorkLinks({project,projects:()=>state.projects,toast,
+ const findNotes=setupQuickFind({
+  state:()=>state,toast,flush:async()=>await flushDrafts()&&await automationUI.flush(),
+  async open(row,hit){
+   const kind=row.origin||row.kind,{pid,date,id,target,ordinal}=row;
+   if(kind==='project')return setPage('projects',()=>{currentProject=pid});
+   if(kind==='work')return work.open(pid,id);
+   if(kind==='week'){
+    if(!await setPage('review'))return;
+    if(mode==='time')await changeMode('year');
+    await openWeek(date,true);
+    return locateNote('weekly-note',{hit,target,ordinal});
+   }
+   if(kind==='deadline'){
+    if(!project(pid)?.deadlines.some(d=>d.id===id))return toast('找不到这个节点');
+    await openDeadline(pid,id);
+    return locateNote('deadline-note',{hit,target,ordinal});
+   }
+   await openNotebookLink(pid,date,{hit,target,ordinal});
+  }
+ });
+ const work=setupWorkLinks({project,projects:()=>state.projects,toast,findNotes,
   projectId(input){
    if(input.id==='project-note')return currentProject;
    if(input.id.startsWith('inspector-'))return inspectorProject;
@@ -1174,6 +1221,7 @@ if(window.journalMacHost)window.webkit?.messageHandlers?.journalNative?.postMess
 function renderHistory(){const h=state?.history,ready=h&&h.versions?.length&&h.cursor>=0;$('#undo-action').disabled=saving||!ready||h.cursor===0;$('#redo-action').disabled=saving||!ready||h.cursor>=h.versions.length-1;$('#history-list').innerHTML=ready?[...h.versions].map((v,i)=>`<button type="button" class="history-version ${i===h.cursor?'current':''} ${i>h.cursor?'future':''}" data-history-cursor="${i}" ${i===h.cursor?'disabled':''}><span class="history-step">${i===h.cursor?'●':i===0?'○':i}</span><span><strong>${esc(v.label)}</strong><small>${esc(new Date(v.at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}))}</small></span><em>${i===h.cursor?'当前':i>h.cursor?'重做至此':'恢复至此'}</em></button>`).reverse().join(''):'<p class="empty">下一次保存后，这里会出现操作记录。</p>';$$('[data-history-cursor]').forEach(b=>b.onclick=()=>restoreVersion(Number(b.dataset.historyCursor),true))}
 async function restoreVersion(cursor,ask=false){if(saving||conflict||!state.history||cursor<0||cursor>=state.history.versions.length)return;if($('#record-dialog').open&&recordDirty){toast('请先保存或取消正在填写的记录。');return}if(inspectorDirty||noteDirty){toast('请先保存当前填写，再恢复历史。');return}if(ask&&!await confirmAction('恢复历史版本',`恢复到“${state.history.versions[cursor].label}”？之后的操作可通过重做恢复；在此基础上新增修改会替换后续分支。`))return;saving=true;renderHistory();try{const res=await fetch('/api/history',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision,cursor})}),data=await res.json();if(!res.ok){if(res.status===409){conflict=true;showConflict()}throw Error(data.error||'恢复失败')}state=data.state;revision=data.revision;inspectorDirty=false;noteDirty=false;recordDirty=false;filterIds=new Set([...filterIds].filter(id=>project(id)));if(!project(currentProject))currentProject=orderedProjects()[0]?.id||null;if($('#record-dialog').open)$('#record-dialog').close();finishCalendarGesture(true);selected.clear();anchor=null;batch=false;renderAll();automationUI?.stateChanged();toast('已恢复：'+state.history.versions[cursor].label)}catch(e){toast(e.message,true)}finally{saving=false;renderHistory()}}
 async function stepHistory(delta){if(await flushDrafts()&&state.history)await restoreVersion(state.history.cursor+delta)}
+setupNoteVersions(()=>({state,id:page==='projects'?currentProject:inspectorProject}));
 $('#undo-action').onclick=()=>stepHistory(-1);$('#redo-action').onclick=()=>stepHistory(1);$('#open-history').onclick=async()=>{if(!await flushDrafts())return;renderHistory();$('.sidebar-more').open=false;$('#history-dialog').showModal()};
 window.addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||e.altKey)return;const edit=e.target.closest('input,textarea,[contenteditable=true]');if(edit||document.querySelector('dialog[open]'))return;const key=e.key.toLowerCase();if(key==='z'||key==='y'){e.preventDefault();if(!state?.history)return;stepHistory(key==='y'||e.shiftKey?1:-1)}});
 
@@ -1208,12 +1256,36 @@ setupTaskMenu({
   setDeadlineStatus(d,'pending');await commit(next);
  }
 });
+setupComfort({week:()=>weeklyUI.getView()});
+setupSlash({
+ projects:()=>state?.projects||[],entries:()=>state?.entries||[],
+ open:(pid,date,section)=>openNotebookLink(pid,date,{section})
+});
+async function openNotebookLink(pid,date,locate){
+  if(!project(pid)||date&&!state.entries.some(e=>e.projectId===pid&&e.date===date)){
+   toast('找不到引用的笔记，原链接已保留');return;
+  }
+  const deadline=$('#deadline-dialog'),record=$('#record-dialog');
+  if(deadline.open){
+   if(!$('#deadline-id').value){toast('请先保存新节点，再打开引用');return}
+   if(!await flushDeadlineDraft())return;
+  }
+  if(!await flushDrafts())return;
+  if(deadline.open)deadline.close();
+  if(record.open)record.close();
+  if(date){await openRecord(date,pid);return locateNote('record-note',locate)}
+  if(await setPage('projects',()=>{currentProject=pid})){
+   const detail=$('#project-detail'),section=$('#project-note')?.closest('.project-detail-section');
+   if(section)detail.scrollTop+=section.getBoundingClientRect().top-detail.getBoundingClientRect().top-12;
+   await locateNote('project-note',locate);
+  }
+}
 setupDatePickers();setupMarkdownEditors();
 
 // Escape consumes one interaction layer, leaving saved records and drafts intact.
 document.addEventListener('keydown',e=>{
  if(e.key!=='Escape'||e.isComposing)return;
- if(document.querySelector('.work-suggest'))return;
+ if(document.querySelector('.work-suggest,#work-editor[open] #wl-icons:not([hidden])'))return;
  const imageViewer=document.querySelector('.note-image-viewer[open]');
  if(imageViewer){e.preventDefault();e.stopImmediatePropagation();imageViewer.close();return}
  const modal=document.querySelector('dialog[open]'),scope=modal||document;

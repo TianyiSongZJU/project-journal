@@ -28,8 +28,11 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await date.fill('2026/12/9');await date.press('Tab');
   assert.equal(await date.inputValue(),'2026-12-09');
   assert.equal(await page.locator('#deadline-date-hint').textContent(),'大后天');
-  assert(await calendar.isVisible());
+  // WebKit skips the calendar button on Tab when Full Keyboard Access is off.
+  const inside=await date.evaluate(el=>el.closest('.shared-date-control').contains(document.activeElement));
+  assert.equal(await calendar.isVisible(),inside);
   await date.click();
+  assert(await calendar.isVisible());
   assert(await date.evaluate(el=>document.activeElement===el));
   await date.fill('2026-12-09');
   assert(await date.evaluate(el=>document.activeElement===el));
@@ -53,6 +56,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.equal(await date.inputValue(),'2026-12-10');
   assert.equal(await page.locator('#deadline-date-hint').textContent(),'下周四');
   assert.equal(await calendar.count(),0);
+  await date.fill('下周四');await date.press('Tab');assert.equal(await date.inputValue(),'2026-12-10');
   await date.fill('2026-02-30');await date.press('Tab');
   assert(!(await date.evaluate(el=>el.checkValidity())));
   await date.fill('2027-01-04');await date.press('Tab');

@@ -33,6 +33,7 @@ import (
 var assets embed.FS
 
 type WorkLink struct {
+	Icon    string `json:"icon,omitempty"`
 	Note    string `json:"note,omitempty"`
 	ID      string `json:"id"`
 	Name    string `json:"name"`
@@ -227,6 +228,9 @@ func validate(s State) error {
 		ids[p.ID] = true
 		links := map[string]bool{}
 		for _, l := range p.WorkLinks {
+			if l.Icon != "" && !validID.MatchString(l.Icon) {
+				return errors.New("工作入口图标无效")
+			}
 			if len(l.Note) > 8000 {
 				return errors.New("工作入口备注过长")
 			}
@@ -481,6 +485,7 @@ func main() {
 	}
 	viewStateHandler := localViewStateHandler(collector.home)
 	currentAuto = collector
+	collector.scheduleFrameCleanup()
 	collector.restart()
 	defer collector.close()
 	cloud := newCloud(collector)
@@ -528,6 +533,8 @@ func main() {
 	files, _ := fs.Sub(assets, "web")
 	static := http.FileServer(http.FS(files))
 	noteImages := store.noteImageHandler()
+	mcp := newMCPAPI(store, address, collector.home)
+	defer mcp.close()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -537,9 +544,17 @@ func main() {
 			http.Error(w, "Invalid host", 403)
 			return
 		}
+		if r.URL.Path == "/api/mcp/call" {
+			mcp.handle(w, r)
+			return
+		}
 		if r.URL.Path == "/" && r.URL.Query().Get("token") == token {
 			http.SetCookie(w, &http.Cookie{Name: "journal_session", Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
 			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/auto/vision/") && r.URL.Path != "/api/auto/vision/settings" && r.URL.Path != "/api/auto/vision/test" && r.URL.Path != "/api/auto/vision/today" && r.Header.Get("X-Journal-Token") != token {
+			w.WriteHeader(http.StatusForbidden)
 			return
 		}
 		cookie, _ := r.Cookie("journal_session")
@@ -566,6 +581,8 @@ func main() {
 			return
 		}
 		switch r.URL.Path {
+		case "/api/mcp", "/api/mcp/decide":
+			mcp.handle(w, r)
 		case "/api/cloud-events":
 			store.indicator.events(w, r)
 		case "/api/cloud":

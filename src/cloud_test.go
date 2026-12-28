@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -254,6 +257,49 @@ func TestCloudPair(t *testing.T) {
 	}
 }
 
+func TestCloudTimelineFormatCompatibility(t *testing.T) {
+	var old cloudHead
+	if err := json.Unmarshal([]byte(`{"Version":1,"Device":"mac","Seq":1,"Layers":[{"Period":"2026-12","Hash":"abc"}]}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	if old.Format != 0 {
+		t.Fatalf("legacy manifest unexpectedly has format %d", old.Format)
+	}
+	if !hasFineTimeline(State{TimelineDays: map[string]TimelineDay{"2026-12-14": {
+		Blocks: []TimelineBlock{{ID: "x", Start: 5, End: 10}},
+	}}}) {
+		t.Fatal("five-minute boundary was not detected")
+	}
+	if hasFineTimeline(State{TimelineDays: map[string]TimelineDay{"2026-12-14": {
+		Blocks:  []TimelineBlock{{ID: "x", Start: 0, End: 15}},
+		Applied: []TimelineBlock{{ID: "x", Start: 0, End: 15}},
+	}}}) {
+		t.Fatal("15-minute timeline was classified as fine")
+	}
+	if !hasFineTimeline(State{TimelineDays: map[string]TimelineDay{"2026-12-14": {
+		Dismissed: []TimelineDismissal{{Start: 15, End: 20}},
+	}}}) {
+		t.Fatal("fine dismissal was not detected")
+	}
+	many := make([]TimelineBlock, 97)
+	for i := range many {
+		many[i] = TimelineBlock{ID: fmt.Sprintf("x%d", i), Start: i * 15, End: i*15 + 15}
+	}
+	if !hasFineTimeline(State{TimelineDays: map[string]TimelineDay{"2026-12-14": {Blocks: many}}}) {
+		t.Fatal("large timeline was not detected")
+	}
+	if err := requireFineTimelinePeers(State{TimelineDays: map[string]TimelineDay{"2026-12-14": {
+		Blocks: []TimelineBlock{{ID: "x", Start: 5, End: 10}},
+	}}}, [2]cloudHead{{Seq: 1, Format: cloudFormatFineTimeline}, {Seq: 1}}, 0); !errors.Is(err, errCloudFineTimelineBlocked) {
+		t.Fatalf("legacy peer did not block fine timeline: %v", err)
+	}
+	if err := requireFineTimelinePeers(State{TimelineDays: map[string]TimelineDay{"2026-12-14": {
+		Blocks: []TimelineBlock{{ID: "x", Start: 5, End: 10}},
+	}}}, [2]cloudHead{{Seq: 1, Format: cloudFormatFineTimeline}, {Seq: 1, Format: cloudFormatFineTimeline}}, 0); err != nil {
+		t.Fatalf("fine peers blocked compatible timeline: %v", err)
+	}
+}
+
 func TestCloudReinstallPreservesUntrackedLocalEdit(t *testing.T) {
 	local := cloudBook{"week/2026-12-14": {Value: "local", Clock: [2]uint64{1, 0}}}
 	old := cloudBook{"week/2026-12-14": {Value: "remote", Clock: [2]uint64{4, 1}}}
@@ -359,6 +405,9 @@ func TestCloudNestedLayout(t *testing.T) {
 	h, e := d.publish(ctx, 0, "mac", cloudHead{}, b, first)
 	if e != nil {
 		t.Fatal(e)
+	}
+	if h.Format != cloudFormatFineTimeline {
+		t.Fatalf("new manifest format = %d, want %d", h.Format, cloudFormatFineTimeline)
 	}
 	snap := layerPath(0, 0, h.Layers[0])
 	if files["manifest/mac.json.bin"] == nil || files[snap] == nil || !strings.HasPrefix(snap, "snapshots/2026/") {

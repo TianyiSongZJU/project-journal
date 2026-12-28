@@ -14,12 +14,19 @@ import (
 )
 
 type cloudLayer struct{ Period, Hash string }
+
+// cloudFormatFineTimeline marks manifests written by clients that understand
+// five-minute timeline boundaries. Older clients ignore unknown JSON fields,
+// so this remains an additive compatibility marker.
+const cloudFormatFineTimeline = 2
+
 type cloudHead struct {
 	Version  int
 	Device   string
 	Seq      uint64
 	Layers   [4]cloudLayer
 	Archives map[string]string
+	Format   int `json:"format,omitempty"`
 }
 
 func (d *cloudDAV) head(ctx context.Context, slot int) (cloudHead, error) {
@@ -90,6 +97,9 @@ func (d *cloudDAV) publish(ctx context.Context, slot int, id string, h cloudHead
 	next := h
 	next.Device = id
 	next.Version = 1
+	if next.Format < cloudFormatFineTimeline {
+		next.Format = cloudFormatFineTimeline
+	}
 	next.Archives = maps.Clone(h.Archives)
 	if next.Archives == nil {
 		next.Archives = map[string]string{}

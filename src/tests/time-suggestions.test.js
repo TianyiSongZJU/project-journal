@@ -53,3 +53,114 @@ test('display retains quiet dismissed traces separately from adjacent active qua
  assert.equal(availableSuggestions(slots,[],{dismissed}).length,2);
  assert.equal(availableSuggestions(slots,[{start:555,end:570,projectId:'a'}],{dismissed,includeDismissed:true}).length,2);
 });
+
+test('vision strength uses all active seconds in the quarter and requires five minutes',()=>{
+ const visible=seconds=>infer([{...a(540,'a','vision',600),basis:{vision:seconds}}]);
+ assert.deepEqual(visible(359),[]);
+ assert.equal(visible(360)[0].confidence,'medium');
+ assert.equal(visible(479)[0].confidence,'medium');
+ assert.equal(visible(480)[0].confidence,'strong');
+ assert.deepEqual(infer([a(540,'a','vision',299)]),[]);
+ assert.deepEqual(infer([a(540,'a','vision',600),a(540,'b','vision',300)]),[]);
+});
+
+const hit=(project,count=2,first=20,last=count>1?200:first)=>({project,count,first,last});
+const fine=(parts,extra={})=>({...a(540,''),basis:{},visionClues:parts,...extra});
+const ranges=slots=>slots.map(s=>[s.start,s.end,s.projectId]);
+test('five-minute evidence across apps and quarter boundaries merges without expanding into empty cells',()=>{
+ const xs=[fine([{}, {},hit('a',1)],{app:'Editor',seconds:200}),fine([hit('a',1)],{app:'Viewer',start:555,end:570,seconds:200})];
+ assert.deepEqual(ranges(availableSuggestions(infer(xs),[])),[[550,560,'a']]);
+ const split=[fine([hit('a',1)],{id:'1',seconds:80}),fine([hit('a',1,150)],{id:'2',seconds:80})];
+ assert.deepEqual(ranges(infer(split)),[[540,545,'a']]);
+ assert.deepEqual(infer([split[0],split[0]]),[]);
+ assert.deepEqual(infer([split[0],{...split[1],deviceId:'second'}]),[]);
+ assert.deepEqual(infer(xs,[],{rules:{vision:false}}),[]);
+});
+test('isolated, idle, and burst matches never fill a quarter even with legacy attribution',()=>{
+ for(const p of [hit('a',1),hit('a',2,1,20)]){
+  assert.deepEqual(infer([fine([p],{...a(540,'a','vision')})]),[]);
+ }
+ assert.deepEqual(infer([fine([hit('a')],{seconds:90})]),[]);
+ assert.deepEqual(infer([fine([hit('a',1,290),hit('a',1,10)])]),[]);
+ assert.deepEqual(ranges(infer([fine([{},hit('a',1)])],[f(546)])),[[545,550,'a']]);
+ assert.deepEqual(infer([fine([{},hit('a',1)])],[f(546)],{rules:{files:false}}),[]);
+ assert.deepEqual(ranges(infer([],[f(546),f(549)])),[[545,550,'a']]);
+});
+test('bridge a single incidental switch, preserve substantiated switches and never fill an empty cell',()=>{
+ const xs=middle=>[fine([hit('a'),middle,hit('a')])],one=xs(hit('b',1));
+ const suggested=(x,files=[],opts={})=>availableSuggestions(infer(x,files,opts),[]);
+ const merged=suggested(one);
+ assert.deepEqual(ranges(merged),[[540,555,'a']]);assert.equal(merged[0].confidence,'mixed');
+ const separate=[[540,545,'a'],[545,550,'b'],[550,555,'a']];
+ assert.deepEqual(ranges(suggested(xs(hit('b')))),separate);
+ assert.deepEqual(ranges(suggested(one,[f(547,'b')])),separate);
+ const two=[[540,545,'a'],[550,555,'a']];
+ assert.deepEqual(ranges(suggested(xs({}))),two);
+ assert.deepEqual(ranges(suggested(one,[],{rules:{gap:false}})),two);
+ assert.deepEqual(ranges(availableSuggestions(infer(one),[{start:545,end:550}])),two);
+ assert.deepEqual(ranges(availableSuggestions(infer([a(540)]),[],{dismissed:[{start:545,end:550,projectId:'a'}]})),two);
+ assert.deepEqual(ranges(availableSuggestions(infer(one),[{start:550,end:555,projectId:'b'}])),[[540,545,'a']]);
+ assert.deepEqual(ranges(availableSuggestions(infer(one),[],{nowEnd:550})),[[540,545,'a']]);
+ assert.deepEqual(ranges(availableSuggestions(infer(one),[],{nowEnd:545})),[[540,545,'a']]);
+});
+test('conflicts are localized and cannot be adopted, including multiple devices',()=>{
+ for(const xs of [[fine([hit('a'),{conflict:true,count:2}])],[fine([hit('a'),hit('a')]),fine([{},hit('b')],{deviceId:'other'})]]){
+  const out=infer(xs);
+  assert.deepEqual(ranges(out),[[540,545,'a'],[545,550,'']]);
+  assert.equal(out[1].confidence,'conflict');
+ }
+});
+
+test('combines fine project segments around a shared anchor without allocating idle gaps',()=>{
+ const segments=[
+  {start:0,end:2,projectId:'a',confidence:'medium',observedMinutes:2,reasons:[]},
+  {start:4,end:8,projectId:'b',confidence:'low',observedMinutes:4,reasons:[]},
+  {start:10,end:15,projectId:'a',confidence:'strong',observedMinutes:5,reasons:[]}
+ ];
+ const [group]=availableSuggestions(segments,[],{group:true,gapMinutes:15});
+ assert.equal(group.group,true);assert.equal(group.projectId,'a');assert.deepEqual(group.otherProjectIds,['b']);
+ assert.deepEqual(group.segments.map(s=>[s.start,s.end,s.projectId]),[[0,2,'a'],[4,8,'b'],[10,15,'a']]);
+ assert.equal(group.end-group.start,15);assert.equal(group.observedMinutes,11);
+ const adopted=adoptSuggestion([],group);assert.deepEqual(adopted.blocks.map(s=>[s.start,s.end,s.projectId]),[[0,2,'a'],[4,8,'b'],[10,15,'a']]);
+});
+test('every quarter shows its highest project and long spans merge only across equal winners',()=>{
+ const base=[{start:0,end:5,projectId:'a',reasons:[]},{start:8,end:12,projectId:'b',reasons:[]},{start:16,end:20,projectId:'c',reasons:[]}];
+ const first=availableSuggestions(base,[],{group:true,gapMinutes:15});assert.deepEqual(first.map(s=>[s.start,s.end,s.projectId]),[[0,15,'a'],[15,30,'c']]);
+ const repeated=[...base,{start:40,end:45,projectId:'a',reasons:[]}];
+ assert.deepEqual(availableSuggestions(repeated,[],{group:true,gapMinutes:15}).map(s=>[s.start,s.end,s.projectId]),[[0,15,'a'],[15,30,'c'],[30,45,'a']]);
+});
+test('adjacent quarter windows with the same winner merge while retaining fine segments',()=>{
+ const slots=[
+  {start:0,end:5,projectId:'a',confidence:'medium',reasons:[]},
+  {start:5,end:10,projectId:'b',confidence:'low',reasons:[]},
+  {start:10,end:15,projectId:'a',confidence:'strong',reasons:[]},
+  {start:15,end:20,projectId:'a',confidence:'strong',reasons:[]},
+  {start:20,end:25,projectId:'b',confidence:'low',reasons:[]},
+  {start:25,end:30,projectId:'a',confidence:'strong',reasons:[]}
+ ];
+ const out=availableSuggestions(slots,[],{group:true,gapMinutes:15});
+ assert.equal(out.filter(s=>s.group).length,1);
+ assert.deepEqual(out.filter(s=>s.group).map(s=>[s.start,s.end]),[[0,30]]);
+ assert.equal(out[0].segments.length,6);
+});
+test('single-project fine segments use a quarter-hour display frame but adopt exact segments',()=>{
+ const slots=[
+  {start:0,end:2,projectId:'a',confidence:'medium',reasons:[],observedMinutes:2},
+  {start:4,end:8,projectId:'a',confidence:'strong',reasons:[],observedMinutes:4},
+  {start:10,end:15,projectId:'a',confidence:'strong',reasons:[],observedMinutes:5}
+ ];
+ const [suggestion]=availableSuggestions(slots,[],{group:true});
+ assert.equal(suggestion.displayBucket,true);
+ assert.deepEqual([suggestion.start,suggestion.end],[0,15]);
+ assert.deepEqual([suggestion.displayStart,suggestion.displayEnd],[0,15]);
+ assert.deepEqual(suggestion.segments.map(s=>[s.start,s.end]),[[0,2],[4,8],[10,15]]);
+ const adopted=adoptSuggestion([],suggestion);
+ assert.deepEqual(adopted.blocks.map(s=>[s.start,s.end,s.projectId]),[[0,2,'a'],[4,8,'a'],[10,15,'a']]);
+ assert.equal(adopted.blocks.reduce((n,s)=>n+s.end-s.start,0),11);
+});
+test('strength is specific to each five-minute segment, including conflicting file clues',()=>{
+ const activity=fine([hit('a'),hit('b')]);
+ assert.deepEqual(infer([activity],[f(546,'a')]).map(x=>x.confidence),['medium','low']);
+ assert.equal(infer([activity],[f(541,'a')])[0].confidence,'strong');
+ assert.equal(infer([fine([hit('a'),hit('a')])])[0].confidence,'strong');
+});

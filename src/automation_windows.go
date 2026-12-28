@@ -125,6 +125,9 @@ func watchDirectory(a *AutoCollector, root string, stop windows.Handle) {
 }
 func startWindowsActivity(a *AutoCollector) func() {
 	ready := make(chan uint32, 1)
+	changed := make(chan struct{}, 1)
+	shutdown := make(chan struct{})
+	go monitorWindowsVision(a, changed, shutdown)
 	done := make(chan struct{})
 	go func() {
 		runtime.LockOSThread()
@@ -136,12 +139,30 @@ func startWindowsActivity(a *AutoCollector) func() {
 		user.NewProc("PeekMessageW").Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0, 0)
 		id := windows.GetCurrentThreadId()
 		ready <- id
-		last := time.Time{}
+		var trailing uintptr
+		var last time.Time
+		sample := func() {
+			if trailing != 0 {
+				user.NewProc("KillTimer").Call(0, trailing)
+				trailing = 0
+			}
+			last = time.Now()
+			captureWindowsActivity(a)
+			select {
+			case changed <- struct{}{}:
+			default:
+			}
+		}
 		callback := syscall.NewCallback(func(h uintptr, event uint32, hwnd uintptr, object, child int32, thread, tick uint32) uintptr {
 			front, _, _ := user.NewProc("GetForegroundWindow").Call()
-			if hwnd == front && time.Since(last) > time.Second {
-				last = time.Now()
-				captureWindowsActivity(a)
+			if hwnd != 0 && hwnd == front && object == 0 && child == 0 {
+				// Never throttle the final foreground app away. Coalesce title
+				// bursts but always sample the last title on this message thread.
+				if event == 3 || time.Since(last) >= time.Second {
+					sample()
+				} else if trailing == 0 {
+					trailing, _, _ = user.NewProc("SetTimer").Call(0, 0, 800, 0)
+				}
 			}
 			return 0
 		})
@@ -155,7 +176,11 @@ func startWindowsActivity(a *AutoCollector) func() {
 				break
 			}
 			if msg.Message == 0x113 {
-				captureWindowsActivity(a)
+				if trailing != 0 && msg.WParam == trailing {
+					sample()
+				} else if msg.WParam == timer {
+					captureWindowsActivity(a)
+				}
 			}
 			user.NewProc("TranslateMessage").Call(uintptr(unsafe.Pointer(&msg)))
 			user.NewProc("DispatchMessageW").Call(uintptr(unsafe.Pointer(&msg)))
@@ -167,10 +192,16 @@ func startWindowsActivity(a *AutoCollector) func() {
 		if title != 0 {
 			user.NewProc("UnhookWinEvent").Call(title)
 		}
+		if trailing != 0 {
+			user.NewProc("KillTimer").Call(0, trailing)
+		}
 		user.NewProc("KillTimer").Call(0, timer)
 	}()
 	id := <-ready
-	return func() { syscall.NewLazyDLL("user32.dll").NewProc("PostThreadMessageW").Call(uintptr(id), 0x12, 0, 0) }
+	return func() {
+		close(shutdown)
+		syscall.NewLazyDLL("user32.dll").NewProc("PostThreadMessageW").Call(uintptr(id), 0x12, 0, 0)
+	}
 }
 
 // Only the foreground window title and application name are read; input contents are never read.

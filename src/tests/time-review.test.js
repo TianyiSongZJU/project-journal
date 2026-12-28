@@ -56,3 +56,12 @@ test('weekday averages exclude weekend effort and dates while totals and daily r
  const weekend=buildTimeReview(state,{start:'2026-12-12',end:'2026-12-13',highlightWeekends:true});assert.equal(weekend.totalMinutes,300);assert.equal(weekend.averageDays,0);assert.equal(weekend.averageVisibleMinutes,0);assert(weekend.averageSummary.every(c=>c.minutes===0));
  const emptyWorkday=buildTimeReview(state,{start:'2026-12-10',end:'2026-12-11',highlightWeekends:true});assert.equal(emptyWorkday.averageDays,2);assert.equal(emptyWorkday.averageVisibleMinutes/emptyWorkday.averageDays,30);
 });
+
+test('partial quarters count the actual minutes of each accepted project',()=>{
+ const state=fixture();
+ state.timelineDays[date].applied=[block(540,545),block(545,550,'b')];
+ const m=buildTimeReview(state,options);
+ assert.equal(m.totalMinutes,10);
+ assert.equal(m.rows[0].cells[4].minutes,10);
+ assert.deepEqual(m.rows[0].projectMinutes,[{projectId:'a',minutes:5},{projectId:'b',minutes:5}]);
+});

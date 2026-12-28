@@ -22,8 +22,8 @@ func validateTimelineDismissals(ranges []TimelineDismissal) error {
 		return errors.New("一天忽略的建议过多")
 	}
 	for _, r := range ranges {
-		if r.Start < 0 || r.End > 1440 || r.End <= r.Start || r.Start%15 != 0 || r.End%15 != 0 || len(r.ProjectID) > 100 {
-			return errors.New("建议时段需按15分钟对齐")
+		if r.Start < 0 || r.End > 1440 || r.End <= r.Start || r.Start%5 != 0 || r.End%5 != 0 || len(r.ProjectID) > 100 {
+			return errors.New("建议时段需按 5 分钟对齐")
 		}
 	}
 	return nil

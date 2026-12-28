@@ -1,3 +1,4 @@
+import {workIcon,resolveWorkIcon,workIconOptions} from './work-icons.js';
 import {setupMentions} from './work-mentions.js';
 import {mountChecklistMenu} from './checklist-controls.js';
 import {toolbarIcon} from './toolbar-icons.js';
@@ -54,7 +55,60 @@ export function resolveWorkAddress(item,roots){
 export function workTrigger(scope,pid=""){
  return '<button type="button" class="ui-action work-trigger" data-pid="'+pid+'" data-work="'+scope+'" title="工作入口" aria-label="工作入口" aria-haspopup="dialog">'+toolbarIcon('work')+'</button>';
 }
-export function setupWorkLinks({project,projects,projectId,toast,save,automation,esc,confirmAction,memory,remember}){
+function iconChoice(form,initial){
+ const trigger=form.querySelector('.wl-icon-choice'),panel=form.querySelector('#wl-icons');
+ let value=initial,source={};
+ const choices=[{id:'',label:'自动识别'},...workIconOptions];
+ const label=id=>choices.find(o=>o.id===id)?.label||'默认';
+ const buttons=choices.map(({id,label})=>{
+  const b=document.createElement('button');
+  b.type='button';b.title=label;b.setAttribute('aria-label',label);
+  if(id)b.innerHTML=workIcon({icon:id});
+  else b.textContent='自动';
+  b.onclick=()=>{value=id;update(source);hide(true)};
+  panel.append(b);
+  return b;
+ });
+ const caption=document.createElement('small');
+ panel.append(caption);
+ function update(parsed){
+  source=parsed||{};
+  const current={...source,icon:value};
+  const resolved=resolveWorkIcon(current),name=label(resolved);
+  if(trigger.dataset.icon!==resolved){
+   trigger.innerHTML=workIcon(current);
+   trigger.dataset.icon=resolved;
+  }
+  trigger.title='更换图标 · '+(value?name:'自动识别为'+name);
+  trigger.setAttribute('aria-label',trigger.title);
+  buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(choices[i].id===value)));
+  caption.textContent=label(value);
+ }
+ function hide(focus=false){
+  panel.hidden=true;trigger.setAttribute('aria-expanded','false');
+  if(focus)trigger.focus({preventScroll:true});
+ }
+ trigger.onclick=()=>{
+  if(!panel.hidden)return hide();
+  trigger.setAttribute('aria-expanded','true');panel.hidden=false;
+  const current=panel.querySelector('[aria-pressed=true]')||buttons[0];
+  current.focus({preventScroll:true});
+ };
+ function preview(e){caption.textContent=e.target.closest('button')?.title||label(value)}
+ panel.onmouseover=panel.onfocusin=preview;
+ panel.onmouseleave=()=>caption.textContent=label(value);
+ form.addEventListener('pointerdown',e=>{if(!panel.contains(e.target)&&!trigger.contains(e.target))hide()});
+ form.onfocusin=e=>{if(!panel.contains(e.target)&&e.target!==trigger)hide()};
+ form.onkeydown=e=>{
+  if(panel.hidden)return;
+  const index=buttons.indexOf(e.target),step={ArrowLeft:-1,ArrowRight:1,ArrowUp:-4,ArrowDown:4}[e.key];
+  if(e.key==='Escape'){e.stopPropagation();e.preventDefault();hide(true)}
+  if(step&&index>=0){e.preventDefault();buttons[(index+step+buttons.length)%buttons.length].focus()}
+ };
+ return {update,get value(){return value}};
+}
+
+export function setupWorkLinks({project,projects,projectId,toast,save,automation,esc,confirmAction,memory,remember,findNotes}){
  const dialog=document.createElement('dialog');
  dialog.id='work-links';dialog.tabIndex=-1;dialog.setAttribute('aria-label','工作入口');document.body.append(dialog);
  const $=s=>dialog.querySelector(s);
@@ -112,15 +166,15 @@ export function setupWorkLinks({project,projects,projectId,toast,save,automation
    };
    return b;
   });
-  const sort=document.createElement('button');
-  sort.type='button';
-  sort.dataset.choiceTitle='排序方式';
-  sort.dataset.choiceLabels='自定义|最近';
-  sort.setAttribute('aria-pressed',String(memory.recent));
+  const sort=$('[data-action=recent]');
+  function updateSort(){
+   sort.setAttribute('aria-pressed',String(memory.recent));
+   sort.title=memory.recent?'最近使用 · 点击恢复自定义排序':'自定义排序 · 点击按最近使用排序';
+  }
+  updateSort();
   sort.onclick=()=>{
    memory.recent=!memory.recent;
-   sort.setAttribute('aria-pressed',String(memory.recent));
-   remember();rows();
+   updateSort();remember();rows();
   };
   const notes=document.createElement('button');
   notes.type='button';notes.textContent='显示备注';
@@ -131,10 +185,10 @@ export function setupWorkLinks({project,projects,projectId,toast,save,automation
    notes.setAttribute('aria-pressed',String(memory.notes));
    remember();rows();
   };
-  const picker=mountChecklistMenu($('header'),[sort,...controls,notes],{before:$('[data-action=add]')});
+  const picker=mountChecklistMenu($('header'),[...controls,notes],{before:$('[data-action=add]')});
   const summary=picker.querySelector('summary');
   function paint(){
-   summary.title=filters.size?'排序与筛选 · '+controls.filter(b=>filters.has(b.dataset.kind)).map(b=>b.textContent).join('、'):'排序与筛选';
+   summary.title=filters.size?'入口筛选 · '+controls.filter(b=>filters.has(b.dataset.kind)).map(b=>b.textContent).join('、'):'入口筛选';
    summary.setAttribute('aria-label',summary.title);
    picker.classList.toggle('wl-filtered',filters.size>0);
    for(const b of controls)b.setAttribute('aria-pressed',String(filters.has(b.dataset.kind)));
@@ -147,7 +201,7 @@ export function setupWorkLinks({project,projects,projectId,toast,save,automation
   const search=full||items().length>6||query;
   dialog.innerHTML='<header class="wl-heading">'+heading+
    (search?button('search','search','搜索工作入口')+'<input type="search" class="wl-inline-search" placeholder="搜索名称、备注或地址" aria-label="搜索工作入口" value="'+esc(query)+'">':'')+
-   button('add','plus','添加工作入口')+(full?button('close','close','关闭'):'')+'</header>'+
+   button('recent','clock','最近使用')+button('add','plus','添加工作入口')+(full?button('close','close','关闭'):'')+'</header>'+
    '<div class="wl-list scrollbar-safe-actions"></div><div role="alert" class="wl-error"></div>';
   if(search){
    const field=$('.wl-inline-search'),toggle=$('[data-action=search]');
@@ -178,7 +232,7 @@ export function setupWorkLinks({project,projects,projectId,toast,save,automation
    const details=[i.name,i.note,label+' · '+meta,address||'未找到对应的项目资料夹'].filter(Boolean).join('\n');
    const canDrag=!i.done&&(i.pinned||!memory.recent)&&!query&&!filters.size;
    return '<div class="wl-row" data-id="'+esc(i.id)+'" draggable="'+canDrag+'">'+
-    '<button class="wl-open" data-action="open" title="'+esc(details)+'">'+toolbarIcon(icon)+
+    '<button class="wl-open" data-action="open" title="'+esc(details)+'">'+workIcon(i)+
     (icon==='workChat'||icon==='workCode'?'<small class="wl-kind">'+(i.kind==='code'?'work':'chat')+'</small>':'')+
     '<span class="wl-name"><span>'+esc(i.name)+'</span>'+(memory.notes&&i.note?'<small>'+esc(i.note)+'</small>':'')+'</span></button>'+
     (full?button('edit','edit','编辑入口'):'')+
@@ -194,7 +248,9 @@ export function setupWorkLinks({project,projects,projectId,toast,save,automation
   const $=s=>editor.querySelector(s);
   editor.setAttribute('aria-label',(item?'编辑':'添加')+'工作入口');
   editor.innerHTML='<form autocomplete="off"><header>'+
+  '<button type="button" class="wl-icon-choice" aria-expanded="false" aria-controls="wl-icons"></button>'+
   '<input required maxlength="180" name="title" aria-label="入口名称" placeholder="入口名称" autocomplete="off">'+button('close','close','关闭')+'</header>'+
+  '<div id="wl-icons" role="group" aria-label="选择图标" hidden></div>'+
   '<div class="wl-location"><label for="wl-address">地址<small class="wl-info"></small></label>'+
   '<div class="wl-address"><input id="wl-address" name="address" required maxlength="8192" placeholder="粘贴链接或文件路径" autocomplete="off">'+
   (window.journalWindowsHost?button('file','workFile','选择文件'):'')+
@@ -206,10 +262,12 @@ export function setupWorkLinks({project,projects,projectId,toast,save,automation
   placeEditor();
   const form=$('form'),{address,title,pin}=form.elements;
   let hint=item?.kind||kind,auto=!item;
+  const icons=iconChoice(form,item?.icon||'');
   form.elements.progress.value=item?.note||'';
   pin.checked=!!item?.pinned;title.value=item?.name||'';
   function update(){
    const parsed=parseWorkAddress(address.value,hint);
+   icons.update(parsed);
    if(auto)title.value=parsed?.name.slice(0,180)||'';
    const root=parsed&&bindAddress(parsed,roots()).root;
    $('.wl-info').textContent=parsed?(root?'项目资料夹 · '+root:local(parsed.address)?'完整路径 · 仅适用于相同路径':types[parsed.kind][0]):'';
@@ -261,7 +319,7 @@ export function setupWorkLinks({project,projects,projectId,toast,save,automation
    const parsed=parseWorkAddress(address.value,hint);
    if(!parsed||!title.value.trim())return error('请填写名称和有效的网页、Codex 链接或本地绝对路径');
    const data=bindAddress(parsed,roots());
-   const entry={id:item?.id||crypto.randomUUID(),added:item?.added||Date.now(),...data,name:title.value.trim(),note:form.elements.progress.value.trim(),pinned:pin.checked,done:!!item?.done};
+   const entry={id:item?.id||crypto.randomUUID(),added:item?.added||Date.now(),...data,...(icons.value?{icon:icons.value}:{}),name:title.value.trim(),note:form.elements.progress.value.trim(),pinned:pin.checked,done:!!item?.done};
    if(items().some(i=>i.id!==entry.id&&addressOf(i)===parsed.address))return error('这个地址已添加，可在列表中搜索或恢复');
    if(await change(all=>{
     if(!item){all.unshift(entry);return}
@@ -290,7 +348,8 @@ export function setupWorkLinks({project,projects,projectId,toast,save,automation
    if(group[0]!==item)options.splice(1,0,['up','上移']);
    if(group.at(-1)!==item)options.splice(1,0,['down','下移']);
   }
-  const icons={pin:'workPin',edit:'edit',done:item.done?'restore':'done',copy:'workCopy',remove:'workTrash',up:'workUp',down:'workDown'};
+  if(findNotes&&!document.querySelector('dialog[open]:not(#work-links)'))options.splice(-1,0,['refs','相关记录']);
+  const icons={refs:'link',pin:'workPin',edit:'edit',done:item.done?'restore':'done',copy:'workCopy',remove:'workTrash',up:'workUp',down:'workDown'};
   menu.innerHTML=options.map(([id,text])=>(id==='remove'?'<hr>':'')+'<button data-action="'+id+'">'+toolbarIcon(icons[id])+text+'</button>').join('');
   dialog.append(menu);
   const r=row.getBoundingClientRect(),d=dialog.getBoundingClientRect();
@@ -304,7 +363,6 @@ export function setupWorkLinks({project,projects,projectId,toast,save,automation
   menu.querySelector('button').focus({preventScroll:true});
  }
  setupMentions({projects,projectId,
-  icon:item=>isProjectLink(item.address)?'workCode':types[item.kind]?.[1]||'workWeb',
   open:(owner,item)=>open(item,owner)
  });
  async function open(item,owner){
@@ -354,7 +412,7 @@ export function setupWorkLinks({project,projects,projectId,toast,save,automation
       value=await navigator.clipboard.readText();
      }
      if(!editor.open||document.activeElement!==editor)return;
-     if(form.isConnected&&!form.elements.address.value&&!form.elements.title.value&&!form.elements.progress.value&&!form.elements.pin.checked&&parseWorkAddress(value,kind))edit(null,value,kind);
+     if(form.isConnected&&!form.querySelector('.wl-icon-choice[aria-expanded=true]')&&!form.elements.address.value&&!form.elements.title.value&&!form.elements.progress.value&&!form.elements.pin.checked&&parseWorkAddress(value,kind))edit(null,value,kind);
     }catch{}
     return;
    }
@@ -362,6 +420,7 @@ export function setupWorkLinks({project,projects,projectId,toast,save,automation
   }
   if(!item)return;
   if(action==='menu')return hadMenu?.dataset.id===item.id?null:more(row,item);
+  if(action==='refs'){dialog.close();return findNotes('#journal-work/'+pid+'/'+item.id,item.name)}
   if(action==='open')return open(item);
   if(action==='edit')return edit(item);
   if(action==='copy'){
@@ -431,4 +490,5 @@ export function setupWorkLinks({project,projects,projectId,toast,save,automation
   dialog.className=full?'wl-full':'wl-quick';dialog.removeAttribute('style');
   list();dialog.showModal();dialog.focus({preventScroll:true});place();
  });
+ return {open:(owner,id)=>open(project(owner)?.workLinks?.find(item=>item.id===id),owner)};
 }

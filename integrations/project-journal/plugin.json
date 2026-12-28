@@ -1,0 +1,28 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "project-journal",
+  "version": "0.2.0",
+  "description": "连接本机项目手记，查阅笔记、节点、授权的项目历史和时段统计。新增记录需在应用内逐次确认。",
+  "license": "MIT",
+  "author": {
+    "name": "TianyiSongZJU"
+  },
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "项目手记",
+        "shortDescription": "回顾已授权项目并提议追加进展和截止节点",
+        "longDescription": "连接本机项目手记，查阅笔记、节点、授权的项目历史和时段统计。新增记录需在应用内逐次确认。",
+        "developerName": "TianyiSongZJU",
+        "category": "Productivity",
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
+        "logo": "./assets/journal.png",
+        "composerIcon": "./assets/journal.png",
+        "defaultPrompt": "搜索我已授权的项目，帮我回顾最近进展和下一步。"
+      }
+    }
+  }
+}

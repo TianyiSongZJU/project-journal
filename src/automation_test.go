@@ -46,8 +46,8 @@ func TestAutoMetadataDedupAndIgnore(t *testing.T) {
 	ref := filepath.Join(root, "Reference", "ignore.pdf")
 	os.WriteFile(ref, []byte("x"), 0600)
 	a.ingestPaths([]string{ref})
-	if pid := a.matchActivity(AutoActivity{Title: "研究汇报 — PowerPoint"}, a.config); pid != st.Projects[0].ID {
-		t.Fatal("known file title mapping", pid)
+	if pid := a.matchActivity(AutoActivity{Title: "研究汇报 — PowerPoint"}, a.config); pid != "" {
+		t.Fatal("window title must not assign a project", pid)
 	}
 	if len(a.log.Evidence) != 1 {
 		t.Fatal("reference collected")
@@ -381,7 +381,7 @@ func TestDocumentDefaultsLeaveCustomProjectChoicesAlone(t *testing.T) {
 		t.Fatal("defaults migration must run only once")
 	}
 }
-func TestCompactAttributionKeepsBasisWithoutWindowTitles(t *testing.T) {
+func TestCompactActivityUnassignedAndLegacyBasisPreserved(t *testing.T) {
 	a, st, _, root := autoFixture(t)
 	a.config.Activity = true
 	at := time.Now().Truncate(15 * time.Minute).Add(time.Minute)
@@ -390,24 +390,19 @@ func TestCompactAttributionKeepsBasisWithoutWindowTitles(t *testing.T) {
 	if len(a.log.AppUsage) != 1 {
 		t.Fatal(a.log.AppUsage)
 	}
-	found := false
 	for _, usage := range a.log.AppUsage {
-		if usage.ProjectID != st.Projects[0].ID {
+		if usage.ProjectID != "" || len(usage.Attribution) != 0 || usage.Slots[at.Truncate(15*time.Minute).Unix()] != 60 {
 			t.Fatal(usage)
 		}
-		for _, basis := range usage.Attribution {
-			found = basis["document"] == 60
-		}
-	}
-	if !found {
-		t.Fatal("document attribution duration missing")
 	}
 	raw, _ := json.Marshal(a.log.AppUsage)
 	if strings.Contains(string(raw), "private") {
 		t.Fatal("raw title or filename archived")
 	}
+	bucket := at.Truncate(15 * time.Minute).Unix()
+	a.log.AppUsage["legacy"] = AutoAppUsage{App: "Word", Date: at.Format(time.DateOnly), ProjectID: st.Projects[0].ID, Slots: map[int64]int64{bucket: 60}, Attribution: map[int64]map[string]int64{bucket: {"document": 60}}}
 	expanded := expandAutoUsage(a.log)
-	found = false
+	found := false
 	for _, e := range expanded.Evidence {
 		if e.Attribution["document"] == 60 {
 			found = true

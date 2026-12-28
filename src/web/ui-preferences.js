@@ -1,6 +1,6 @@
 import './manual-colors.js';
 // Device-local presentation preferences. Never store editor contents or open menus here.
-const listKeys=new Set(['project-list','filter-project-list','record-project','inspector-project','dt-default-project','timeline-project','project-picker']);
+const listKeys=new Set(['project-list','mcp-projects','vision-projects','filter-project-list','record-project','inspector-project','dt-default-project','timeline-project','project-picker']);
 const flagKeys=new Set(['reviewPending','projectPending','inspectorPending','dayTasksPending','weeklyGoalsPending','rangeGrouped','deadlineCancelled','deadlineGrouped','reviewDone','reviewCompletedProjects','projectDone','projectEmptyRecords','projectRecordOutline','inspectorDone','foldersGrouped','foldersCompleted','highlights','dayTasksDone','weeklyGoalsDone','monthDetails','monthDeadlines','monthProjects','monthWide']);
 const panelKeys=new Set(['year.distribution','year.rangeDeadlines','year.rangeWeekly','year.deadlines','year.weekly','project.deadlines','project.records','auto.advanced','auto.history']);
 const object=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:{};

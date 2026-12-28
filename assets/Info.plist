@@ -27,6 +27,8 @@
 	</dict>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>项目手记需要读取已允许的前台窗口画面，用于窗口识别和项目建议。</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>项目手记 · 本地项目时间记录</string>
 </dict>

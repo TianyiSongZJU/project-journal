@@ -49,3 +49,21 @@ test('labels stop at the first area that fits the text, falling back only when n
  assert.equal(applicationLabels(slots,0,2,10)[0].at,0);
  assert.equal(applicationLabels(slots,0,2,70)[0].at,30);
 });
+
+test('window evidence marks only matching quarters of the correct application',()=>{
+ const word={app:'Word',start:540,end:555,seconds:540,projectId:'a',basis:{vision:375}};
+ const {runs}=applicationRuns([word,{...word,start:555,end:570,basis:{}},{app:'Edge',start:540,end:555,seconds:360}],540,570);
+ const slots=runs.find(run=>run.app==='Word').slots;
+ assert.deepEqual(slots[0].vision,[{projectId:'a',seconds:375}]);
+ assert.equal(slots[1].vision,undefined);
+ assert.equal(runs.find(run=>run.app==='Edge').slots[0].vision,undefined);
+});
+
+test('five-minute project hints survive a mixed quarter without inventing attributed hours',()=>{
+ const visionClues=[{project:'a',count:2},{},{conflict:true,count:3}];
+ const {runs}=applicationRuns([{app:'Word',start:540,end:555,seconds:510,visionClues}],540,555);
+ const q=runs[0].slots[0];
+ assert.equal(q.vision,undefined);
+ assert.equal(q.seconds,510);
+ assert.deepEqual(q.clues,[{project:'a',app:'Word',count:2,at:540},{conflict:true,count:3,app:'Word',at:550}]);
+});

@@ -2,11 +2,13 @@
 
 项目手记是一款本地优先的 macOS 和 Windows 桌面应用。它帮助用户记下长期项目今天做了什么、花了多少时间，以及下次从哪里继续。无需登录即可离线使用，采集与云同步均可选。
 
-- **记录**用于核对活动和文件变化，按 15 分钟划分时间段。自动线索和建议须经用户确认才能计入投入。
+- **记录**用于核对活动和文件变化，手动按 15 分钟划分，窗口建议按 5 分钟判断。自动线索和建议须经用户确认才能计入投入。
 - **项目**汇总总体笔记、每日记录、截止节点和工作入口。工作入口用链接、文件路径与进度备注帮助用户继续上次的工作。
 - **回顾**按年、月或时段查看投入，点选日期或周可继续补记。没有起止时间的记录不应凭空分配到时间轴。
 
 第一次接手先看 [仓库约定](../AGENTS.md)。了解具体操作可查 [使用指南](user-guide.md)，改界面前读 [界面设计约定](design-guidelines.md)。
+
+时间线的选区、已计入时段和忽略记录共同使用 5 分钟边界。同步设备应先全部更新，旧版的 15 分钟校验可能拒读含新边界的数据。前台活动仍按刻钟汇总，按分钟汇总的识别次数和格内首末匹配偏移只留本机。时间轴刻度和项目合并浮卡在 `src/web/vision-rail.js`。记录页和桌面提醒共用 `src/web/time-suggestions.js`。
 
 ## 从哪里改
 
@@ -74,6 +76,13 @@ JOURNAL_CORE="$testdir/core" node src/tests/work-links.browser.cjs
 - 替换本地应用前正常退出旧实例，等待保存成功。保存受阻时保留窗口，不强制结束。更新后在 Mac 上执行 `open "$PWD/项目手记.app"`，确认页面可用，并核对 `local/macos/startup-times.jsonl` 本次启动的 `pageReady`。
 - 提交前检查 `git status -sb` 和 `git diff --cached`。保留已有工作，勿提交个人记录、设备配置、密钥、临时截图或应用包。
 
+### macOS 本机签名与权限延续
+
+- 使用 `./scripts/build-macos.sh`，包括用 `JOURNAL_OUTPUT_DIR` 指定临时输出目录时。脚本优先取 `JOURNAL_SIGN_IDENTITY`，其次读取 `~/Library/Application Support/ProjectJournal/signing-identity`。配置内容为一行 40 位签名证书指纹，可通过 `security find-certificate -a -Z ~/Library/Keychains/login.keychain-db` 核对。自签开发证书可能不会出现在 `security find-identity` 的“有效身份”列表中，但只要 `codesign` 能实际使用该证书即可。私钥只在钥匙串，不拷入源码、应用包或同步目录。
+- 本机开发请长期沿用同一个专用身份和 bundle ID。没有配置的全新安装仍可临时签名。缺少已配置的身份、签名验证失败或尝试临时签名覆盖证书签名应用时，脚本会停止。确认钥匙串可访问后重试，不要通过 `codesign --sign -` 手动重签。若在受限环境中看不到身份，请在本机钥匙串可用的环境构建。
+- 安装前应同时验证应用和内嵌后端。用 `codesign -dr - 项目手记.app` 对比旧版和新版的 designated requirement，证书签名版本的身份应保持一致。更换签名身份时需在系统设置中重新授权辅助功能及屏幕录制。若旧条目已勾选但应用报告无权访问，请移除旧条目并重新选择当前目录的应用，完全退出后重开。不要自动重置系统权限数据库。
+- 本机自签身份仅用于个人开发，不随源码分发，不提供 Apple 公证。公开发布使用独立的签名与公证流程。详见 [Apple TN3127](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements)。
+
 ## 截图与分发
 
 生成 README 截图：先编译一个独立后端，再安装测试用 Playwright：
@@ -93,4 +102,12 @@ JOURNAL_CORE=/tmp/project-journal-demo-core JOURNAL_PLAYWRIGHT=/tmp/project-jour
 
 构建脚本通过 scripts/copy-release-licenses.sh 收集项目、第三方与 Go 工具链许可。Mac 应用内含 Resources/licenses；Windows 的 build/windows/licenses 必须和 exe 一起打包。不要删掉这些声明。
 
-发布前运行 Go/JavaScript 测试，并分别构建两平台发布包。macOS 包使用临时签名，尚未经过 Apple 公证；Windows 包尚无代码签名。Windows 运行与原生权限行为仍需实际设备验证。
+发布前运行 Go/JavaScript 测试，并分别构建两平台发布包。macOS 默认使用临时签名，可配置本机固定签名，尚未经过 Apple 公证；Windows 包尚无代码签名。Windows 运行与原生权限行为仍需实际设备验证。
+
+## 本机 AI 助手
+
+见 [本机插件安装和权限说明](../integrations/README.md)。授权与提案管理在 `src/web/mcp-settings.js`，仅应用会话能调用 `/api/mcp` 和 `/api/mcp/decide`。插件通过 `integrations/project-journal/server.py` 的标准输入输出对接 `src/mcp_api.go`，只接受独立短期凭据。不要在工具中直接访问数据库、通用会话或授权接口。回归测试使用独立的临时数据和本机目录。
+
+入口图标映射在 `src/web/work-icons.js`，可选字段 `WorkLink.icon` 只保存图标名，缺省按地址推断。修改图标后一起检查菜单、编辑标题、Markdown 候选及行内引用。
+
+斜杠菜单由 `editor/slash.js` 管理编辑事务，和 `editor/work-mention.js` 共享 `editor/suggestion-keys.js`。候选列表在 `web/slash.js`。内部笔记链接使用 `#journal-note/项目ID`，可追加 `/YYYY-MM-DD`。跳转前由 `web/app.js` 保存草稿。编辑器构建后用 `node editor/slash.browser.cjs`、`node tests/comfort.browser.cjs` 和 `node tests/refined-motion.browser.cjs` 验证菜单、位置恢复、撤销及动效。

@@ -1,6 +1,8 @@
 // Shared toolbar language: one optical size, rounded strokes and accessible labels.
 const stackedDocuments='<path transform="rotate(-12 10 13)" d="M8 5H5.5A1.5 1.5 0 0 0 4 6.5v12A1.5 1.5 0 0 0 5.5 20H14a1.5 1.5 0 0 0 1.5-1.5"/><g transform="rotate(9 15 10)"><path d="M10 2h7l4 4v10a1.5 1.5 0 0 1-1.5 1.5H10A1.5 1.5 0 0 1 8.5 16V3.5A1.5 1.5 0 0 1 10 2Z"/><path d="M17 2v4h4m-9 4h5m-5 3h3"/></g>';
 const paths={
+ vision:'<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/><circle cx="12" cy="11" r="3"/>',
+ plug:'<path d="M9 3v5m6-5v5M5 8h14M7 8v4a5 5 0 0 0 10 0V8m-5 9v4"/>',
  work:'<rect x="8" y="8" width="13" height="12" rx="2.5"/><path d="M16 5V4H5a2 2 0 0 0-2 2v9h2m7-1h5m-2-2 2 2-2 2"/>',
  workCopy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/>',
  workTrash:'<path d="M4 6h16M9 6V3h6v3M6 6l1 14h10l1-14m-8 4v6m4-6v6"/>',
@@ -51,7 +53,7 @@ export function setupToolbarActions(root=document){
  const nav=root.querySelector('.settings-nav');
  if(nav){
   const items=[...nav.querySelectorAll('[data-section]')];
-  const icons={'appearance-panel':'palette','estimate-panel':'clock','alias-panel':'groups','cloud-panel':'cloud','backup-panel':'folder','about-panel':'info'};
+  const icons={'appearance-panel':'palette','estimate-panel':'clock','alias-panel':'groups','cloud-panel':'cloud','mcp-panel':'plug','vision-panel':'vision','backup-panel':'folder','about-panel':'info'};
   const sections=nav.parentElement.querySelector('.settings-sections');
   const contentTop=()=>sections.getBoundingClientRect().top+parseFloat(getComputedStyle(sections).paddingTop);
   const highlight=active=>items.forEach(b=>b.setAttribute('aria-current',b===active?'location':'false'));

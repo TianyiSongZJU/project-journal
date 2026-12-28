@@ -39,5 +39,41 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.ok(sweep.x>50,'glow starts at the suggestion button');
   await page.emulateMedia({reducedMotion:'reduce'});
   assert.equal(await adopted.evaluate(el=>getComputedStyle(el,'::before').animationName),'none');
+  // Supply only the device-local part of the response. All saves and reminders use the real demo server.
+  await page.waitForFunction(()=>document.querySelector('#dt-inline-save').textContent.includes('已保存'));
+  await page.route('**/api/auto/timeline*',async route=>{
+   if(route.request().method()!=='GET')return route.continue();
+   const response=await route.fetch(),json=await response.json();
+   const item=json.evidence.find(x=>x.id==='fixture/9');
+   if(item)Object.assign(item,{projectId:'',attribution:{},visionClues:[{},{project:'p',count:2,first:60,last:240},{}]});
+   await route.fulfill({response,json});
+  });
+  await page.evaluate(()=>window.dispatchEvent(new Event('journal-suggestions-changed')));
+  const thin=page.locator('.dt-suggestion[data-suggestion^="545-550-"]');
+  await thin.waitFor();
+  await thin.hover();
+  if(process.env.JOURNAL_UI_SHOTS)await page.locator('.dt-workspace').screenshot({path:path.join(process.env.JOURNAL_UI_SHOTS,'five.png')});
+  await thin.locator('[data-adopt-suggestion]').click();
+  const row=page.locator('.dt-block-row.focused');
+  await page.waitForFunction(()=>document.querySelector('.dt-block-row.focused [data-field=start]')?.value==='545'&&document.querySelector('#dt-inline-save').textContent.includes('已保存'));
+  assert.equal(await row.locator('[data-field=end]').inputValue(),'550');
+  const readState=()=>page.evaluate(async()=>(await(await fetch('/api/state')).json()).state);
+  st=await readState();
+  assert(Math.abs(st.entries[0].hours-(2+20/60))<1e-8);
+  assert.equal(st.entries[0].note,'Keep note');
+  assert.deepEqual(await pending(),[]);
+  await row.locator('[data-delete]').click();
+  await thin.waitFor();
+  await page.waitForFunction(()=>document.querySelector('#dt-inline-save').textContent.includes('已保存'));
+  assert.equal((await readState()).entries[0].hours,2.25);
+  const pt=await page.locator('.dt-grid').evaluate(grid=>{
+   const lane=grid.querySelector('.dt-select-lane').getBoundingClientRect();
+   return {x:lane.left+lane.width/2,y:lane.top+(575-Number(grid.dataset.start))*Number(grid.dataset.scale)};
+  });
+  await page.mouse.click(pt.x,pt.y);
+  await page.waitForFunction(()=>document.querySelector('.dt-block-row.focused [data-field=start]')?.value==='570');
+  assert.equal(await row.locator('[data-field=end]').inputValue(),'585');
+  assert.deepEqual(errors,[]);
+  console.log('PASS five-minute suggestion, precise start/end and accounting, removal, manual 15-minute selection');
  }finally{if(browser)await browser.close();if(server.exitCode===null){server.kill();await new Promise(r=>server.once('exit',r))}fs.rmSync(dir,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exit(1)});

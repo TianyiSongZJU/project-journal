@@ -1,0 +1,90 @@
+const {chromium,webkit}=require(process.env.JOURNAL_PLAYWRIGHT_MODULE||'playwright');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
+(async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'journal-mcp-')),data=path.join(dir,'data'),local=path.join(dir,'local');fs.mkdirSync(data);fs.mkdirSync(local);
+ const server=spawn(process.env.JOURNAL_CORE,['--ui-only','--no-open','--data-dir',data,'--auto-home',local],{stdio:'ignore'});let browser;
+ try{
+  const sessionFile=path.join(os.tmpdir(),'project-journal-'+crypto.createHash('sha256').update(data).digest('hex').slice(0,24)+'.json');for(let i=0;i<150&&!fs.existsSync(sessionFile);i++)await new Promise(r=>setTimeout(r,100));const session=JSON.parse(fs.readFileSync(sessionFile));
+  browser=await(process.env.JOURNAL_BROWSER==='webkit'?webkit.launch({headless:true}):chromium.launch({channel:'msedge',headless:true}));
+  const page=await browser.newPage({viewport:{width:1240,height:850},deviceScaleFactor:2}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(session.url+'/?token='+session.token);await page.waitForFunction(()=>window.journalViewReady);
+  page.setDefaultTimeout(4000);
+  await page.evaluate(async()=>{
+   const data=await(await fetch('/api/state')).json();
+   data.state.projects=[{id:'demo',group:'科研',name:'研究进展',color:'#799b98',note:'总体目标',deadlines:[]},{id:'demo2',group:'科研',name:'论文',color:'#799b98',deadlines:[]},{id:'demo3',group:'项目',name:'旧项目',completed:true,color:'#799b98',deadlines:[]}];
+   data.state.entries=[];
+   const res=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+   if(!res.ok)throw Error(await res.text());
+  });
+  await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.locator('[data-page=settings]').first().evaluate(el=>el.click());
+  await page.click('[data-section=mcp-panel]');
+  const button=page.locator('#mcp-actions button'),file=path.join(local,'mcp-session.json');
+  await page.click('#mcp-picker summary'); await page.locator('#mcp-query').waitFor();
+  assert.equal(fs.existsSync(file),false);
+  assert(await button.isDisabled());
+  assert(await page.locator('#mcp-guide').isHidden());
+  await page.click('#mcp-help');
+  assert.equal(await page.locator('#mcp-guide dt').count(),4);
+  await page.click('#mcp-help');
+  if(process.env.MCP_SCREEN){
+   await page.setViewportSize({width:720,height:840});
+   await page.evaluate(()=>JournalAppearance.apply({scheme:'dark',accent:'iris'},{cache:false}));
+   await page.locator('#mcp-panel').screenshot({path:process.env.MCP_SCREEN+'.dark.png'});
+   assert(await page.locator('#mcp-picker').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+   await page.setViewportSize({width:1240,height:850});
+   await page.evaluate(()=>JournalAppearance.apply({scheme:'light',accent:'fern'},{cache:false}));
+  }
+  await page.click('#mcp-projects .project-group-select');
+  assert.equal(await page.locator('#mcp-projects .project-filter-row input:checked').count(),2);
+  assert(await page.locator('#mcp-all').evaluate(x=>x.indeterminate));
+  await page.click('#mcp-all');
+  assert.equal(await page.locator('#mcp-projects .project-filter-row input:checked').count(),3);
+  await page.click('#mcp-all');assert(await button.isDisabled());
+  await page.fill('#mcp-query','科研 研究');await page.click('#mcp-all');
+  await page.fill('#mcp-query','');await page.click('#mcp-only');
+  assert.equal(await page.locator('#mcp-projects .project-filter-row').count(),1);
+  await page.click('#mcp-only');
+  await page.click('#mcp-projects .project-list-recent-toggle');
+  assert.equal(await page.locator('#mcp-projects .project-filter-row:visible').count(),3);
+  await page.click('#mcp-scopes [data-scope=history]');
+  if(process.env.MCP_SCREEN)await page.locator('#mcp-panel').screenshot({path:process.env.MCP_SCREEN+'.open.png'});
+  assert.equal(await button.innerText(),'授权 2 小时');
+  await page.selectOption('#mcp-duration','480');
+  assert.equal(await button.innerText(),'授权 8 小时');
+  await page.click('#mcp-picker summary');await page.click('#mcp-write');await button.click();
+  await page.getByText('关闭授权',{exact:true}).waitFor();
+  const remaining=await page.evaluate(async()=>(await(await fetch('/api/mcp')).json()).expiresAt-Date.now());
+  assert(Math.abs(remaining-8*3600000)<30000);
+  const {url,token}=JSON.parse(fs.readFileSync(file));
+  async function call(name,args){
+   const r=await fetch(url+'/api/mcp/call',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({name,arguments:args})});
+   assert.equal(r.status,200);return r.json();
+  }
+  const args={projectId:'demo'},date='2026-12-08',text='继续核对实验结果';
+  assert.deepEqual((await call('search_projects',{})).projects.map(x=>x.id),['demo']);
+  assert.equal((await call('review_period',{...args,from:date,to:date})).total.recordedDays,0);
+  const {revision}=await call('get_project',args);
+  await call('propose_note',{...args,revision,date,text});
+  await page.locator('#mcp-pending p').waitFor({timeout:7000});
+  assert.equal((await call('get_project',args)).entries.length,0);
+  assert.equal(await page.locator('[data-section=mcp-panel]').getAttribute('aria-current'),'location');
+  if(process.env.MCP_SCREEN)await page.locator('#mcp-panel').screenshot({path:process.env.MCP_SCREEN});
+  await page.click('#mcp-pending button:last-child');
+  await page.waitForSelector('#mcp-pending article',{state:'detached'});
+  assert.equal((await call('get_project',args)).entries[0].note,text);
+  const other=await call('get_project',args);
+  await call('propose_deadline',{...args,revision:other.revision,date,title:'提交报告'});
+  await page.locator('#mcp-pending article').waitFor({timeout:7000});
+  await page.click('#mcp-pending button:first-child');
+  await page.waitForSelector('#mcp-pending article',{state:'detached'});
+  assert.equal((await call('get_project',args)).deadlines.length,0);
+  await page.click('#mcp-log summary');
+  assert(await page.locator('#mcp-log ol').isVisible());
+  await button.click();await page.waitForSelector('#mcp-access');
+  assert(await page.locator('#mcp-log').isHidden());
+  assert.equal(await page.locator('#mcp-scopes [aria-pressed=true]').count(),0);
+  assert(!fs.existsSync(file));assert.deepEqual(errors,[]);
+  console.log('PASS MCP settings');
+ }finally{await browser?.close();server.kill();fs.rmSync(dir,{recursive:true,force:true})}
+})().catch(err=>{console.error(err);process.exitCode=1});

@@ -41,6 +41,54 @@ type cloudSync struct {
 	paused        bool
 }
 
+var errCloudFineTimelineBlocked = errors.New("其他设备仍使用旧版同步格式，请先更新所有设备后再同步细粒度时间线")
+
+// hasFineTimeline reports data that an older client may reject because its
+// timeline checks only accept 15-minute boundaries. Recognition minute
+// details are deliberately excluded because they never enter State or the
+// cloud book.
+func hasFineTimeline(st State) bool {
+	for _, day := range st.TimelineDays {
+		if max(len(day.Blocks), len(day.Applied)) > 96 {
+			return true
+		}
+		for _, b := range day.Blocks {
+			if b.Start%15 != 0 || b.End%15 != 0 {
+				return true
+			}
+		}
+		for _, b := range day.Applied {
+			if b.Start%15 != 0 || b.End%15 != 0 {
+				return true
+			}
+		}
+		for _, d := range day.Dismissed {
+			if d.Start%15 != 0 || d.End%15 != 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func requireFineTimelinePeers(st State, heads [2]cloudHead, localSlot int) error {
+	if !hasFineTimeline(st) {
+		return nil
+	}
+	for i, h := range heads {
+		// The local manifest may still be an old-format head from the first
+		// upgraded run. This client can rewrite its own head as Format 2 in
+		// the same publish, so only the peer head is a blocker.
+		if i == localSlot {
+			continue
+		}
+		if h.Seq != 0 && h.Format < cloudFormatFineTimeline {
+			return errCloudFineTimelineBlocked
+		}
+	}
+	return nil
+}
+
 func newCloud(a *AutoCollector) *cloudSync {
 	c := &cloudSync{home: filepath.Join(a.home, "cloud-v1"), a: a, id: a.log.DeviceID}
 	if runtime.GOOS == "windows" {
@@ -248,6 +296,9 @@ func (c *cloudSync) sync(ctx context.Context, resolve string) error {
 	st, rev, e := s.read()
 	s.mu.Unlock()
 	if e != nil {
+		return e
+	}
+	if e = requireFineTimelinePeers(st, heads, c.slot); e != nil {
 		return e
 	}
 	st.History = nil

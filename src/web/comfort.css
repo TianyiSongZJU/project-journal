@@ -1,0 +1,11 @@
+/* Retain the existing inline first line and wrap alignment. */
+.task-title-line>.task-note{max-height:36px;overflow:hidden}
+.task-title-line>.task-note.note-clipped{
+ -webkit-mask-image:linear-gradient(to bottom,#000 55%,transparent);
+ mask-image:linear-gradient(to bottom,#000 55%,transparent)
+}
+#work-links .wl-menu[popover]{max-height:calc(100dvh - 16px);max-width:calc(100vw - 16px);overflow:auto;overscroll-behavior:contain}
+/* Unbounded notes in modal forms should not push actions off-screen. */
+dialog .markdown-editor:not(.has-note-height)>:is(.markdown-live,textarea){
+ max-height:clamp(140px,40vh,420px);overflow-y:auto
+}

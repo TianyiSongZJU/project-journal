@@ -14,3 +14,9 @@ test('month grid starts Monday and includes complete weeks',()=>{
  assert.equal(days.length,42);
  assert.equal(days[6],'2026-12-06');
 });
+test('relative typed dates use the local week and remain invalid in month fields',()=>{
+ for(const [text,want] of [['今天','2026-12-27'],['明天','2026-12-28'],['本周一','2026-12-21'],['下周五','2027-01-01'],['下星期天','2027-01-03'],['下周八','']]){
+  assert.equal(normalizeCalendarValue(text,'date','2026-12-27'),want);
+  assert.equal(normalizeCalendarValue(text,'month','2026-12-27'),'');
+ }
+});

@@ -39,9 +39,9 @@
 .dt-client-heading-group i { flex:none; width:5px; height:5px; border-radius:50%; background:var(--tone-surface-8fa280,#8fa280); }
 .dt-client-heading-empty { font-size:9px; line-height:27px; color:var(--tone-ink-a0a793,#a0a793); }
 .dt-client-file-heading { position:absolute; top:0; left:calc(var(--dt-activity-width,55%) + 12px); line-height:27px; font-size:9px; color:var(--tone-ink-9a8b69,#9a8b69); }
-.dt-client-column { position:absolute; top:0; bottom:0; left:calc(5px + var(--client-index) * var(--dt-activity-width,55%) / var(--client-count)); width:calc(var(--dt-activity-width,55%) / var(--client-count)); border-right:1px solid var(--tone-line-dce2d480,#dce2d480); box-sizing:border-box; background:var(--tone-surface-e9eee41c,#e9eee41c); }
+.dt-client-column { position:absolute; top:0; bottom:0; left:calc(var(--client-index) * var(--dt-activity-width,55%) / var(--client-count)); width:calc(var(--dt-activity-width,55%) / var(--client-count)); border-right:1px solid var(--tone-line-dce2d480,#dce2d480); box-sizing:border-box; background:var(--tone-surface-e9eee41c,#e9eee41c); }
 .dt-client-column:nth-of-type(even) { background:var(--tone-surface-e9eee440,#e9eee440); }
-.dt-client-column>.dt-app-area { left:5px!important; right:auto!important; width:calc(100% - 10px)!important; }
+.dt-client-column>.dt-app-area { left:4px!important; right:auto!important; width:calc(100% - 8px)!important; }
 .dt-client-column .dt-area-name { font-family:inherit; }
 .dt-client-evidence { margin-top:10px; padding-top:8px; border-top:1px solid var(--tone-line-e4e7dc,#e4e7dc); }
 .dt-client-evidence>span { display:block; margin-bottom:4px; color:var(--tone-ink-939c88,#939c88); font-size:9px; }

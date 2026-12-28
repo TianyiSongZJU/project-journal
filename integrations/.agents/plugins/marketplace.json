@@ -1,0 +1,12 @@
+{
+  "name": "project-journal-local",
+  "interface": {"displayName": "项目手记 · 本机"},
+  "plugins": [
+    {
+      "name": "project-journal",
+      "source": {"source": "local", "path": "./project-journal"},
+      "policy": {"installation": "AVAILABLE", "authentication": "ON_USE"},
+      "category": "Productivity"
+    }
+  ]
+}

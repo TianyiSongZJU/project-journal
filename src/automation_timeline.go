@@ -40,8 +40,8 @@ type TimelineRequest struct {
 }
 
 func validateTimelineBlocks(blocks []TimelineBlock, projects []Project, checkProjects bool) error {
-	if len(blocks) > 96 {
-		return errors.New("一天最多保留 96 个时间段")
+	if len(blocks) > 288 {
+		return errors.New("一天最多保留 288 个时间段")
 	}
 	ids := map[string]bool{}
 	known := map[string]bool{}
@@ -52,8 +52,8 @@ func validateTimelineBlocks(blocks []TimelineBlock, projects []Project, checkPro
 	sort.Slice(list, func(i, j int) bool { return list[i].Start < list[j].Start })
 	end := 0
 	for _, b := range list {
-		if b.ID == "" || len(b.ID) > 100 || ids[b.ID] || b.Start < 0 || b.End > 1440 || b.End <= b.Start || b.Start%15 != 0 || b.End%15 != 0 || b.Start < end {
-			return errors.New("时间段需按 15 分钟对齐，且不能重叠")
+		if b.ID == "" || len(b.ID) > 100 || ids[b.ID] || b.Start < 0 || b.End > 1440 || b.End <= b.Start || b.Start%5 != 0 || b.End%5 != 0 || b.Start < end {
+			return errors.New("时间段需按 5 分钟对齐，且不能重叠")
 		}
 		if checkProjects && b.ProjectID != "" && !known[b.ProjectID] {
 			return errors.New("所选项目已不存在，请重新分配")
@@ -205,11 +205,20 @@ func (a *AutoCollector) handleTimeline(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		logs = currentBindingLogs(logs, c, a.log.DeviceID)
+		votes := a.localVisionVotes()
+		clues := map[string][]visionClue{}
 		merged := map[string]AutoEvidence{}
 		devices := map[string]string{}
 		deviceIDs := map[string]string{}
 		for _, log := range logs {
 			for id, e := range log.Evidence {
+				if log.DeviceID == a.log.DeviceID {
+					if parts := visionClues(e, votes); parts != nil {
+						clues[id] = parts
+					} else {
+						e = visionMatch(e, votes)
+					}
+				}
 				merged[id] = e
 				devices[id] = log.DeviceName
 				deviceIDs[id] = log.DeviceID
@@ -217,6 +226,7 @@ func (a *AutoCollector) handleTimeline(w http.ResponseWriter, r *http.Request) {
 		}
 		merged = classifyFileBursts(merged, c)
 		type timelineEvidence struct {
+			VisionClues []visionClue `json:"visionClues,omitempty"`
 			AutoEvidence
 			DeviceName string `json:"deviceName"`
 			DeviceID   string `json:"deviceId"`
@@ -224,7 +234,7 @@ func (a *AutoCollector) handleTimeline(w http.ResponseWriter, r *http.Request) {
 		list := []timelineEvidence{}
 		for _, e := range merged {
 			if validDate(e.Date) {
-				list = append(list, timelineEvidence{e, devices[e.ID], deviceIDs[e.ID]})
+				list = append(list, timelineEvidence{AutoEvidence: e, DeviceName: devices[e.ID], DeviceID: deviceIDs[e.ID], VisionClues: clues[e.ID]})
 			}
 		}
 		sort.Slice(list, func(i, j int) bool {

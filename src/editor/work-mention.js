@@ -1,3 +1,4 @@
+import {suggestionKeys} from './suggestion-keys.js';
 import {$node,$remark} from '@milkdown/kit/utils';
 import {Plugin} from '@milkdown/kit/prose/state';
 
@@ -52,13 +53,6 @@ export function mentionPlugin(input,service){
  }
  return new Plugin({
   view:()=>({update,destroy:close}),
-  props:{
-   handleKeyDown(view,event){
-    if(!picker||event.isComposing||view.composing)return false;
-    if(event.key==='Escape'){close();event.stopPropagation();return true}
-    return picker.key(event.key);
-   },
-   handleDOMEvents:{blur(){close();return false}}
-  }
+  props:suggestionKeys(()=>picker,close)
  });
 }

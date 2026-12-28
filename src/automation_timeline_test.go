@@ -268,3 +268,46 @@ func TestTimelineModificationOnlyOnChangedAllocation(t *testing.T) {
 		t.Fatal("equal-duration move did not update project")
 	}
 }
+
+func TestFiveMinuteSuggestionsPreserveManualBase(t *testing.T) {
+	a, st, rev, _ := autoFixture(t)
+	pid, date := st.Projects[0].ID, "2026-10-23"
+	st.Entries = []Entry{{ProjectID: pid, Date: date, Kind: "hours", Hours: 2, Note: "keep"}}
+	rev, err := a.store.save(st, rev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rev, err = a.saveTimelineDismissal(TimelineDismissalRequest{Revision: rev, Date: date, Start: 545, End: 550, ProjectID: pid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cursor int
+	for _, n := range []int{5, 5, 10, 0} {
+		var blocks []TimelineBlock
+		if n > 0 {
+			blocks = []TimelineBlock{{ID: "segment", ProjectID: pid, Start: 550, End: 550 + n}}
+		}
+		st, rev, err = a.saveTimeline(TimelineRequest{Revision: rev, Date: date, Blocks: blocks, Apply: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, rev, err = a.store.read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := st.TimelineDays[date]
+		if math.Abs(st.Entries[0].Hours-(2+float64(n)/60)) > 1e-9 || st.Entries[0].Note != "keep" || len(d.Dismissed) != 1 || timelineTotals(d.Applied)[pid] != n {
+			t.Fatalf("incorrect %d minute save: %+v", n, d)
+		}
+		if n == 10 {
+			cursor = st.History.Cursor
+		}
+	}
+	restored, _, err := a.store.restoreHistory(rev, cursor)
+	if err != nil || timelineTotals(restored.TimelineDays[date].Applied)[pid] != 10 {
+		t.Fatal("restore", err)
+	}
+	if validateTimelineBlocks([]TimelineBlock{{ID: "bad", Start: 542, End: 550}}, nil, false) == nil || validateTimelineDismissals([]TimelineDismissal{{Start: 540, End: 548}}) == nil {
+		t.Fatal("non five-minute boundary accepted")
+	}
+}

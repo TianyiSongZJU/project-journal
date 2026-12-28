@@ -1,6 +1,17 @@
 import {dateKey,parseDate,addDays} from './model.js';
-export function normalizeCalendarValue(value,kind='date'){
+const offsets=new Map([['前天',-2],['昨天',-1],['今天',0],['明天',1],['后天',2],['大后天',3]]);
+export function normalizeCalendarValue(value,kind='date',today){
  const text=value.trim().replace(/[/.]/g,'-');
+ if(kind==='date'&&/^[前昨今明后大本这上下]/.test(text)){
+  const base=today||dateKey(new Date());
+  if(offsets.has(text))return addDays(base,offsets.get(text));
+  const week=text.match(/^([本这上下])(?:周|星期)([一二三四五六日天])$/);
+  if(week){
+   const shift=week[1]==='下'?7:week[1]==='上'?-7:0;
+   const day='一二三四五六日'.indexOf(week[2].replace('天','日'));
+   return addDays(base,shift+day-(parseDate(base).getDay()+6)%7);
+  }
+ }
  const compact=kind==='month'?/^(\d{4})(\d{2})$/:/^(\d{4})(\d{2})(\d{2})$/;
  const match=text.match(kind==='month'?/^(\d{4})-(\d{1,2})$/:/^(\d{4})-(\d{1,2})-(\d{1,2})$/)||text.match(compact);
  if(!match)return '';
@@ -40,7 +51,8 @@ export function setupDatePickers(root=document){
   if(input.dataset.calendarKind)return;
   // WebKit reports unsupported month inputs as "text"; preserve the declared kind.
   const kind=input.getAttribute('type');
-  input.dataset.calendarKind=kind;input.type='text';input.inputMode='numeric';
+  input.dataset.calendarKind=kind;input.type='text';input.inputMode=kind==='month'?'numeric':'text';
+  if(kind==='date'&&!input.title)input.title='可输入日期、今天、明天或下周五等';
   input.autocomplete='off';input.spellcheck=false;input.placeholder ||= kind==='month'?'YYYY-MM':'YYYY-MM-DD';
   input.classList.add('shared-date-input');
   const control=document.createElement('span');control.className='shared-date-control';
@@ -61,6 +73,7 @@ export function setupDatePickers(root=document){
   input.addEventListener('click',reveal);
   input.addEventListener('keydown',event=>{
    if(event.key==='ArrowDown'&&event.altKey){event.preventDefault();open(input,trigger)}
+   if(event.isComposing)return;
    if(event.key==='Enter'&&!validate(input,true)){event.preventDefault();input.reportValidity()}
   });
   trigger.onclick=()=>{

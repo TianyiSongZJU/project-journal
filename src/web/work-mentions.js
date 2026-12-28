@@ -1,3 +1,4 @@
+import {workIcon,resolveWorkIcon} from './work-icons.js';
 import {toolbarIcon} from './toolbar-icons.js';
 
 const live=new Set();
@@ -15,10 +16,11 @@ function chip(attrs,fragment){
   const heading=item?context.projects().find(p=>p.id===attrs.pid).name+' · '+name:name;
   const note=item?.note?.trim();
   const title=note?heading+'\n'+note:heading;
-  if(dom.title===title&&dom.dataset.kind===item?.kind)return;
+  const icon=item?resolveWorkIcon(item):'';
+  if(dom.title===title&&dom.dataset.kind===icon)return;
   dom.title=title;dom.classList.toggle('missing',!item);
-  dom.dataset.kind=item?.kind||'';
-  dom.innerHTML=toolbarIcon(item?context.icon(item):'work');
+  dom.dataset.kind=icon;
+  dom.innerHTML=item?workIcon(item):toolbarIcon('work');
   const label=document.createElement('span');label.textContent=name;dom.append(label);
  }
  live.add(render);render();
@@ -68,7 +70,7 @@ function picker(input,editor,choose){
   results.sort((a,b)=>Number(a.item.done)-Number(b.item.done)||Number(b.item.pinned)-Number(a.item.pinned));
   for(const {pid,id,item,project} of results){
    const row=document.createElement('button');row.type='button';
-   row.innerHTML=toolbarIcon(context.icon(item))+'<span></span><small></small>';
+   row.innerHTML=workIcon(item)+'<span></span><small></small>';
    row.querySelector('span').textContent=item.name;
    row.lastChild.textContent=[all?project:'',item.done?'已完成':''].filter(Boolean).join(' · ');
    row.title=project+' · '+item.name;row.onclick=()=>choose({pid,id});list.append(row);

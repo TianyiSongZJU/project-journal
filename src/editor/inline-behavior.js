@@ -80,7 +80,7 @@ export function configureInlineBehavior(ctx){
  // The source editor lives inside the equation itself; suppress the old popup.
  ctx.set('INLINE_LATEX_TOOLTIP_SPEC',{});
  ctx.update(nodeViewCtx,views=>views.concat([['math_inline',mathView]]));
- ctx.update(prosePluginsCtx,plugins=>[listFolding,new Plugin({props:{decorations:state=>decorations(state,focused),handleDOMEvents:{focus:view=>{focused=true;queueMicrotask(()=>{if(!view.isDestroyed)view.dispatch(view.state.tr)});return false},blur:view=>{focused=false;queueMicrotask(()=>{if(!view.isDestroyed)view.dispatch(view.state.tr)});return false}},handleKeyDown:(view,event)=>{
+ ctx.update(prosePluginsCtx,plugins=>[listFolding,new Plugin({props:{decorations:state=>decorations(state,focused),handleDOMEvents:{focus:view=>{focused=true;queueMicrotask(()=>{if(!view.isDestroyed&&view.dom.isConnected)view.dispatch(view.state.tr)});return false},blur:view=>{focused=false;queueMicrotask(()=>{if(!view.isDestroyed&&view.dom.isConnected)view.dispatch(view.state.tr)});return false}},handleKeyDown:(view,event)=>{
   if(event.isComposing||event.shiftKey||event.metaKey||event.ctrlKey||event.altKey||!view.state.selection.empty||!['ArrowLeft','ArrowRight'].includes(event.key))return false;
   const marks=markArrow(view.state,event.key);if(marks!==null){view.dispatch(view.state.tr.setStoredMarks(marks));return true}
   const {$from}=view.state.selection,node=event.key==='ArrowLeft'?$from.nodeBefore:$from.nodeAfter;

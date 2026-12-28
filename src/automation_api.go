@@ -22,6 +22,10 @@ func (a *AutoCollector) handle(w http.ResponseWriter, r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, "/api/auto") {
 		return false
 	}
+	if strings.HasPrefix(r.URL.Path, "/api/auto/vision/") {
+		a.handleVision(w, r)
+		return true
+	}
 	switch r.URL.Path {
 	case "/api/auto/timeline/dismiss":
 		a.handleTimelineDismissal(w, r)
@@ -57,7 +61,7 @@ func (a *AutoCollector) handle(w http.ResponseWriter, r *http.Request) bool {
 		a.mu.Lock()
 		stats := a.stats
 		a.mu.Unlock()
-		autoJSON(w, map[string]any{"config": c, "configRevision": cr, "bindingIssues": autoBindingIssues(c), "stats": effectiveAutoStats(c, stats), "platform": runtime.GOOS})
+		autoJSON(w, map[string]any{"visionStatus": a.visionStatus(), "config": c, "configRevision": cr, "bindingIssues": autoBindingIssues(c), "stats": effectiveAutoStats(c, stats), "platform": runtime.GOOS})
 	case "/api/auto":
 		if r.Method != "GET" {
 			w.WriteHeader(405)
