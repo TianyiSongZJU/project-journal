@@ -156,9 +156,9 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.match(outsideLine.mask,/linear-gradient/);
   assert(outsideLine.opacity<activeLine.opacity);
   await page.waitForFunction(()=>[...document.querySelectorAll('.dt-match-tick.is-evidence-active i')].some(m=>m.getBoundingClientRect().width>12));
-  assert.equal(await tip.locator('.dt-match-row').count(),7);
+  assert.equal(await tip.locator('.dt-match-row').count(),6);
   assert.match(await tip.locator('.dt-match-row').first().getAttribute('aria-label'),/09:00至09:30/);
-  assert.match(await tip.locator('.is-unknown').innerText(),/09:32/);
+  assert.equal(await tip.locator('.is-unknown').count(),0);
   assert.match(await tip.locator('.is-current').innerText(),/项目 B/);
   assert((await tip.boundingBox()).x>(await tick.boundingBox()).x);
   const guideBox=await page.locator('.dt-guides').boundingBox(),tickBox=await tick.boundingBox();
@@ -294,7 +294,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.keyboard.press('Escape');
   await allocation.hover();
   assert.equal(await allocation.locator('.dt-bands .is-pending:visible').count(),1);
-  assert.equal(await allocation.locator('.dt-bands .is-pending').evaluate(i=>getComputedStyle(i,'::before').borderLeftStyle),'dashed');
+  assert.equal(await allocation.locator('.dt-bands .is-pending').evaluate(i=>getComputedStyle(i,'::before').borderLeftStyle),'none');
   assert.equal(await page.locator('.dt-block-row').count(),1);
   await shot('pending-one');
   await more.click();
@@ -588,17 +588,25 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await sample.locator('[data-frame-details]').click();
   await panel.waitFor();
   assert.equal(await checks.count(),3);
-  assert.equal(await panel.locator('[data-review-project]').inputValue(),'b');
+  await shot('pending-review');
+
+  assert(await alignedRows());
+  await panel.locator('.dt-minute-status:visible[aria-expanded=false]').evaluateAll(buttons=>buttons.forEach(b=>b.click()));
+  await panel.locator('[aria-label="下一段"]:visible').click();
+  assert.match(await panel.innerText(),/需补记/);
+  await panel.locator('.dt-minute-status:visible[aria-expanded=false]').evaluateAll(buttons=>buttons.forEach(b=>b.click()));
   assert.match(await panel.innerText(),/PowerPoint.*4 次/);
-  assert.match(await panel.innerText(),/中等/);
+  assert.match(await panel.textContent(),/中等/);
   assert(await panel.locator('.dt-vote-basis').evaluateAll(rows=>rows.length===2&&rows.every(r=>r.scrollWidth<=r.clientWidth+1)));
   assert.match(await panel.innerText(),/前台时长不足以自动计满/);
   await shot('mixed-basis');
   await page.emulateMedia({colorScheme:'dark'});
   await shot('mixed-dark');
   await page.emulateMedia({colorScheme:'light'});
+  await panel.locator('[aria-label="上一段"]:visible').click();
   await checks.nth(1).check();await savedUI();
   assert.match(await page.locator('#dt-selected-total').innerText(),/^10 *分/);
+  await panel.locator('[aria-label="下一段"]:visible').click();
   await checks.nth(2).check();await savedUI();
   assert.match(await page.locator('#dt-selected-total').innerText(),/^15 *分/);
   assert.deepEqual((await readDay()).applied.map(b=>[b.projectId,b.start,b.end]),[['a',540,545],['b',545,550],['b',550,555]]);
@@ -639,7 +647,9 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await savedFrame.locator('[data-frame-details]').click();
   await panel.waitFor();
   assert.equal(await checks.count(),2);
+  await panel.locator('[aria-label="下一段"]:visible').click();
   assert.match(await panel.innerText(),/中等/);
+  await panel.locator('.dt-minute-status:visible[aria-expanded=false]').evaluateAll(buttons=>buttons.forEach(b=>b.click()));
   assert.match(await panel.innerText(),/同名应用/);
   await shot('carry-basis');
   await checks.nth(1).check();await savedUI();
@@ -677,10 +687,12 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await minGroup.locator('[data-frame-details]').click();
   assert.equal(await panel.locator('.dt-minute-project').count(),3);
   await shot('minute-summary');
-  await panel.locator('summary').first().click();
-  await panel.locator('.dt-minute-edit').first().click();
-  assert(await alignedRows());
+  const rail=panel.locator('.dt-minute-rail').first();
+  assert.equal(await rail.locator('button').count(),2);
+  await rail.locator('button').last().click();
+  assert.equal(await panel.locator('[aria-label="开始时间"]').inputValue(),'09:10');
   await shot('minute-edit');
+  assert(await alignedRows());
   await page.keyboard.press('Escape');
   await minGroup.locator('[data-adopt-suggestion]').click();
   await savedUI();
@@ -689,19 +701,29 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.setViewportSize({width:940,height:710});
   const narrow=page.locator('.dt-allocation [data-frame-details]');
   await narrow.click();await panel.waitFor();
-  await panel.locator('summary').nth(1).click();
-  await panel.locator('.dt-minute-edit:visible').click();
+  await panel.locator('.dt-minute-edit:visible').nth(1).click();
   const form=panel.locator('form');
   const choose=form.locator('[aria-label="分配项目"]');
   await choose.selectOption('c');
   assert.match(await form.locator('.dt-minute-choice>span').textContent(),/项目 C/);
   await choose.selectOption('b');
-  await form.locator('[aria-label="结束时间"]').fill('09:07');
+  const handle=panel.locator('.dt-minute-draft span').last();
+  const endBox=await handle.boundingBox(),track=await panel.locator('.dt-minute-rail').nth(1).boundingBox();
+  const x=endBox.x+endBox.width-2,y=endBox.y+endBox.height/2;
+  await page.mouse.move(x,y);await page.mouse.down();
+  await page.mouse.move(x-track.width/15,y,{steps:4});await page.mouse.up();
+  const endInput=form.locator('[aria-label="结束时间"]');
+  assert.equal(await endInput.inputValue(),'09:07');
+  await form.locator('[aria-label="结束时间推后一分钟"]').click();
+  assert.equal(await endInput.inputValue(),'09:08');
+  await endInput.press('ArrowDown');
+  assert.equal(await endInput.inputValue(),'09:07');
+  assert.equal((await readDay()).applied.reduce((n,b)=>n+b.end-b.start,0),13);
   assert(await alignedRows());
   if(process.env.JOURNAL_UI_SHOTS)await panel.screenshot({scale:'css',path:path.join(process.env.JOURNAL_UI_SHOTS,'minute-light-panel.png')});
   await shot('minute-light');
   assert(await alignedRows());
-  await form.locator('button').click();await savedUI();
+  await form.locator('[type=submit]').click();await savedUI();
   assert.equal((await readDay()).applied.reduce((n,b)=>n+b.end-b.start,0),12);
   await page.locator('[data-page="projects"]').first().click();
   await page.locator('[data-select-project="b"]').click();
@@ -720,12 +742,14 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await rules.nth(1).locator('summary').click();
   await rules.nth(1).evaluate(el=>el.closest('section').scrollIntoView({block:'start'}));
   if(process.env.JOURNAL_UI_SHOTS)await settings.screenshot({scale:'css',path:path.join(process.env.JOURNAL_UI_SHOTS,'minute-settings.png')});
-  await settings.locator('[data-suggestion-rule=fileOnly]').uncheck();
+  assert.equal(await settings.locator('[data-suggestion-rule=fileOnly]').count(),0);
+  await rules.first().locator('summary').click();
+  await settings.locator('[data-suggestion-rule=crossApp]').uncheck();
   await settings.locator('#auto-display-gap').fill('7');
   await settings.locator('#auto-save-config').click();
   await settings.waitFor({state:'hidden',timeout:5000});
   const config=await page.evaluate(async()=>(await(await fetch('/api/auto/status')).json()).config);
-  assert.equal(config.suggestionRules.fileOnly,false);
+  assert.equal(config.suggestionRules.crossApp,false);
   assert.equal(config.displayGapMinutes,7);
   // Simulated host and clock, without enabling the real system observer.
   await page.route('**/api/auto/status',async route=>{
@@ -749,6 +773,39 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.waitForFunction(()=>document.querySelector('#dt-selected-total')?.textContent.includes('12'));
   await refreshAt('12:22');
   assert.equal(await total(),12);
+  {
+  // Two isolated one-minute suggestions share one rail and never fill the gap.
+  const oneMinute=Array.from('-----------a--a',id=>id==='a'?60:0);
+  evidence.splice(0,evidence.length,{...evidence[0],id:'short',seconds:120,minuteSeconds:oneMinute,cellSeconds:[0,0,120],attribution:{journal:120},bucketStart:base+600*60});
+  await refreshAt('12:23');
+  const short=page.locator('.dt-suggestion[data-start="600"]');
+  await short.hover();
+  assert.equal(await short.locator('.dt-bands i strong').innerText(),'2分');
+  await point(short,.55,.86);
+  await panel.waitFor();
+  assert.equal(await panel.locator('.dt-minute-rail').count(),1);
+  const pieces=panel.locator('.dt-minute-rail button');
+  assert.equal(await pieces.count(),2);
+  await pieces.last().click();
+  assert.equal(await panel.locator('[aria-label="开始时间"]').inputValue(),'10:14');
+  assert(await alignedRows());
+  const h=panel.locator('.dt-minute-draft span').first(),handleBox=await h.boundingBox();
+  const px=(await panel.locator('.dt-minute-rail').boundingBox()).width/15;
+  await page.mouse.move(handleBox.x+3,handleBox.y+10);
+  await page.mouse.down();await page.mouse.move(handleBox.x+3-px,handleBox.y+10,{steps:3});await page.mouse.up();
+  assert.equal(await panel.locator('[aria-label="开始时间"]').inputValue(),'10:13');
+  assert.equal(await panel.locator('.dt-minute-line:visible time').innerText(),'10:13–10:15');
+  if(process.env.JOURNAL_UI_SHOTS){
+   for(const scheme of ['light','dark']){
+    await page.emulateMedia({colorScheme:scheme});
+    await panel.screenshot({path:path.join(process.env.JOURNAL_UI_SHOTS,'minute-short-'+scheme+'.png')});
+   }
+  }
+  await panel.locator('.dt-minute-edit:visible').click();
+  assert.equal(await panel.locator('.dt-minute-line:visible time').innerText(),'10:14–10:15');
+  await page.keyboard.press('Escape');
+  assert.equal(await total(),12);
+  }
   assert.deepEqual(errors,[]);
   console.log('PASS guide, quarter overview/detail hit testing, exact rail clicks, aligned headers and controls, full-day adoption and undo, legend spans, light/dark and keyboard');
  }finally{if(browser)await browser.close();if(server.exitCode===null){server.kill();await new Promise(r=>server.once('exit',r))}fs.rmSync(dir,{recursive:true,force:true})}

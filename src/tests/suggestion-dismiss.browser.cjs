@@ -49,8 +49,11 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
    await route.fulfill({response,json});
   });
   await page.evaluate(()=>window.dispatchEvent(new Event('journal-suggestions-changed')));
-  const thin=page.locator('.dt-suggestion[data-suggestion^="545-550-"]');
-  await thin.waitFor();
+  const thin=page.locator('.dt-suggestion.is-dismissed[data-start="540"]:has([data-part-start="545"])');
+  await thin.waitFor({timeout:5000});
+  assert.match(await thin.getAttribute('aria-label'),/09:00至09:15/);
+  assert.match(await thin.locator('[data-adopt-suggestion]').getAttribute('aria-label'),/恢复并计入/);
+  assert(await thin.evaluate(el=>Math.abs(el.getBoundingClientRect().height-15*Number(el.closest('.dt-grid').dataset.scale))<1));
   await thin.hover();
   if(process.env.JOURNAL_UI_SHOTS)await page.locator('.dt-workspace').screenshot({path:path.join(process.env.JOURNAL_UI_SHOTS,'five.png')});
   await thin.locator('[data-adopt-suggestion]').click();

@@ -47,7 +47,7 @@ export function setupDayTimeline({getState,flushMain,applyEnvelope,toast,esc,get
  const allocationSnapshot=d=>JSON.stringify({blocks:d.blocks||[],applied:d.applied||[]});
  function adopt(){const d=stored();blocks=clone(d.blocks||[]);applied=clone(d.applied||[]);baseline=allocationSnapshot(d);dirty=false;if(defaultProject&&!project(defaultProject))defaultProject='';if(!defaultProject)defaultProject=[...blocks].reverse().find(b=>project(b.projectId))?.projectId||''}
  function status(text,error=false){const el=$('#auto-draft-status');el.textContent=text;el.classList.toggle('auto-error',error);const inline=root.querySelector('#dt-inline-save');if(inline){inline.textContent=error?'未保存':dirty?'保存中…':'已保存';inline.classList.toggle('auto-error',error)}}
- async function refresh(){const generation=++loadGeneration,res=await fetch('/api/auto/timeline');if(!res.ok)throw Error('活动线索读取失败');const data=await res.json();if(generation!==loadGeneration)return;evidence=data.evidence||[];evidenceWarnings=data.warnings||[];dateStamps=data.dateStamps||{};if(!dirty&&!saving&&!drag&&!activityRange.isDragging()){adopt();await applyCompletedQuarters()}}
+ async function refresh(){const generation=++loadGeneration,res=await fetch('/api/auto/timeline');if(!res.ok)throw Error('活动线索读取失败');const data=await res.json();if(generation!==loadGeneration)return;evidence=data.evidence||[];evidenceWarnings=data.warnings||[];dateStamps=data.dateStamps||{};if(!dirty&&!saving&&!drag&&!framePopup&&!activityRange.isDragging()){adopt();await applyCompletedQuarters()}}
  // Opt-in, prospective only. Do not reapply a range after an undo, on
  // opening old dates or before idle reconciliation has had time to settle.
  async function applyCompletedQuarters(){
@@ -127,7 +127,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   const cuts=new Map();
   panel.setAttribute('role','group');
   panel.setAttribute('aria-label','调整时间段');
-  const rows=items.map((b,i)=>{
+  function basisFor(b){
    const basis=[];
    if(b.minute&&b.reasons?.length)basis.push(`<span class="dt-vote-basis">${confidenceBadge(b.confidence)}${b.reasons.map(esc).join('<br>')}</span>`);
    if(b.pending&&b.continuityBasis)basis.push(`<span class="dt-vote-basis">${confidenceBadge('medium')}${b.continuityBasis.map(esc).join('<br>')}</span>`);
@@ -140,24 +140,25 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
     const sources=vote.reasons.slice(0,-1).map(esc).join('<br>');
     basis.push(`<span class="dt-vote-basis">${time}${heading}<br>${sources}</span>`);
    }
-   if(b.review){
-    const choices=b.projectIds.filter(project);
-    const matches=choices.map(id=>`<option value="${esc(id)}" ${id===b.projectId?'selected':''}>${esc(label(id))}</option>`).join('');
-    const options='<option value="">选择项目</option>'+(matches?`<optgroup label="窗口线索">${matches}</optgroup>`:'')+
-     projectOptionHTML(getState().projects.filter(p=>!choices.includes(p.id)),getState().settings.projectGroups||[]);
-    return `<div class="dt-group-segment dt-check-row"><span><time>${fmt(b.start)}–${fmt(b.end)}</time><small>${b.review}</small><select data-review-project="${i}" aria-label="${fmt(b.start)} 选择归属项目">${options}</select>${basis.join('')}</span><input type="checkbox" disabled data-frame-part="${i}" aria-label="计入 ${fmt(b.start)}至${fmt(b.end)}"></div>`;
-   }
-   return `<label class="dt-group-segment" style="--project-color:${esc(color(b.projectId))}"><span><time>${fmt(b.start)}–${fmt(b.end)}</time><small>${b.end-b.start} 分钟</small><b>${esc(label(b.projectId))}</b>${basis.join('')}</span><input type="checkbox" aria-label="计入 ${esc(label(b.projectId))} ${fmt(b.start)}至${fmt(b.end)}" data-frame-part="${i}"></label>`;
-  }).join('');
+   if(!basis.length&&b.reasons?.length)basis.push('<span class="dt-vote-basis">'+b.reasons.map(esc).join('<br>')+'</span>');
+   return basis.join('');
+  }
+  function choicesFor(b){
+   if(!b.review)return projectOptions(b.projectId);
+   const choices=b.projectIds.filter(project);
+   const matches=choices.map(id=>`<option value="${esc(id)}" ${id===b.projectId?'selected':''}>${esc(label(id))}</option>`).join('');
+   return '<option value="">选择项目</option>'+(matches?`<optgroup label="窗口线索">${matches}</optgroup>`:'')+
+    projectOptionHTML(getState().projects.filter(p=>!choices.includes(p.id)),getState().settings.projectGroups||[]);
+  }
   const limited=items.some(b=>b.review&&b.projectId);
-  const note=limited?'前台时长不足以自动计满，确认实际工作后可勾选补记。':'待核对段未自动计时，确认实际工作后勾选计入。';
-  panel.innerHTML=evidenceCard(fmt(frame.displayStart)+'–'+fmt(frame.displayEnd),'',`<div class="dt-breakdown">${rows}</div>`,items.some(b=>b.review)?note:part?'<button type="button" class="quiet" data-skip-part>不采纳这段建议</button>':'');
+  const note=limited?'前台时长不足以自动计满。核对后可勾选或调整补记。':'归属不明确，点「调整」选择项目后再计入。';
+  panel.innerHTML=evidenceCard(fmt(frame.displayStart)+'–'+fmt(frame.displayEnd),'',`<div class="dt-breakdown"></div>`,items.some(b=>b.review)?note:part?'<button type="button" class="quiet" data-skip-part>不采纳这段建议</button>':'');
   document.body.append(panel);
-  const checks=[...panel.querySelectorAll('[data-frame-part]')],skip=panel.querySelector('[data-skip-part]');
+  const skip=panel.querySelector('[data-skip-part]');
   const rect=anchor.getBoundingClientRect();
   const top=part&&anchor.detail?rect.top+(part.start-anchor.detail.displayStart)*SCALE:rect.top;
   const place=()=>{if(panel.isConnected)placeTimelinePopover(panel,{beside:true,anchor:{top,left:rect.left,right:rect.right},scroller:root.querySelector('.dt-scroll')})};
-  const summarize=compactReview(panel,items,{esc,label,color,fmt,projectOptions,place,selected:b=>coveredSlices(blocks,b).length>0,
+  const summarize=compactReview(panel,items,{esc,label,color,fmt,choicesFor,basisFor,place,frame,selected:b=>coveredSlices(blocks,b).length>0,
    save(b,next){
     if(!active||day!==date||drag||reviewingSuggestion||framePopup!==panel)return '请重新打开该时间段';
     if(!project(next.projectId))return '请选择一个项目';
@@ -171,14 +172,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
    }});
   function update(){
    summarize();
-   const activeItems=items.filter((b,i)=>{
-    checks[i].checked=coveredSlices(blocks,b).length>0;
-    if(b.review){
-     checks[i].disabled=!b.projectId;
-     panel.querySelector(`[data-review-project="${i}"]`).disabled=checks[i].checked;
-    }
-    return checks[i].checked;
-   });
+   const activeItems=items.filter(b=>coveredSlices(blocks,b).length);
    panel.querySelector('header strong').textContent='已选 '+minutes(activeItems)+' 分钟';
    if(skip){
     const candidates=suggestionList.filter(s=>!s.dismissed).flatMap(s=>s.segments||[s]);
@@ -190,12 +184,6 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   panel.onchange=e=>{
    const check=e.target;
    if(check.closest('form'))return;
-   if(check.matches('[data-review-project]')){
-    const item=items[Number(check.dataset.reviewProject)];
-    item.projectId=check.value;
-    cuts.delete(item);
-    update();return;
-   }
    const b=items[Number(check.dataset.framePart)];
    if(!b||day!==date||drag||reviewingSuggestion||!active){closeFramePopup();return}
    if(check.checked){
@@ -228,7 +216,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   };
   update();
   place();
-  panel.querySelector('summary, select, [data-frame-part]:enabled')?.focus({preventScroll:true});
+  panel.querySelector('[data-frame-part]:enabled, .dt-minute-edit')?.focus({preventScroll:true});
  }
  function hideGuideTip(){
   closeFramePopup();
@@ -252,8 +240,8 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
     const overlaps=blocks.filter(b=>b.start<row.end&&b.end>row.start);
     const done=overlaps.some(b=>b.projectId===segment.projectId&&b.start<=row.start&&b.end>=row.end);
     button.disabled=!!overlaps.length;
-    button.textContent=done?'✓':button.disabled?'–':'＋';
-    button.setAttribute('aria-label',(done?'已采纳':button.disabled?'部分已占用':'采纳')+' '+label(first.projectId)+' '+fmt(row.start)+'至'+fmt(row.end));
+    button.textContent=done?'✓':button.disabled?'–':s.dismissed?'↶':'＋';
+    button.setAttribute('aria-label',(done?'已采纳':button.disabled?'部分已占用':s.dismissed?'恢复并计入':'采纳')+' '+label(first.projectId)+' '+fmt(row.start)+'至'+fmt(row.end));
     button.onclick=event=>{
      event.stopPropagation();
      if(day!==date||drag||!project(segment.projectId)||!valid({id:'check',...segment})){
@@ -277,7 +265,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   placeTimelinePopover(evidenceTip,{beside,anchor:anchor.getBoundingClientRect(),scroller:root.querySelector('.dt-scroll')});
  };
  position();evidenceTip.querySelectorAll('details').forEach(d=>d.addEventListener('toggle',position))};
- if(el.matches('.is-bucket:not(.dt-remainder)')){
+ if(el.matches('.is-bucket:not(.dt-remainder,.is-dismissed)')){
   const preview=e=>{
    if(framePopup||drag)return;
    const q=inspectQuarter(el,e);
@@ -345,8 +333,10 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
  // pointer crosses between the overview and the exact segments.
  function detailBands(quarters){
   const bands=quarters.map(({start,bands:parts})=>`<section data-quarter="${start}">${parts.map(b=>{
+   const actual=minutes(b.slices.filter(p=>p.projectId===b.projectId&&!!p.pending===!!b.pending&&!!p.dismissed===!!b.dismissed&&!p.review));
+   const amount=actual&&actual<5?'<strong>'+actual+'分</strong>':'';
    const text=(b.end-b.start)*SCALE>=8?esc(b.review?'待核对':project(b.projectId)?.name||label(b.projectId)):'';
-   return `<i class="${b.pending?'is-pending':''} ${b.dismissed?'is-skipped':''} ${b.review?'is-review':''}" data-part-start="${b.start}" style="top:${(b.start-start)/15*100}%;height:${(b.end-b.start)/15*100}%;--part:${esc(color(b.projectId))}"><span>${text}</span>${text&&b.others?`<em>+${b.others}</em>`:""}</i>`;
+   return `<i class="${b.pending?'is-pending':''} ${b.dismissed?'is-skipped':''} ${b.review?'is-review':''}" data-part-start="${b.start}" style="top:${(b.start-start)/15*100}%;height:${(b.end-b.start)/15*100}%;--part:${esc(color(b.projectId))}">${text?amount:""}<span>${text}</span>${text&&b.others?`<em>+${b.others}</em>`:""}</i>`;
   }).join('')}</section>`).join('');
   return `<section class="dt-peek" aria-hidden="true"></section><section class="dt-bands" aria-hidden="true">${bands}</section>`;
  }
@@ -423,7 +413,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
    const title=isConflict?'待核对':`${esc(label(s.projectId))}`;
    const segments=s.segments||[];
    const minutes=hasDetails?segments.reduce((n,x)=>n+x.end-x.start,0):visualEnd-visualStart;
-   const eligibleMinutes=segments.filter(p=>bulkEligible(p,suggestionRules)).reduce((n,x)=>n+x.end-x.start,0);
+   const eligibleMinutes=segments.filter(p=>s.dismissed||bulkEligible(p,suggestionRules)).reduce((n,x)=>n+x.end-x.start,0);
    const needsCheck=hasDetails&&eligibleMinutes<minutes;
    const mixed=segments.some(x=>x.confidence!==s.confidence);
    const heading=isGroup?(otherCount+1)+' 个项目':title;
@@ -435,7 +425,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
    const split=segments.length>1||(segments.length===1&&(shared||minutes<visualEnd-visualStart)),rows=suggestionRows(segments);
    const unresolved=reviews.filter(b=>b.start>=visualStart&&b.end<=visualEnd);
    const breakdown=split?`<div class="dt-breakdown" role="group" aria-label="时间段及依据">${segmentRows(s,rows)}</div>`:'';
-   const detail=evidenceCard(fmt(visualStart)+'–'+fmt(visualEnd)+(isConflict?'':needsCheck?'　批量可计入 '+eligibleMinutes+' 分钟':'　可计入 '+minutes+' 分钟'),
+   const detail=evidenceCard(fmt(visualStart)+'–'+fmt(visualEnd)+(isConflict?'':s.dismissed?'　已忽略 '+minutes+' 分钟':needsCheck?'　批量可计入 '+eligibleMinutes+' 分钟':'　可计入 '+minutes+' 分钟'),
     `<span class="dt-suggestion-title"><span>${heading}</span>${strength}</span>`,
     (shared?selected.map(b=>`<p>已选 ${esc(label(b.projectId))} · ${Math.min(visualEnd,b.end)-Math.max(visualStart,b.start)} 分钟</p>`).join(''):'')+
     (needsCheck?'<p>另有 '+(minutes-eligibleMinutes)+' 分钟需单独核对</p>':'')+
@@ -446,7 +436,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
     (other>0?'当天另有其他已记 '+duration(other*3600)+'，请核对是否重复。':'')+(isConflict?'项目线索不一致，请手动划定时间。':s.devices?.length?esc(s.devices.join('、')):''));
    const more=isBucket&&(otherCount||segments.length>1||segments.some(x=>x.minute))?`<button type="button" data-frame-details class="dt-suggestion-more ${otherCount?'':'dt-more-parts'}" aria-label="查看并调整建议时间段">${otherCount?'+'+otherCount:'···'}</button>`:'';
    const labelText=isGroup?`${label(s.projectId)}${otherCount?`及另外 ${otherCount} 个项目`:''}`:label(s.projectId);
-   return `<div class="dt-suggestion ${shared?'dt-remainder':''} ${s.confidence} ${isGroup?'is-group':''} ${isBucket?'is-bucket':''} ${segmentSize(s)} ${s.dismissed?'is-dismissed':''} ${reminderRange&&visualStart<reminderRange.end&&visualEnd>reminderRange.start&&(!reminderRange.projectId||s.projectId===reminderRange.projectId)?'reminder-target':''}" data-suggestion="${esc(s.id)}" data-start="${visualStart}" data-evidence="${esc(detail)}" style="top:${(visualStart-start)*SCALE}px;height:${(visualEnd-visualStart)*SCALE}px;--project-color:${esc(color(s.projectId))}" role="group" tabindex="${isConflict||s.dismissed?0:-1}" aria-label="${s.dismissed?'已不采纳建议':isConflict?'多项目':'建议'} ${fmt(visualStart)}至${fmt(visualEnd)} ${esc(labelText)} ${confidenceLabel[s.confidence]}"><span><small>${isConflict?'多项目':isGroup?'组合建议':'建议'}</small><b>${isConflict?(segmentSize(s)?'多项目':'待核对'):esc(label(s.projectId))}</b>${more}</span>${isConflict?'':`<button type="button" data-adopt-suggestion="${esc(s.id)}" aria-label="${needsCheck?eligibleMinutes?'按规则采纳':'逐段核对':adoptAll?'全部采纳':'采纳'} ${fmt(visualStart)}至${fmt(visualEnd)} ${esc(labelText)} 的建议"><svg viewBox="0 0 20 20" aria-hidden="true">${isGroup?'<path opacity=".65" d="M12 5h6M15 2v6"/><path d="M2 13h10M7 8v10"/>':'<path d="M4 10h12M10 4v12"/>'}</svg></button>`}${s.dismissed?'':`<button type="button" class="dt-cancel-selection" data-dismiss-suggestion="${esc(s.id)}" aria-label="不采纳 ${fmt(visualStart)}至${fmt(visualEnd)} 的建议" title="不采纳这段建议"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9"/></svg></button>`}</div>`;
+   return `<div class="dt-suggestion ${shared?'dt-remainder':''} ${s.confidence} ${isGroup?'is-group':''} ${isBucket?'is-bucket':''} ${segmentSize(s)} ${s.dismissed?'is-dismissed':''} ${reminderRange&&visualStart<reminderRange.end&&visualEnd>reminderRange.start&&(!reminderRange.projectId||s.projectId===reminderRange.projectId)?'reminder-target':''}" data-suggestion="${esc(s.id)}" data-start="${visualStart}" data-evidence="${esc(detail)}" style="top:${(visualStart-start)*SCALE}px;height:${(visualEnd-visualStart)*SCALE}px;--project-color:${esc(color(s.projectId))}" role="group" tabindex="${isConflict||s.dismissed?0:-1}" aria-label="${s.dismissed?'已不采纳建议':isConflict?'多项目':'建议'} ${fmt(visualStart)}至${fmt(visualEnd)} ${esc(labelText)} ${confidenceLabel[s.confidence]}"><span><small>${isConflict?'多项目':s.dismissed?'已忽略':isGroup?'组合建议':'建议'}</small><b>${isConflict?(segmentSize(s)?'多项目':'待核对'):esc(label(s.projectId))}</b>${more}</span>${isConflict?'':`<button type="button" data-adopt-suggestion="${esc(s.id)}" aria-label="${s.dismissed?'恢复并计入':needsCheck?eligibleMinutes?'按规则采纳':'逐段核对':adoptAll?'全部采纳':'采纳'} ${fmt(visualStart)}至${fmt(visualEnd)} ${esc(labelText)} 的建议"><svg viewBox="0 0 20 20" aria-hidden="true">${s.dismissed?'<path fill="none" stroke-linejoin="round" d="M7 3 3 7l4 4M3 7h8a5 5 0 1 1 0 10H8"/>':isGroup?'<path opacity=".65" d="M12 5h6M15 2v6"/><path d="M2 13h10M7 8v10"/>':'<path d="M4 10h12M10 4v12"/>'}</svg></button>`}${s.dismissed?'':`<button type="button" class="dt-cancel-selection" data-dismiss-suggestion="${esc(s.id)}" aria-label="不采纳 ${fmt(visualStart)}至${fmt(visualEnd)} 的建议" title="不采纳这段建议"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9"/></svg></button>`}</div>`;
   }).join('');
   const detailsToShow=[...pending,...reviews];
   const within=(frame,parts)=>parts.filter(b=>b.start<frame.displayEnd&&b.end>frame.displayStart)
@@ -504,7 +494,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   }
   // A dismissed slice inside an active suggestion is drawn in its bands only.
   suggestionList.forEach((s,i)=>{
-   if(s.dismissed&&suggestionList.some(other=>other.displayBucket&&s.start<other.displayEnd&&s.end>other.displayStart))
+   if(s.dismissed&&suggestionList.some(other=>!other.dismissed&&other.displayBucket&&s.start<other.displayEnd&&s.end>other.displayStart))
     layer.children[i].classList.add('dt-remainder');
   });
   layer.querySelectorAll('[data-adopt-suggestion]').forEach(button=>{
@@ -513,7 +503,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
    button.onclick=e=>{
     e.stopPropagation();if(drag||saving||reviewingSuggestion)return;
     let s=suggestionList.find(s=>s.id===button.dataset.adoptSuggestion);if(!s||(!s.group&&!s.displayBucket&&!project(s.projectId)))return;
-    if(s.segments){
+    if(s.segments&&!s.dismissed){
      const eligible=s.segments.filter(p=>bulkEligible(p,suggestionRules));
      if(!eligible.length){
       const el=button.closest('.dt-suggestion');
@@ -742,13 +732,12 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   function autoScroll(){if(!drag)return;const r=scroller.getBoundingClientRect(),y=drag.last.clientY;let delta=y<r.top+35?-Math.min(13,(r.top+35-y)/3):y>r.bottom-35?Math.min(13,(y-r.bottom+35)/3):0;if(delta){scroller.scrollTop+=delta;update(drag.last)}raf=requestAnimationFrame(autoScroll)}
   lane.onpointerdown=e=>{if(e.button!==0||saving)return;const cancel=e.target.closest('[data-cancel-block],[data-frame-details],[data-adopt-suggestion],[data-dismiss-suggestion]');if(cancel)return;
    const suggestion=e.target.closest('.dt-suggestion');
-   if(suggestion?.detail&&openPartAt(suggestion,e))return;
+   if(suggestion?.detail&&!suggestion.classList.contains('is-dismissed')&&openPartAt(suggestion,e))return;
    if(suggestion?.classList.contains('is-dismissed')&&!suggestion.classList.contains('conflict')){
     const part=suggestionList.find(s=>s.id===suggestion.dataset.suggestion);
     if(part?.projectId){
      e.preventDefault();e.stopPropagation();
-     const displayStart=Math.floor(part.start/15)*15;
-     openFramePopup(suggestion,{displayStart,displayEnd:Math.ceil(part.end/15)*15},part);
+     openFramePopup(suggestion,suggestion.detail);
      return;
     }
    }
@@ -756,5 +745,5 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   lane.onpointermove=e=>{if(drag)update(e)};lane.onpointerup=e=>{if(!drag)return;update(e);const d=drag;cancelDrag();if(d.bad){toast(`与 ${label(d.bad.projectId)} 的已有选区重叠，请调整边界`,true);return}if(!valid(d.next))return;if(d.original&&d.next[d.edge]===d.original[d.edge]){selectSegment(d.original.id);return}if(d.original)Object.assign(blocks.find(b=>b.id===d.original.id),d.next);else blocks.push(d.next);selectedID=d.next.id;mutated();if(!d.original||d.next[d.edge]!==d.original[d.edge])sweepBlock(d.next,e)};lane.onpointercancel=cancelDrag;lane.onlostpointercapture=()=>{if(drag)cancelDrag()};
  }
  document.addEventListener('keydown',e=>{if(e.key==='Escape')hideEvidence();if(e.key==='Escape'&&drag){e.preventDefault();cancelDrag()}if(active&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();persist()}});window.addEventListener('blur',()=>{cancelDrag();if(tip)tip.hidden=true});root.addEventListener('scroll',()=>{if(!drag&&tip)tip.hidden=true},true);
- return {openDate:changeDay,getView(){return {date:day,fullDay,visibleHours,showSuggestions,showNoteChanges,defaultProject,...(windowsClients?.getView()||{}),scrollMinute:Math.min(1440,viewMinute)}},cancelSelection(){if(!active)return;hideEvidence();if(activityRange.cancelSelection())return;if(drag){cancelDrag();return}selectedID='';paintBlocks();renderList();document.activeElement?.blur()},setRules(c){displayGap=c.displayGapMinutes??10;collecting=c.enabled&&c.activity;fileGap=c.fileGapMinutes||15;autoIdleMinutes=c.idleMinutes||5;suggestionRules=c.suggestionRules||{};if(!suggestionRules.autoStrong||!c.enabled||!c.activity)autoCursor=null},refresh,render,flush,async setActive(value){active=value;if(!active){clearTimeout(nowTimer);hideEvidence();if(tip)tip.hidden=true;activityRange.hide();cancelDrag();return flush()}const selectedDate=getSelectedDate?.();if(selectedDate&&selectedDate!==day){day=selectedDate;selectedID='';scrollTop=null}if(!dirty&&!saving)adopt();render();return true},async stateChanged(){if(dirty||saving||drag||activityRange.isDragging())return;adopt();if(active){await refresh();render()}},isBusy:()=>!!drag||activityRange.isDragging()||dirty||!!saving};
+ return {openDate:changeDay,getView(){return {date:day,fullDay,visibleHours,showSuggestions,showNoteChanges,defaultProject,...(windowsClients?.getView()||{}),scrollMinute:Math.min(1440,viewMinute)}},cancelSelection(){if(!active)return;hideEvidence();if(activityRange.cancelSelection())return;if(drag){cancelDrag();return}selectedID='';paintBlocks();renderList();document.activeElement?.blur()},setRules(c){displayGap=c.displayGapMinutes??10;collecting=c.enabled&&c.activity;fileGap=c.fileGapMinutes||15;autoIdleMinutes=c.idleMinutes||5;suggestionRules=c.suggestionRules||{};if(!suggestionRules.autoStrong||!c.enabled||!c.activity)autoCursor=null},refresh,render,flush,async setActive(value){active=value;if(!active){clearTimeout(nowTimer);hideEvidence();if(tip)tip.hidden=true;activityRange.hide();cancelDrag();return flush()}const selectedDate=getSelectedDate?.();if(selectedDate&&selectedDate!==day){day=selectedDate;selectedID='';scrollTop=null}if(!dirty&&!saving)adopt();render();return true},async stateChanged(){if(dirty||saving||drag||activityRange.isDragging())return;adopt();if(active){await refresh();render()}},isBusy:()=>!!drag||!!framePopup||activityRange.isDragging()||dirty||!!saving};
 }

@@ -53,6 +53,56 @@ function appClaims(track,rules,known,label){
  return claims;
 }
 
+// Only pairs of independent observations can support helper time. Do not
+// propagate an inference, cross devices, or credit unrelated foreground apps.
+function linkHelpers(d,totals,anchors,quarters,blocks,rules){
+ if(!d.helpers.size||anchors.size<2)return;
+ const files=new Map();
+ for(const f of d.files){
+  if(rules.files===false||f.legacy||f.bulk&&rules.ignoreBulk!==false||!f.projectId)continue;
+  const t=Math.floor(f.at);
+  if(!files.has(t))files.set(t,new Set());
+  files.get(t).add(f.projectId);
+ }
+ const times=[...anchors.keys()].sort((a,b)=>a-b);
+ const credited=new Set();
+ for(let i=1;i<times.length;i++){
+  const from=times[i-1],to=times[i],{id,app}=anchors.get(from),next=anchors.get(to);
+  if(to-from>5||id!==next.id)continue;
+  const additions=[];
+  let valid=true,helper=false;
+  for(let t=from;t<=to;t++){
+   const row=totals.get(t),p=row?.amounts.get(id);
+   if(!quarters.has(Math.floor(t/15)*15)||!d.active.has(t)||d.blocked.has(t)||
+      row?.issues.length||row?.amounts.size&&(!p||p.mixed||row.amounts.size>1)||
+      files.has(t)&&(!files.get(t).has(id)||files.get(t).size>1)||
+      blocks.some(b=>b.start<=t&&t<b.end&&b.projectId!==id)){
+    valid=false;break;
+   }
+   const extra=new Map(d.helpers.get(t));
+   if(extra.size)helper=true;
+   // Only the app matched at BOTH ends may resume between helper switches.
+   if(!p&&app===next.app&&rules.interpolate!==false){
+    const middle=d.tracks.get(JSON.stringify([app,'']))?.get(t);
+    if(middle)extra.set(app,middle.seconds);
+   }
+   if(p)extra.delete(anchors.get(t)?.app);
+   const seconds=[...extra.values()].reduce((sum,n)=>sum+n,0);
+   if(!seconds&&!p){valid=false;break}
+   if(seconds&&!credited.has(t))additions.push({t,seconds,apps:[...extra.keys()]});
+  }
+  if(!valid||!helper)continue;
+  for(const {t,seconds,apps} of additions){
+   const row=totals.get(t)||{amounts:new Map(),unknown:0,issues:[]};
+   const p=row.amounts.get(id)||{seconds:0,reasons:[]};
+   p.seconds=Math.min(d.active.get(t),p.seconds+seconds);
+   p.confidence='medium';p.linked=true;
+   p.reasons.push('跨应用关联 · 前后同一项目，计入 '+apps.join('、')+' 的活跃时间');
+   row.amounts.set(id,p);totals.set(t,row);credited.add(t);
+  }
+ }
+}
+
 // Return file hints separately. Never let a save become its own corroboration.
 function fileHints(files,gap,rules,known,blocked,nowEnd){
  const hints=new Map(),byProject=new Map();
@@ -77,11 +127,11 @@ function fileHints(files,gap,rules,known,blocked,nowEnd){
  return hints;
 }
 
-export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],known,rules,label,gapMinutes,nowEnd,allowFileOnly,details,coarse}){
+export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],known,rules,label,gapMinutes,nowEnd,details,coarse}){
  const devices=new Map(),quarters=new Set(),seen=new Set(),legacy=new Set();
  const device=x=>{
   const id=minuteDevice(x);
-  if(!devices.has(id))devices.set(id,{id,name:x.device||'本机',tracks:new Map(),blocked:new Set(),files:[],active:new Map()});
+  if(!devices.has(id))devices.set(id,{id,name:x.device||'本机',tracks:new Map(),blocked:new Set(),files:[],active:new Map(),helpers:new Map()});
   return devices.get(id);
  };
  for(const a of activities){
@@ -99,14 +149,16 @@ export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],
    const t=a.start+i;
    if(!seconds||t>=nowEnd)return;
    d.active.set(t,Math.min(60,(d.active.get(t)||0)+seconds));
+   if(!a.projectId&&(a.app==='项目手记'&&rules.journal!==false||['Snipaste','截图','截屏','SnippingTool','Snipping Tool','Screenshot'].includes(a.app))){
+    if(!d.helpers.has(t))d.helpers.set(t,new Map());
+    d.helpers.get(t).set(a.app,seconds);
+   }
    if((journal||a.app==='项目手记')&&!direct)return;
    track.set(t,{app:a.app,seconds,direct,boundary:!!(a.boundaryMask&(1<<i)),votes:rules.vision===false?[]:minuteVotes(a,i)});
   });
  }
- const idleAnywhere=new Set();
  for(const a of idle)for(let i=0;i<15;i++)if(a.mask&(1<<i)){
   device(a).blocked.add(a.start+i);
-  idleAnywhere.add(a.start+i);
  }
  for(const f of files)device(f).files.push(f);
  // Keep the legacy estimator for a partially upgraded quarter.
@@ -116,7 +168,7 @@ export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],
   dismissed.some(b=>b.projectId===id&&b.start<=t&&t<b.end);
  for(const d of devices.values()){
   const hints=fileHints(d.files,Math.min(120,gapMinutes),rules,known,d.blocked,nowEnd);
-  const totals=new Map();
+  const totals=new Map(),anchors=new Map();
   for(const track of d.tracks.values()){
    const claims=appClaims(track,rules,known,label);
    for(const [t,x] of track){
@@ -128,6 +180,7 @@ export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],
     if(!claim){row.unknown+=x.seconds;continue}
     if(!claim.id){row.issues.push(claim);continue}
     const id=claim.id;
+    if(!claim.mixed&&(x.direct||x.votes.length))anchors.set(t,{id,app:x.app});
     const p=row.amounts.get(id)||{seconds:0,reasons:[],confidence:'strong'};
     p.seconds+=x.seconds;
     p.reasons.push(claim.reason);
@@ -136,15 +189,14 @@ export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],
     row.amounts.set(id,p);
    }
   }
+  if(rules.crossApp!==false)linkHelpers(d,totals,anchors,quarters,blocks,rules);
   for(const [t,h] of hints){
    const q=Math.floor(t/15)*15;
    if(h.size!==1||legacy.has(q)||d.blocked.has(t))continue;
    const [[id,{at,repeated}]]=h;
    if(legacy.has(Math.floor(at/15)*15))continue;
    const row=totals.get(t);
-   if(row?.issues.length)continue;
-   if(d.active.has(t)&&!row)continue;
-   if(!row&&(!allowFileOnly||rules.fileOnly===false||quarters.has(q)||idleAnywhere.has(t)))continue;
+   if(!row||row.issues.length)continue;
    // Never cross an unrelated direct claim or a known gap when looking back.
    let stop=false,match=false;
    for(let k=t;k<=at;k++){
@@ -152,23 +204,23 @@ export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],
     const bucket=Math.floor(k/15)*15;
     if(d.blocked.has(k)||legacy.has(bucket)||other?.issues.length||
        other?.amounts.size&&(!other.amounts.has(id)||other.amounts.size>1)||
-       !d.active.has(k)&&(quarters.has(bucket)||idleAnywhere.has(k))){stop=true;break}
+       !d.active.has(k)){stop=true;break}
     const same=other?.amounts.get(id);
-    if(same&&!same.fromFile&&!same.mixed)match=true;
+    if(same&&!same.linked&&!same.fromFile&&!same.mixed)match=true;
    }
    if(stop)continue;
    const direct=row?.amounts.get(id);
    if(direct){
-    if(!direct.mixed){
+    if(!direct.mixed&&!direct.linked){
      direct.reasons.push('同一设备该项目的文件修改与项目线索一致');
      direct.confidence='strong';
     }
     continue;
    }
-   const seconds=row?row.unknown:60;
+   const seconds=row.unknown;
    if(!seconds)continue;
-   const reasons=[(repeated?'连续保存':'文件修改')+(match&&row?'，同一段前台另有该项目识别支持':row?'，未找到独立的项目佐证':'，缺少前台记录，仅估算')];
-   totals.set(t,{amounts:new Map([[id,{seconds,reasons,confidence:match&&row?'medium':'low',estimated:!row,fromFile:true}]]),issues:[]});
+   const reasons=[(repeated?'连续保存':'文件修改')+(match?'，同一段前台另有该项目识别支持':'，未找到独立的项目佐证')];
+   totals.set(t,{amounts:new Map([[id,{seconds,reasons,confidence:match?'medium':'low',fromFile:true}]]),issues:[]});
   }
   for(const [t,row] of totals){
    if(!row.amounts.size&&!row.issues.length)continue;
@@ -177,8 +229,7 @@ export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],
   }
  }
  const result=[],carry=new Map();
- for(const [t,all] of [...byMinute].sort((a,b)=>a[0]-b[0])){
-  const rows=all.some(x=>!x.amounts.values().next().value?.estimated)?all.filter(x=>!x.amounts.values().next().value?.estimated):all;
+ for(const [t,rows] of [...byMinute].sort((a,b)=>a[0]-b[0])){
   const ids=new Set(rows.flatMap(r=>[...r.amounts.keys(),...r.issues.flatMap(x=>x.ids)]));
   const ranked=rows.flatMap(r=>[...r.amounts].map(([id,p])=>({...p,id,d:r.d}))).sort((a,b)=>b.seconds-a.seconds||minuteRank[b.confidence]-minuteRank[a.confidence]);
   const p=ranked[0];
@@ -191,7 +242,7 @@ export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],
    p.confidence='medium';
    p.reasons.push('同一分钟多个项目，按活跃秒数最多的项目建议');
   }
-  const key=JSON.stringify([p.d.id,p.id,p.estimated||false,p.confidence==='low']);
+  const key=JSON.stringify([p.d.id,p.id,p.confidence==='low']);
   const prior=carry.get(key);
   const usable=rules.carry!==false&&prior&&t-prior.t<=15?prior.remainder:0;
   const seconds=Math.min(60,p.seconds)+usable;
@@ -207,10 +258,10 @@ export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],
   }
   const reasons=[...new Set(p.reasons)];
   const last=result.at(-1);
-  if(last&&last.end===t&&last.projectId===p.id&&last.confidence===p.confidence&&last.devices[0]===p.d.name&&last.estimated===p.estimated&&t%15!==0){
+  if(last&&last.end===t&&last.projectId===p.id&&last.confidence===p.confidence&&last.devices[0]===p.d.name&&t%15!==0){
    last.end++;last.observedMinutes++;
    last.reasons=[...new Set([...last.reasons,...reasons])];
-  }else result.push({start:t,end:t+1,projectId:p.id,confidence:p.confidence,reasons,devices:[p.d.name],observedMinutes:1,estimated:p.estimated,minute:true});
+  }else result.push({start:t,end:t+1,projectId:p.id,confidence:p.confidence,reasons,devices:[p.d.name],observedMinutes:1,minute:true});
  }
  return [...coarse.filter(s=>!quarters.has(Math.floor(s.start/15)*15)),...result].sort((a,b)=>a.start-b.start);
 }

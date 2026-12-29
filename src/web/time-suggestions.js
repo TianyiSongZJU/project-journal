@@ -325,7 +325,7 @@ function limitForeground(slots,candidates,gapMinutes,{blocks,dismissed,nowEnd}){
  return out.sort((a,b)=>a.start-b.start);
 }
 
-export function suggestTimeSlots({activities=[],files=[],idle=[],allowFileOnly=false,projectIds=[],projectNames={},gapMinutes=15,rules={},projectLabel=id=>id,visionDetails,blocks=[],dismissed=[],nowEnd=1440}){
+export function suggestTimeSlots({activities=[],files=[],idle=[],projectIds=[],projectNames={},gapMinutes=15,rules={},projectLabel=id=>id,visionDetails,blocks=[],dismissed=[],nowEnd=1440}){
  const exact=new Set(activities.filter(measuredActivity).map(a=>a.start));
  for(const a of activities)if(!measuredActivity(a))exact.delete(Math.floor(a.start/15)*15);
  const known=new Set(projectIds),slots=Array.from({length:96},(_,i)=>({start:i*15,end:(i+1)*15,active:0,projects:new Map(),files:[],nearFiles:[],intervals:[],legacyOnly:true}));
@@ -392,8 +392,8 @@ export function suggestTimeSlots({activities=[],files=[],idle=[],allowFileOnly=f
    ...(continuityBasis?{continuityBasis}:{}),
    devices:[...new Set([...(devices||[]),...(files||[]).flatMap(f=>f.devices||[])])]};
  });
- if(!exact.size&&!allowFileOnly&&!idle.length)return coarse;
- return minuteSuggestions({activities,files:fileChanges,idle,blocks,dismissed,known,rules,label:projectLabel,gapMinutes,nowEnd,allowFileOnly,details:visionDetails,coarse});
+ if(!exact.size&&!idle.length)return coarse;
+ return minuteSuggestions({activities,files:fileChanges,idle,blocks,dismissed,known,rules,label:projectLabel,gapMinutes,nowEnd,details:visionDetails,coarse});
 }
 // A shorter saved selection or dismissal can cut through older, coarser evidence.
 function splitCoveredSlots(slots,blocks,dismissed){
@@ -448,13 +448,19 @@ export function availableSuggestions(slots,blocks,{start=0,end=1440,nowEnd=1440,
   if(from<start||to>Math.min(end,nowEnd)||blocks.some(b=>b.projectId!==slot.projectId&&b.start<to&&b.end>from)||
      dismissed.some(d=>d.projectId===slot.projectId&&d.start<to&&d.end>from&&!(d.start<slot.end&&d.end>slot.start)))continue;
  }
- const ignored=dismissed.some(d=>d.projectId===slot.projectId&&d.start<slot.end&&d.end>slot.start),s=includeDismissed?{...slot,dismissed:ignored}:slot;if(s.start<start||s.end>end||s.end>nowEnd||!includeDismissed&&ignored||blocks.some(b=>b.start<s.end&&b.end>s.start))continue;const prev=out.at(-1);if(!group&&prev&&prev.end===s.start&&prev.projectId===s.projectId&&!!prev.dismissed===!!s.dismissed&&(prev.confidence==='conflict')===(s.confidence==='conflict')){prev.end=s.end;if(prev.confidence!==s.confidence)prev.confidence='mixed';prev.observedMinutes+=s.observedMinutes;prev.reasons=[...new Set([...prev.reasons,...s.reasons])];prev.devices=[...new Set([...(prev.devices||[]),...(s.devices||[])])];prev.projectIds=[...new Set([...(prev.projectIds||[]),...(s.projectIds||[])])]}else out.push({...s,reasons:[...s.reasons]})}const result=out.map(s=>({...s,id:`${s.start}-${s.end}-${s.projectId}-${s.confidence}`}));if(!group)return result;return [...groupSuggestions(result.filter(s=>!s.dismissed),{gapMinutes,blocks}),...result.filter(s=>s.dismissed)].sort((a,b)=>a.start-b.start||a.end-b.end)}
+ const ignored=dismissed.some(d=>d.projectId===slot.projectId&&d.start<slot.end&&d.end>slot.start),s=includeDismissed?{...slot,dismissed:ignored}:slot;if(s.start<start||s.end>end||s.end>nowEnd||!includeDismissed&&ignored||blocks.some(b=>b.start<s.end&&b.end>s.start))continue;const prev=out.at(-1);if(!group&&prev&&prev.end===s.start&&prev.projectId===s.projectId&&!!prev.dismissed===!!s.dismissed&&(prev.confidence==='conflict')===(s.confidence==='conflict')){prev.end=s.end;if(prev.confidence!==s.confidence)prev.confidence='mixed';prev.observedMinutes+=s.observedMinutes;prev.reasons=[...new Set([...prev.reasons,...s.reasons])];prev.devices=[...new Set([...(prev.devices||[]),...(s.devices||[])])];prev.projectIds=[...new Set([...(prev.projectIds||[]),...(s.projectIds||[])])]}else out.push({...s,reasons:[...s.reasons]})}const result=out.map(s=>({...s,id:`${s.start}-${s.end}-${s.projectId}-${s.confidence}`}));if(!group)return result;
+ const active=groupSuggestions(result,{gapMinutes,blocks});
+ // Keep ignored slices distinct from batch actions, even in a shared quarter.
+ const ignored=groupSuggestions(result.filter(s=>s.dismissed).map(s=>({...s,dismissed:false})),{merge:false})
+  .map(s=>({...s,id:'ignored-'+s.id,dismissed:true,segments:s.segments.map(p=>({...p,dismissed:true}))}));
+ return [...active,...ignored].sort((a,b)=>a.start-b.start||a.end-b.end);
+}
 
 // Build one display window per quarter-hour. The winner is selected by total
 // fine-grained evidence in that window. Adjacent windows merge only when their
 // winner stays the same. The outer frame is for display, while `segments`
 // retain exact evidence for accounting and adoption.
-export function groupSuggestions(slots,{gapMinutes=15,quarterMinutes=15,blocks=[]}={}){
+export function groupSuggestions(slots,{gapMinutes=15,quarterMinutes=15,blocks=[],merge=true}={}){
  const pieces=[];
  for(const slot of slots.filter(s=>!s.dismissed&&s.projectId).sort((a,b)=>a.start-b.start||a.end-b.end)){
   let start=slot.start;
@@ -476,7 +482,7 @@ export function groupSuggestions(slots,{gapMinutes=15,quarterMinutes=15,blocks=[
  const merged=[];
  for(const item of windowsOut){
   const prev=merged.at(-1);
-  if(prev&&prev.projectId===item.projectId&&prev.end===item.start&&!blocks.some(b=>b.start<item.end&&b.end>prev.start)){
+  if(merge&&prev&&prev.projectId===item.projectId&&prev.end===item.start&&!blocks.some(b=>b.start<item.end&&b.end>prev.start)){
    prev.end=item.end;prev.displayEnd=item.displayEnd;prev.projectIds=[...new Set([...prev.projectIds,...item.projectIds])];prev.otherProjectIds=prev.projectIds.filter(id=>id!==prev.projectId);prev.group=prev.group||item.group||prev.projectIds.length>1;prev.segments.push(...item.segments);prev.confidence=(rank[prev.confidence]||0)>=(rank[item.confidence]||0)?prev.confidence:item.confidence;prev.reasons=[...new Set([...prev.reasons,...item.reasons])];prev.observedMinutes+=item.observedMinutes;prev.devices=[...new Set([...prev.devices,...item.devices])];
   }else merged.push(item);
  }

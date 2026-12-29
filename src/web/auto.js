@@ -27,21 +27,21 @@ export function setupAutomation({getState,flushMain,applyEnvelope,toast,esc,getS
  async function openSettings(projectId=''){if(!await flush())return;await refresh(false,true);if(!data)return;config=draftConfig(data.config);settingsProject=projectId;config.projectExtensions??={};for(const p of getState().projects)config.projectExtensions[p.id]??=['ppt','pptx','pptm','doc','docx','docm','md','markdown','pdf','txt','tex','xls','xlsx'];renderSettings(projectId);$('#auto-settings-dialog').showModal();$('#auto-settings-dialog').scrollTop=0}
  const suggestionRuleOptions=[
   ['项目归属',[
-   ['vision','窗口识别','只分配匹配应用的活跃时间。'],
+   ['vision','窗口识别','按识别到的项目关联应用活跃时间。'],
    ['journal','手记内当前项目','在项目页和项目编辑窗口内直接归属。'],
    ['majority','混合时优先多数','同一分钟优先采用明确多数，并列时待核对。'],
    ['interpolate','连接连续识别','同一应用前后项目相同，遇到窗口变化或中断就停止。'],
+   ['crossApp','跨应用关联','相邻 5 分钟内同项目反复命中，可关联中间的手记和截图工具。只计活跃时间，证据中等。'],
    ['carry','累计活跃余秒','短时间内同项目的零散秒数合计满一分钟再建议。'],
    ['gap','短间隔关联','旧版汇总可连接有活跃记录的短间隔。']]],
   ['文件线索',[
-   ['files','参考文件修改','同一段另有该项目线索才加强依据，仅有文件修改时给弱建议。'],
+   ['files','参考文件修改','只参考有前台活动的时间。缺少独立项目线索时仅给弱建议。'],
    ['fileBack','向保存前追溯','连续保存按文件关联间隔回看，遇空闲或明确的其他项目停止。'],
-   ['fileOnly','缺少前台记录时推测','仅作为弱建议。明确空闲、锁屏或睡眠时跳过。'],
    ['ignoreBulk','过滤批量变化','排除复制、同步等成批修改。']]],
   ['采纳与同步',[
    ['batchStrong','批量采纳强证据','整组和全天采纳时纳入。'],
    ['batchMedium','批量采纳中等证据','有项目归属但仍需留意判断依据。'],
-   ['batchLow','批量采纳弱证据','包含仅靠文件修改推测的时间，建议逐段核对。',false],
+   ['batchLow','批量采纳弱证据','包含根据文件修改推测的活跃时间，建议逐段核对。',false],
    ['autoStrong','自动记录强证据','仅在今日记录页刷新时计入开启后新结束的完整刻钟，保留人工选区。',false],
    ['shareMatches','同步视觉归属摘要','随新采集的前台记录加密同步项目、分钟、次数及置信度，不含截图或原文。']]]
  ];

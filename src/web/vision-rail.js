@@ -62,9 +62,8 @@ export function visionQuarters(activities,range){
 
 // Merge adjoining observations only at the same precision. A gap is never work.
 export function visionRuns(quarters){
- const samples=quarters.flatMap(q=>[
-  ...q.samples,...q.unknown.map(span=>({...span,id:null,step:1,count:0}))
- ]).sort((a,b)=>a.start-b.start);
+ // Between captures there is no verdict. Leave that interval blank.
+ const samples=quarters.flatMap(q=>q.samples).sort((a,b)=>a.start-b.start);
  const latest=new Map(),runs=[];
  for(const s of samples){
   const key=JSON.stringify([s.id,s.step]);
@@ -97,8 +96,7 @@ export function visionRail(activities,range,scale,{esc,fmt,project,color,appColo
   colors.set(app,palette.find(t=>![...colors.values()].includes(t))||base);
  }
  const runs=visionRuns(quarters).map(r=>{
-  const unknown=r.id===null;
-  const label=unknown?'未匹配':esc(name(r.id));
+  const label=esc(name(r.id));
   const apps=[...r.intervals];
   const meta=apps.map(([app,parts])=>`<small style="--app:${colors.get(app)}">${esc(app)} <span>${parts.map(p=>fmt(p.start)+'–'+fmt(p.end)).join('、')}</span></small>`).join('');
   const tracks=apps.length<2?'':`<div class="dt-app-tracks" aria-hidden="true">${apps.map(([app,parts],i)=>
@@ -106,7 +104,7 @@ export function visionRail(activities,range,scale,{esc,fmt,project,color,appColo
     const offset=100*(p.start-r.start)/(r.end-r.start),height=100*(p.end-p.start)/(r.end-r.start);
     return `<i style="top:${offset}%;height:${height}%"><span><b>${esc(app)}</b><time>${fmt(p.start)}–${fmt(p.end)}</time></span></i>`;
    }).join('')}</div>`).join('')}</div>`;
-  return `<div aria-label="${fmt(r.start)}至${fmt(r.end)} ${label} ${r.step} 分钟精度" class="dt-match-row${unknown?' is-unknown':''}" style="--dot:${r.id?esc(color(r.id)):'var(--muted)'}" data-start="${(r.start-range.start)*scale}" data-end="${(r.end-range.start)*scale}">
+  return `<div aria-label="${fmt(r.start)}至${fmt(r.end)} ${label} ${r.step} 分钟精度" class="dt-match-row" style="--dot:${r.id?esc(color(r.id)):'var(--muted)'}" data-start="${(r.start-range.start)*scale}" data-end="${(r.end-range.start)*scale}">
    <div class="dt-match-label"><span class="dt-match-time">${fmt(r.start)}</span><i></i>
    <div><strong>${label}</strong>${meta}${r.id===''?'<small>无法确定归属</small>':''}</div></div>${tracks}
   </div>`;

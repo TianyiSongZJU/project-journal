@@ -38,7 +38,7 @@ test('unmatched file activity is weak, never overrides a known gap or a direct c
  assert.equal(bulkEligible(xs[0],{batchLow:true}),true);
  assert.deepEqual(infer([],{files,allowFileOnly:true,idle:[{start:540,mask:16,deviceId:'one'}]}),[]);
  assert.deepEqual(infer([],{files,allowFileOnly:true,rules:{fileOnly:false}}),[]);
- assert.deepEqual(shape(infer([],{files,allowFileOnly:true})),[[540,545,'a']]);
+ assert.deepEqual(infer([],{files,allowFileOnly:true,rules:{fileOnly:true}}),[]);
  assert.deepEqual(infer([a],{files:[{...files[0],bulk:true}]}),[]);
  assert.deepEqual(shape(infer([journal('b','bbbbb')],{files})),[[540,545,'b']]);
 });
@@ -89,4 +89,48 @@ test('accepting the first complete minute leaves the same unspent seconds',()=>{
  const blocks=[{start:541,end:542,projectId:'a'}];
  const after=availableSuggestions(infer([usageRow],{blocks}),blocks);
  assert.deepEqual(shape(after),[[542,543,'a']]);
+});
+
+test('helper switches use measured seconds, never other apps or automatic strong credit',()=>{
+ const clues=['a-aa-','-a-aa','-aa-a'].map(pattern=>{
+  const minutes=Array.from(pattern,(project,at)=>({project,at,count:1})).filter(m=>m.project==='a');
+  return {minutes,count:minutes.length};
+ });
+ const apps=[
+  usage([11,0,21,23,41,0,40,0,29,54,31,19,27,4,16],{visionClues:clues,boundaryMask:32767}),
+  usage([47,60,26,21,19,59,18,60,31,6,29,35,33,48,44],{app:'项目手记'}),
+  usage([0,0,13,16],{app:'Chat'}),
+  usage([2,0,0,0,0,1,2,0,0,0,0,6,0,8],{app:'Snipaste'})
+ ];
+ const minutes=xs=>xs.reduce((n,x)=>n+x.end-x.start,0);
+ assert.equal(minutes(infer(apps,{rules:{crossApp:false}})),4);
+ const xs=infer(apps);
+ assert.equal(minutes(xs),14);
+ assert(xs.every(x=>x.confidence==='medium'&&x.reasons.some(r=>r.includes('跨应用'))));
+ assert.equal(minutes(infer(apps,{rules:{vision:false}})),0);
+ assert.equal(minutes(infer(apps,{nowEnd:542})),0);
+ assert.deepEqual(shape(infer(apps.slice().reverse())),shape(xs));
+});
+
+test('helper links require two independent observations and no conflicting activity',()=>{
+ const visual=usage([60,0,60],{visionClues:[{count:2,minutes:[0,2].map(at=>({at,project:'a',count:1}))}]});
+ const helper=usage([0,60],{app:'Snipaste'});
+ const links=(apps,options)=>infer(apps,options).filter(b=>b.reasons.some(r=>r.includes('跨应用')));
+ assert.equal(links([visual,helper]).length,1);
+ assert.equal(links([visual,helper],{files:[file(541)]})[0].confidence,'medium');
+ for(const options of [{idle:[{start:540,mask:2,deviceId:'one'}]},{blocks:[{start:541,end:542,projectId:'b'}]},{files:[file(541,'b')]}]){
+  assert.deepEqual(links([visual,helper],options),[]);
+ }
+ assert.deepEqual(links([visual,{...helper,deviceId:'two'}]),[]);
+ assert.deepEqual(links([visual,{...helper,app:'Other'}]),[]);
+ assert.deepEqual(links([visual,helper,{...journal('b','-b'),deviceId:'two'}]),[]);
+});
+test('ignored fragments share a quarter frame but never enter the adjacent batch',()=>{
+ const xs=infer([journal('a','-aa-aa---aa')]);
+ const dismissed=[{start:541,end:543,projectId:'a'},{start:549,end:551,projectId:'a'}];
+ const shown=availableSuggestions(xs,[],{group:true,includeDismissed:true,dismissed});
+ const ghost=shown.find(b=>b.dismissed),live=shown.find(b=>!b.dismissed);
+ assert.deepEqual([ghost.start,ghost.end],[540,555]);
+ assert.deepEqual(shape(adoptSuggestion([],ghost).blocks),[[541,543,'a'],[549,551,'a']]);
+ assert.deepEqual(shape(adoptSuggestion([],live).blocks),[[544,546,'a']]);
 });
