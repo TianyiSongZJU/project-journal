@@ -109,6 +109,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   panel.setAttribute('aria-label','调整时间段');
   const rows=items.map((b,i)=>{
    const basis=[];
+   if(b.pending&&b.continuityBasis)basis.push(`<span class="dt-vote-basis">${confidenceBadge('medium')}${b.continuityBasis.map(esc).join('<br>')}</span>`);
    if(showSuggestions)for(let at=b.start;at+5<=b.end;at+=5){
     const vote=suggestionCache?.visionDetails?.get(at);
     if(!vote?.mixed)continue;
@@ -278,13 +279,16 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
  }
  function suggestionsFor(start,end,{group=false}={}){
   const known=JSON.stringify(getState().projects.map(p=>[p.id,p.name,p.group]));
-  const rulesKey=JSON.stringify(suggestionRules);
+  const nowEnd=suggestionCutoff(),dismissed=stored().dismissed||[];
+  const rulesKey=JSON.stringify([suggestionRules,nowEnd,blocks,dismissed]);
   if(!suggestionCache||suggestionCache.evidence!==evidence||suggestionCache.day!==day||suggestionCache.gap!==fileGap||suggestionCache.known!==known||suggestionCache.rules!==rulesKey){
    const g=guides(),visionDetails=new Map();
-   suggestionCache={evidence,day,visionDetails,gap:fileGap,known,rules:rulesKey,slots:suggestTimeSlots({...g,visionDetails,projectLabel:label,projectIds:getState().projects.map(p=>p.id),gapMinutes:fileGap,rules:suggestionRules})};
+   const projectNames=Object.fromEntries(getState().projects.map(p=>[p.id,p.name]));
+   const slots=suggestTimeSlots({...g,visionDetails,projectLabel:label,projectIds:Object.keys(projectNames),projectNames,
+    gapMinutes:fileGap,rules:suggestionRules,blocks,dismissed,nowEnd});
+   suggestionCache={evidence,day,visionDetails,gap:fileGap,known,rules:rulesKey,slots};
   }
-  const nowEnd=suggestionCutoff();
-  return availableSuggestions(suggestionCache.slots,blocks,{start,end,nowEnd,dismissed:stored().dismissed||[],includeDismissed:group,group,gapMinutes:fileGap});
+  return availableSuggestions(suggestionCache.slots,blocks,{start,end,nowEnd,dismissed,includeDismissed:group,group,gapMinutes:fileGap});
  }
  async function adoptDay(date){
   if(!active||date!==day||drag||reviewingSuggestion)return;
@@ -638,7 +642,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   const parts=quarter?.parts||b.items||[b];
   const measured=anchor?.frame?parts.filter(p=>!p.pending):parts.filter(p=>!p.dismissed&&!p.review);
   const unresolved=parts.filter(p=>p.review);
-  const medium=p=>p.mixedVision&&p.projectId?' · 中等':'';
+  const medium=p=>(p.mixedVision||p.continuityBasis)&&p.projectId?' · 中等':'';
   const status=anchor?.matches('.dt-suggestion')?'可计入 ':unresolved.length?'已计入 ':'';
   const heading=`<strong>${fmt(start)}–${fmt(end)}<span>${status}${duration(minutes(measured)*60)}</span></strong>`;
   const dot=id=>`<i style="background:${esc(color(id))}"></i>`;

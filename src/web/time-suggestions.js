@@ -140,10 +140,62 @@ function visionSegments(slots,coarse,bridge,known,label,details){
  return out.sort((a,b)=>a.start-b.start);
 }
 
-// Activity counters are measured per quarter, not per screenshot. Pool only
-// matching seconds from the same device and project before rounding down.
-// Keep the strongest supported cells in place. Never shift them after adoption.
-function limitForeground(slots,candidates){
+// Application names are only corroboration. Never use a display alias, a
+// partial match or an ambiguous project name to infer a project on its own.
+function uniqueAppProjects(known,names){
+ const index=new Map();
+ for(const id of known){
+  const name=Object.hasOwn(names,id)&&names[id]?.trim().normalize('NFC').toLowerCase();
+  if(name)index.set(name,index.has(name)?null:id);
+ }
+ return index;
+}
+
+// Only a fully supported quarter can share its fractional remainder. An
+// empty cell, a short inferred switch or another device ends the run.
+function continuousQuarter(slot,items,previous,gapMinutes){
+ if(gapMinutes<5||slot.deviceStats?.size!==1||items.length!==3||slot.intervals.length)return null;
+ const [[device,d]]=slot.deviceStats;
+ const id=items[0].projectId;
+ if(d.active<600||items.some(c=>c.projectId!==id||c.inferred||!c.support?.has(device))||
+    [...d.projects.keys()].some(pid=>pid!==id)||slot.files.some(f=>f.projectId!==id))return null;
+ const direct=items.reduce((n,c)=>n+c.support.get(device).seconds,0);
+ if(direct<300)return null;
+ const linked=previous?.end===slot.start&&previous.id===id&&previous.device===device;
+ // A recurring save can corroborate a matching, otherwise unclassified
+ // application. It cannot donate seconds from unrelated apps.
+ const edits=slot.files.filter(f=>!f.note&&!f.bulk&&(f.deviceId||f.device||'local')===device);
+ const nearby=linked?edits.concat(previous.edits):edits;
+ const named=d.named.get(id)||0;
+ const corroborated=named>0&&edits.some(f=>nearby.some(g=>Math.abs(g.at-f.at)>=3&&Math.abs(g.at-f.at)<=gapMinutes));
+ const extra=corroborated?Math.min(300,named):0;
+ const base=Math.min(d.active,direct+(d.projects.get(id)?.seconds||0));
+ const budget=Math.min(d.active,base+extra);
+ const seconds=budget+(linked?previous.remainder:0);
+ const run=linked?previous.run:{start:slot.start,limit:0};
+ const limit=Math.floor(seconds/300)*5;
+ run.end=slot.end;
+ run.limit+=limit;
+ return {id,device,run,end:slot.end,limit,edits,remainder:seconds%300,
+  directLimit:Math.floor(base/300)*5,localLimit:Math.floor(budget/300)*5,
+  // Consume older seconds first. Only the new surplus can survive this quarter.
+  named:budget>base,carriedNamed:linked&&previous.remainder>0&&previous.named};
+}
+
+function projectBudget(slot,id,matches){
+ let budget=0;
+ for(const [device,d] of slot.deviceStats){
+  const measured=d.projects.get(id)?.seconds||0;
+  const vision=matches.reduce((n,c)=>n+(c.support?.get(device)?.seconds||0),0);
+  const inferred=matches.some(c=>c.inferred)?d.unassigned:0;
+  budget=Math.max(budget,Math.min(d.active,measured+vision+inferred));
+ }
+ return Math.floor(budget/300)*5;
+}
+
+// Keep the strongest supported cells in place. Remainders travel forwards
+// only; neither accepting nor dismissing a cell moves it to a different time.
+function limitForeground(slots,candidates,gapMinutes,{blocks,dismissed,nowEnd}){
  const byQuarter=new Map(),out=[];
  for(const c of candidates){
   if(!c.projectId){out.push(c);continue}
@@ -152,23 +204,24 @@ function limitForeground(slots,candidates){
   byQuarter.get(slot).push(c);
  }
  const rank={strong:3,medium:2,low:1};
+ let continuity=null;
  for(const [slot,items] of byQuarter){
-  let remaining=Math.floor(slot.active/300);
+  const overlaps=b=>b.start<slot.end&&b.end>slot.start;
+  const id=items[0].projectId;
+  const blocked=slot.end>nowEnd||blocks.some(b=>b.projectId!==id&&overlaps(b));
+  // A dismissal stops carry on both sides. Keep the independent evidence
+  // in this quarter so declining one suggestion does not hide its neighbors.
+  const isolated=dismissed.some(b=>b.projectId===id&&overlaps(b));
+  continuity=blocked?null:continuousQuarter(slot,items,isolated?null:continuity,gapMinutes);
+  const activeLimit=continuity?.limit??Math.floor(slot.active/300)*5;
+  let remaining=activeLimit/5;
   if(!remaining)continue;
   const limits=new Map(),projectMinutes=new Map(),choices=[];
   for(const id of new Set(items.map(c=>c.projectId))){
    const matches=items.filter(c=>c.projectId===id);
-   let budget=0;
-   for(const [device,d] of slot.deviceStats){
-    const measured=d.projects.get(id)?.seconds||0;
-    const vision=matches.reduce((n,c)=>n+(c.support?.get(device)?.seconds||0),0);
-    // File saves and neighboring quarters can identify otherwise unassigned
-    // foreground activity, but cannot add time or borrow another app's matches.
-    const inferred=matches.some(c=>c.inferred)?d.unassigned:0;
-    budget=Math.max(budget,Math.min(d.active,measured+vision+inferred));
-   }
-   limits.set(id,Math.floor(budget/300));
-   projectMinutes.set(id,Math.floor(budget/300)*5);
+   const limit=continuity?.limit??projectBudget(slot,id,matches);
+   limits.set(id,limit/5);
+   projectMinutes.set(id,limit);
    for(const c of matches){
     const strength=c.support?Math.max(...[...c.support.values()].map(p=>p.seconds)):0;
     for(let start=c.start;start<c.end;start+=5){
@@ -186,30 +239,42 @@ function limitForeground(slots,candidates){
    if(!remaining||!limits.get(id))continue;
    limits.set(id,limits.get(id)-1);
    remaining--;
+   if(continuity&&chosen.length*5>=continuity.directLimit){
+    const carried=chosen.length*5>=continuity.localLimit;
+    const basis=[];
+    if(carried)basis.push('同一项目连续工作，跨刻钟累计余秒满 5 分钟');
+    if(continuity.named||carried&&continuity.carriedNamed)basis.push('连续识别与多次文件修改一致，纳入同名应用的前台时间');
+    piece.c={...piece.c,confidence:'medium',continuityBasis:basis,reasons:[...piece.c.reasons,...basis]};
+   }
    chosen.push(piece);
   }
   let last;
   for(const {c,start} of chosen.sort((a,b)=>a.start-b.start)){
    if(last===c&&out.at(-1).end===start){
     out.at(-1).end+=5;out.at(-1).observedMinutes+=5;
-   }else out.push({...c,start,end:start+5,observedMinutes:5,activeLimit:Math.floor(slot.active/300)*5,projectLimit:projectMinutes.get(c.projectId)});
+   }else out.push({...c,start,end:start+5,observedMinutes:5,activeLimit,...(continuity?{run:continuity.run}:{}),projectLimit:projectMinutes.get(c.projectId)});
    last=c;
   }
+  if(isolated)continuity=null;
  }
  return out.sort((a,b)=>a.start-b.start);
 }
 
-export function suggestTimeSlots({activities=[],files=[],projectIds=[],gapMinutes=15,rules={},projectLabel=id=>id,visionDetails}){
+export function suggestTimeSlots({activities=[],files=[],projectIds=[],projectNames={},gapMinutes=15,rules={},projectLabel=id=>id,visionDetails,blocks=[],dismissed=[],nowEnd=1440}){
  const known=new Set(projectIds),slots=Array.from({length:96},(_,i)=>({start:i*15,end:(i+1)*15,active:0,projects:new Map(),files:[],nearFiles:[],intervals:[],legacyOnly:true}));
  // Accumulate within each device, then use the maximum across devices for one project.
  // This prevents two simultaneous machines from manufacturing additional elapsed time.
- const seenActivities=new Set();
+ const seenActivities=new Set(),appProjects=uniqueAppProjects(known,projectNames);
  for(const a of activities){if(!Number.isFinite(a.start)||!Number.isFinite(a.end)||a.end<=a.start)continue;if(a.id){if(seenActivities.has(a.id))continue;seenActivities.add(a.id)}const seconds=Number.isFinite(a.seconds)?Math.max(0,a.seconds):(a.end-a.start)*60;
-  for(let i=Math.max(0,Math.floor(a.start/15));i<Math.min(96,Math.ceil(a.end/15));i++){const s=slots[i];s.deviceStats??=new Map();const id=a.deviceId||a.device||'local';let d=s.deviceStats.get(id);if(!d){d={name:a.device||'本机',active:0,unassigned:0,projects:new Map()};s.deviceStats.set(id,d)}const fraction=Math.max(0,Math.min(s.end,a.end)-Math.max(s.start,a.start))/(a.end-a.start),n=Math.min(900,seconds*fraction);d.active=Math.min(900,d.active+n);
+  for(let i=Math.max(0,Math.floor(a.start/15));i<Math.min(96,Math.ceil(a.end/15));i++){const s=slots[i];s.deviceStats??=new Map();const id=a.deviceId||a.device||'local';let d=s.deviceStats.get(id);if(!d){d={name:a.device||'本机',active:0,unassigned:0,named:new Map(),projects:new Map()};s.deviceStats.set(id,d)}const fraction=Math.max(0,Math.min(s.end,a.end)-Math.max(s.start,a.start))/(a.end-a.start),n=Math.min(900,seconds*fraction);d.active=Math.min(900,d.active+n);
    if(a.seconds==null)s.intervals.push(a);else s.legacyOnly=false;
    const fine=rules.vision!==false&&a.start===s.start&&a.end===s.end&&a.visionClues?.some(p=>p?.count);
    if(fine)collectVisionParts(s,a,id,n);
-   else if(!a.projectId)d.unassigned+=n;
+   else if(!a.projectId){
+    d.unassigned+=n;
+    const pid=appProjects.get(a.app?.trim().normalize('NFC').toLowerCase());
+    if(pid)d.named.set(pid,(d.named.get(pid)||0)+n);
+   }
    if(known.has(a.projectId)){const basis=Object.entries(a.basis||{}),allowed=basis.length?basis.filter(([key])=>rules[key]!==false&&!(key==='vision'&&a.visionClues?.some(p=>p?.count))):rules.filename!==false?[['matched',seconds]]:[],attributed=Math.min(n,allowed.reduce((sum,[,v])=>sum+v*fraction,0));if(attributed<=0)continue;let p=d.projects.get(a.projectId);if(!p){p={seconds:0,basis:{}};d.projects.set(a.projectId,p)}p.seconds=Math.min(900,p.seconds+attributed);for(const [key,value]of allowed)p.basis[key]=Math.min(900,(p.basis[key]||0)+value*fraction)}
   }
  }
@@ -231,7 +296,14 @@ export function suggestTimeSlots({activities=[],files=[],projectIds=[],gapMinute
   return {...s,start,end,inferred:true,files:s.files.filter(f=>f.projectId===ids[0]),projectId:ids[0],confidence:'low',reasons:[`活跃区间附近有同项目的连续${evidence}修改`],observedMinutes:Math.min(end-start,s.active/60)};
  });
  if(rules.gap!==false&&gapMinutes>=15)for(let i=1;i<95;i++){if(candidates[i]||slots[i].active<120||slots[i].parts||slots[i-1].parts||slots[i+1].parts)continue;const a=candidates[i-1],b=candidates[i+1];if(!a||!b||!a.projectId||a.projectId!==b.projectId||a.confidence==='low'||b.confidence==='low')continue;if([...slots[i].projects.keys()].some(id=>id!==a.projectId)||preferOrdinaryFiles(slots[i].files).some(f=>f.projectId!==a.projectId))continue;candidates[i]={...slots[i],inferred:true,files:slots[i].files.filter(f=>f.projectId===a.projectId),projectId:a.projectId,confidence:'low',reasons:['前后均为同一项目，中间有前台活跃；短间隔关联'],observedMinutes:Math.min(15,slots[i].active/60)}}
- return limitForeground(slots,visionSegments(slots,candidates,rules.gap!==false&&gapMinutes>=5,known,projectLabel,visionDetails)).map(({start,end,projectId,projectIds,confidence,reasons,observedMinutes,activeLimit,projectLimit,devices,files:slotFiles,bridge,mixedVision})=>({...(mixedVision?{mixedVision}:{}),start,end,projectId,projectIds,confidence,reasons,observedMinutes,activeLimit,projectLimit,...(bridge?{bridge}:{}),devices:[...new Set([...(devices||[]),...(slotFiles||[]).flatMap(f=>f.devices||[])])]}));
+ const segments=visionSegments(slots,candidates,rules.gap!==false&&gapMinutes>=5,known,projectLabel,visionDetails);
+ return limitForeground(slots,segments,rules.gap===false?0:gapMinutes,{blocks,dismissed,nowEnd}).map(s=>{
+  const {start,end,projectId,projectIds,confidence,reasons,observedMinutes,activeLimit,projectLimit,devices,files,bridge,mixedVision,run,continuityBasis}=s;
+  return {start,end,projectId,projectIds,confidence,reasons,observedMinutes,activeLimit,projectLimit,
+   ...(run&&run.end-run.start>15?{run}:{}),...(mixedVision?{mixedVision}:{}),...(bridge?{bridge}:{}),
+   ...(continuityBasis?{continuityBasis}:{}),
+   devices:[...new Set([...(devices||[]),...(files||[]).flatMap(f=>f.devices||[])])]};
+ });
 }
 // A shorter saved selection or dismissal can cut through older, coarser evidence.
 function splitCoveredSlots(slots,blocks,dismissed){
@@ -250,7 +322,7 @@ function splitCoveredSlots(slots,blocks,dismissed){
 // the observations. The menu may send the same selection in blocks and applied.
 function reserveSelections(slots,blocks){
  if(!blocks.length)return slots;
- const remaining=new Map();
+ const remaining=new Map(),runRemaining=new Map();
  return slots.flatMap(s=>{
   if(!s.projectId||s.activeLimit==null)return [s];
   const start=Math.floor(s.start/15)*15,end=start+15;
@@ -263,8 +335,18 @@ function reserveSelections(slots,blocks){
   const q=remaining.get(start);
   if(q.selected.some(b=>b.start<s.end&&b.end>s.start))return [];
   const project=q.projects.get(s.projectId)??s.projectLimit-q.used(s.projectId);
-  const n=Math.floor(Math.min(q.total,project,s.end-s.start)/5)*5;
+  // A manual block in an earlier or later quarter may already cover the
+  // pooled remainder. Reserve it once, including blocks sent twice by the menu.
+  const run=s.run;
+  if(run&&!runRemaining.has(run.start)){
+   const selected=unionSpans(blocks.filter(b=>b.start<run.end&&run.start<b.end))
+    .reduce((n,b)=>n+Math.min(b.end,run.end)-Math.max(b.start,run.start),0);
+   runRemaining.set(run.start,run.limit-selected);
+  }
+  const left=run?runRemaining.get(run.start):Infinity;
+  const n=Math.floor(Math.min(q.total,project,s.end-s.start,left)/5)*5;
   if(n<=0)return [];
+  if(run)runRemaining.set(run.start,left-n);
   q.total-=n;
   q.projects.set(s.projectId,project-n);
   return [{...s,end:s.start+n,observedMinutes:n}];

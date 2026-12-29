@@ -285,8 +285,10 @@ func (a *AutoCollector) handleTimeline(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			ids := []string{}
+			names := map[string]string{}
 			for _, project := range st.Projects {
 				ids = append(ids, project.ID)
+				names[project.ID] = project.Name
 			}
 			var engine strings.Builder
 			for _, file := range []string{"auto-timeline.js", "time-suggestions.js", "suggestion-history.js"} {
@@ -303,7 +305,7 @@ func (a *AutoCollector) handleTimeline(w http.ResponseWriter, r *http.Request) {
 					engine.WriteByte('\n')
 				}
 			}
-			autoJSON(w, map[string]any{"evidence": recent, "timelineDays": days, "timelineRead": read, "dateStamps": recentStamps, "projectIds": ids, "rules": c.SuggestionRules, "gapMinutes": c.FileGapMinutes, "start": start, "end": today, "engine": engine.String(), "warnings": warnings})
+			autoJSON(w, map[string]any{"evidence": recent, "timelineDays": days, "timelineRead": read, "dateStamps": recentStamps, "projectIds": ids, "projectNames": names, "rules": c.SuggestionRules, "gapMinutes": c.FileGapMinutes, "start": start, "end": today, "engine": engine.String(), "warnings": warnings})
 			return
 		}
 		autoJSON(w, map[string]any{"evidence": list, "dateStamps": stamps, "warnings": warnings})

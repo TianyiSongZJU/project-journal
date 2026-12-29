@@ -224,3 +224,91 @@ test('mixed minute counts are resolved by frequency, not minute count or input o
  assert.equal(infer([fine([{project:'a',count:5}]),fine([{project:'b',count:2}],{deviceId:'other'})])[0].projectId,'');
  assert.deepEqual(infer([sample(3,2)],[],{rules:{vision:false}}),[]);
 });
+
+const quarter=(start,seconds=899,id='a',extra={})=>fine([hit(id),hit(id),hit(id)],{start,end:start+15,seconds,...extra});
+const total=rows=>rows.reduce((n,row)=>n+row.end-row.start,0);
+
+test('carry only supported seconds forward and keep five-minute positions stable on adoption',()=>{
+ const activities=[quarter(540),quarter(555),quarter(570)];
+ const slots=infer(activities);
+ assert.deepEqual([540,555,570].map(start=>total(slots.filter(s=>s.start>=start&&s.end<=start+15))),[10,15,15]);
+ assert.equal(total(slots),Math.floor(3*899/300)*5);
+ assert.equal(slots.filter(s=>s.continuityBasis).length,2);
+ for(const s of slots.filter(s=>s.continuityBasis)){
+  assert.equal(s.confidence,'medium');
+  assert.match(s.reasons.join(' '),/跨刻钟/);
+ }
+ const manual={projectId:'a',start:540,end:555};
+ const groups=availableSuggestions(slots,[manual,manual],{group:true});
+ assert.equal(total(groups.flatMap(s=>s.segments)),25);
+ const {blocks}=adoptSuggestion([manual],groups[0]);
+ assert.equal(total(blocks),40);
+ assert.deepEqual(availableSuggestions(infer(activities,[],{blocks}),blocks),[]);
+ assert.ok(blocks.every(b=>!b.run&&!b.continuityBasis&&!b.reasons));
+});
+
+test('interruptions, different devices, manual work, dismissals and the current quarter stop carry',()=>{
+ const pair=[quarter(540),quarter(555)];
+ for(const options of [{rules:{gap:false}},{gapMinutes:4},{nowEnd:565},
+  {blocks:[{start:550,end:555,projectId:'b'}]},{dismissed:[{start:550,end:555,projectId:'a'}]}]){
+  const slots=infer(pair,[],options);
+  assert.equal(total(slots),20);
+  assert.ok(!slots.some(s=>s.run));
+  assert.ok(availableSuggestions(slots,options.blocks||[],options).every(s=>s.end<=(options.nowEnd||1440)));
+ }
+ for(const next of [quarter(570),quarter(555,899,'b'),quarter(555,899,'a',{deviceId:'other'}),
+  quarter(555,899,'a',{visionClues:[hit('a'),{},hit('a')]}),
+  quarter(555,899,'a',{visionClues:[hit('a'),{count:2,conflict:true},hit('a')]}),quarter(555,599)]){
+  const slots=infer([pair[0],next]);
+  assert.ok(!slots.some(s=>s.run||s.continuityBasis));
+ }
+ assert.equal(total(infer(pair,[f(553,'b')])),20);
+});
+
+test('repeated ordinary saves corroborate only the uniquely named app on the active device',()=>{
+ const active=quarter(540,450,'a',{deviceId:'mac'}),tool={...a(540,'','document',200),app:'Editor',deviceId:'mac'};
+ const chat={...tool,app:'Chat',seconds:250},projectNames={a:'editor',b:'Other'};
+ const file=(at,opts={})=>f(at,'a',{deviceId:'mac',...opts}),edits=[file(541),file(547)];
+ const suggest=(files=edits,opts={},xs=[active,tool,chat])=>infer(xs,files,{projectNames,...opts});
+ const slots=suggest();
+ assert.equal(total(slots),10);
+ assert.equal(slots[1].confidence,'medium');
+ assert.match(slots[1].continuityBasis.join(' '),/同名应用/);
+ assert.equal(total(suggest(edits,{},[active,chat])),5);
+ assert.equal(total(suggest(edits,{},[active,{...tool,seconds:450}])),10);
+ for(const opts of [{projectNames:{}},{projectNames:{a:'Editor',b:'EDITOR'}},{projectNames:{a:'Edit'}},
+  {rules:{files:false}},{rules:{gap:false}},{gapMinutes:5}]){
+  assert.equal(total(suggest(edits,opts)),5);
+ }
+ for(const other of [{deviceId:'win'},{note:true},{bulk:true},{legacy:true}]){
+  assert.equal(total(suggest([file(541),file(547,other)])),5);
+ }
+ for(const files of [[file(541)],[file(541),file(543)],[file(541),file(557)],
+  [file(541,{stamp:'one'}),file(547,{stamp:'one'})],[...edits,f(548,'b')]]){
+  assert.equal(total(suggest(files)),5);
+ }
+ assert.equal(total(suggest(edits,{},[quarter(525,900),active,tool,chat])),25);
+});
+
+test('seven quarters with a switch preserve gaps and never charge unrecognized tools',()=>{
+ const activities=[],files=[];
+ // Aggregated counters only. The second quarter contains an isolated switch.
+ for(const [i,[screen,tool,other,minor]] of [
+  [538,162,104,55],[450,152,273,0],[516,89,209,58],[388,383,96,0],
+  [463,206,102,89],[517,125,225,0],[597,216,63,0]
+ ].entries()){
+  const t=540+i*15;
+  activities.push(quarter(t,screen,'a',i===1?{visionClues:[hit('b',1),hit('a'),hit('a')]}:{}),
+   {...a(t,'','document',tool),app:'Workbench'},{...a(t,'','document',other),app:'Other'});
+  if(minor)activities.push(quarter(t,minor,'b',{visionClues:i===4?[hit('b',1),{},{}]:[{},{},hit('b',1)]}));
+  if(i!==0&&i!==2)files.push(f(t+1));
+  files.push(f(t+12));
+ }
+ const opts={projectNames:{a:'Workbench'},gapMinutes:60};
+ const slots=infer(activities,files,opts);
+ assert.equal(total(slots),70);
+ assert.equal(total(infer(activities,files,{...opts,rules:{gap:false}}).filter(s=>s.start>=570)),25);
+ assert.equal(total(slots.filter(s=>s.start>=570)),55);
+ assert.ok(slots.every(s=>s.projectId==='a'&&s.start!==555));
+ assert.equal(total(availableSuggestions(slots,[],{group:true}).flatMap(s=>s.segments)),70);
+});

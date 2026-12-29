@@ -80,7 +80,8 @@ export function detailQuarters(items){
   const runs=[];
   for(const part of parts){
    const last=runs.at(-1);
-   if(last&&!part.review&&!last.review&&!last.mixedVision&&!part.mixedVision&&last.end===part.start&&last.projectId===part.projectId&&
+   if(last&&!part.review&&!last.review&&!last.mixedVision&&!part.mixedVision&&
+      !last.continuityBasis&&!part.continuityBasis&&last.end===part.start&&last.projectId===part.projectId&&
       !!last.pending===!!part.pending&&!!last.dismissed===!!part.dismissed)last.end=part.end;
    else runs.push({...part});
   }

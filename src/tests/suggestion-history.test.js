@@ -41,3 +41,20 @@ test('menu shows the outer quarter and counts only supported minutes',()=>{
  s.timelineDays[day]={blocks:[{projectId:'p',start:550,end:555}]};
  assert.deepEqual(pendingSuggestionDays(s),[]);
 });
+
+test('menu uses the same unique application match, continuous seconds and duplicate selection cap',()=>{
+ const s=sample(),q=activity(),time=q.bucketStart;
+ const screen={...q,app:'Editor',projectId:'',attribution:{},visionClues:Array(3).fill({project:'p',count:2})};
+ s.projectNames={p:'Workbench'};
+ s.evidence=[{...screen,seconds:899},{...screen,id:'second',bucketStart:time+900,seconds:450},
+  {...screen,id:'other',app:'Workbench',bucketStart:time+900,seconds:200,visionClues:[]},
+  {id:'save',kind:'file',name:'one.txt',deviceId:'demo',projectId:'p',date:day,
+   touches:[{at:time+960,stamp:'one'},{at:time+1200,stamp:'two'}]}];
+ assert.equal(pendingSuggestionDays(s)[0].minutes,25);
+ assert.equal(pendingSuggestionDays({...s,projectNames:{}})[0].minutes,20);
+ const blocks=[{projectId:'p',start:540,end:555}];
+ s.timelineDays[day]={blocks,applied:blocks};
+ assert.equal(pendingSuggestionDays(s)[0].minutes,10);
+ s.timelineDays[day].dismissed=[{projectId:'p',start:555,end:560}];
+ assert.equal(pendingSuggestionDays(s)[0].minutes,5);
+});

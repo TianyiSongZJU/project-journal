@@ -10,6 +10,8 @@
 
 时间线的选区、已计入时段和忽略记录共同使用 5 分钟边界。同步设备应先全部更新，旧版的 15 分钟校验可能拒读含新边界的数据。前台活动仍按刻钟汇总，按分钟汇总的识别次数和格内首末匹配偏移只留本机。时间轴刻度和项目合并浮卡在 `src/web/vision-rail.js`。记录页和桌面提醒共用 `src/web/time-suggestions.js`。
 
+`suggestTimeSlots` 读取原始应用名、项目名称表、选区、忽略区间和已结束时间，按同设备连续刻钟累计可归属秒数。记录页和菜单必须传入相同规则。菜单还合入已计入时间，`availableSuggestions` 对选区取并集后扣减。连续区间上限和补充依据只在内存保留。测试见 `tests/time-suggestions.test.js`、`tests/suggestion-history.test.js` 与 `tests/vision-rail.browser.cjs`。
+
 ## 从哪里改
 
 Go 在本机提供 HTTP 服务，`src/main.go` 通过 `go:embed` 将 `src/web/` 编入程序。Mac 的 Swift 窗口加载内置的 `journal-core` 服务，Windows 使用 WebView2。**改动网页后要重新编译 Go 并重启对应实例**，刷新旧应用仍会加载旧资源。

@@ -599,6 +599,38 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.mouse.move(0,0);
   await cell.locator('[data-tr-project=b]').waitFor();
   assert.match(await page.locator('.tr-summary-cell[data-tr-cell="4"]').getAttribute('aria-label'),/累计 15 分钟/);
+  // A previously saved five minutes and a new medium-confidence segment
+  // share a quarter. Check both the reason and the stored five-minute delta.
+  const q=base+540*60;
+  const app={date:day,kind:'activity',deviceId:'one',deviceName:'Mac',bucketStart:q};
+  evidence.splice(0,evidence.length,
+   {...app,id:'screen',app:'Editor',seconds:450,visionClues:[part('aaa'),part('aaa'),part('aaa')]},
+   {...app,id:'tool',app:'项目手记',seconds:200},
+   {...app,id:'chat',app:'Other',seconds:250},
+   {date:day,kind:'file',id:'file',name:'changes.txt',projectId:'a',deviceId:'one',deviceName:'Mac',
+    touches:[{at:q+60,stamp:'one'},{at:q+360,stamp:'two'}]});
+  await page.evaluate(async day=>{
+   const d=await(await fetch('/api/state')).json();
+   const blocks=[{id:'saved',projectId:'a',start:540,end:545}];
+   d.state.timelineDays={[day]:{blocks,applied:blocks}};
+   d.state.entries=[{date:day,projectId:'a',kind:'hours',hours:5/60}];
+   const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
+   if(!r.ok)throw Error(await r.text());
+  },day);
+  await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.locator('#auto-entry').click();
+  const savedFrame=page.locator('.dt-allocation[data-block=saved]');
+  await savedFrame.hover();
+  await savedFrame.locator('[data-frame-details]').click();
+  await panel.waitFor();
+  assert.equal(await checks.count(),2);
+  assert.match(await panel.innerText(),/中等/);
+  assert.match(await panel.innerText(),/同名应用/);
+  await shot('carry-basis');
+  await checks.nth(1).check();await savedUI();
+  assert.equal((await readDay()).applied.reduce((n,b)=>n+b.end-b.start,0),10);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.dt-suggestion').count(),0);
   assert.deepEqual(errors,[]);
   console.log('PASS guide, quarter overview/detail hit testing, exact rail clicks, aligned headers and controls, full-day adoption and undo, legend spans, light/dark and keyboard');
  }finally{if(browser)await browser.close();if(server.exitCode===null){server.kill();await new Promise(r=>server.once('exit',r))}fs.rmSync(dir,{recursive:true,force:true})}
