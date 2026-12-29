@@ -194,8 +194,8 @@ export function wireVisionRail(root,onOpen){
    line.style.setProperty('--preview-left',left+'px');
    line.style.setProperty('--preview-right',(left+panel.offsetWidth)+'px');
   }
-  const focus=period?Number(period.dataset.start):pointerY-rr.top;
-  const end=period?Number(period.dataset.end):focus;
+  const focus=period?period.start:pointerY-rr.top;
+  const end=period?period.end:focus;
   // Both scales meet at the same instant. Keep the line on one grid layer
   // so fractional layout and scroll offsets cannot split its two halves.
   const at=pointerY==null?(focus+end)/2:pointerY-rr.top;
@@ -205,6 +205,8 @@ export function wireVisionRail(root,onOpen){
   readout.style.top=at+'px';
   readout.textContent=String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');
   const leftTop=origin+(focus-at)*zoom,leftBottom=origin+(end-at)*zoom;
+  panel.style.setProperty('--focus-top',leftTop+'px');
+  panel.style.setProperty('--focus-height',(leftBottom-leftTop)+'px');
   const outerTop=rr.top-top+focus,outerBottom=rr.top-top+end;
   // Horizontal tangents at both joins keep even asymmetric zooms smooth.
   const join=Number.parseFloat(getComputedStyle(panel).getPropertyValue('--join-width'));
@@ -262,11 +264,12 @@ export function wireVisionRail(root,onOpen){
    panel.querySelectorAll('.is-current').forEach(el=>el.classList.remove('is-current'));
    period=null;place();return;
   }
-  const selected=matches[0];
+  // Multiple apps can overlap. Paint their union once, behind all labels.
+  period={start:Math.min(...matches.map(r=>r.start)),end:Math.max(...matches.map(r=>r.end))};
   if(!current)onOpen?.();
   if(legend)legend.textContent='识别时段';
   if(current!==tick)current?.classList.remove('is-evidence-active');
-  current=tick;period=selected.el;
+  current=tick;
   for(const r of rows)r.el.classList.toggle('is-current',matches.includes(r));
   current.classList.add('is-evidence-active');
   rail.classList.add('is-expanded');panel.hidden=false;

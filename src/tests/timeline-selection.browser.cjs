@@ -21,6 +21,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.equal(sweep.name,'dt-sweep');
   assert.ok(sweep.x>50&&sweep.y<10,'reverse drag starts the glow at the top release point');
   const block=await p.locator('[data-sweep]').elementHandle();
+  assert(!await block.evaluate(el=>el.classList.contains('shows-parts')),'stationary release does not unfold the bands');
   const duration=await block.evaluate(el=>{
    const layers=el.getAnimations({subtree:true}).filter(a=>a.animationName==='dt-sweep');
    for(const layer of layers){layer.pause();layer.currentTime=690}

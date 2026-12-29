@@ -28,13 +28,14 @@ export function createTimeReview(root,{controls,today,onChange,onSelect,onTimeli
   const id=cell.dominant;
   const ink=projectId=>projectId==='!conflict'?'tr-conflict':options.colorMode==='effort'?'tr-ink tr-level-'+level:'';
   const fill=projectId=>options.colorMode==='project'&&projectId!=='!conflict'?'background:'+color(lookup(projectId)?.color):'';
-  return `<i data-tr-project="${esc(id)}" class="${ink(id)}" style="width:100%;${fill(id)}"></i>`;
+  return `<i data-tr-project="${esc(id)}" class="${ink(id)} ${id!=='!conflict'&&cell.parts.some(p=>p.projectId==='!conflict')?'tr-partial-conflict':''}" style="width:100%;${fill(id)}"></i>`;
  }
  function summaryTotals(minutes,averageMinutes=model.averageVisibleMinutes){return `<div><small>${options.highlightWeekends?'工作日日均':'日均投入'}</small><strong>${model.averageDays?fmt(averageMinutes/60/model.averageDays):'—'}<em>h</em></strong></div><div><small>总投入</small><strong>${fmt(minutes/60)}<em>h</em></strong></div>`}
  function summaryHTML(){return model.averageSummary.map((cell,i)=>{
   const parts=(highlighted?cell.parts.filter(p=>p.projectId===highlighted):[...cell.parts]).sort((a,b)=>b.minutes-a.minutes||a.projectId.localeCompare(b.projectId)),minutes=parts.reduce((n,p)=>n+p.minutes,0),denominator=Math.max(1,summaryMaximum);
+  const cumulative=model.summary[i].parts.filter(p=>!highlighted||p.projectId===highlighted).reduce((n,p)=>n+p.minutes,0);
   const ink=options.colorMode==='project'||highlighted?parts.map(p=>`<i data-tr-project="${esc(p.projectId)}" class="${p.projectId==='!conflict'?'tr-conflict':''}" style="height:${p.minutes/denominator*100}%;background:${color(lookup(p.projectId)?.color)}"></i>`).join(''):`<i class="tr-level-${Math.max(1,Math.ceil(minutes/denominator*5))}" style="height:${minutes/denominator*100}%"></i>`;
-  return `<button class="tr-summary-cell" data-tr-cell="${i}" aria-label="${clock(cell.start)}–${clock(cell.start+15)} 日均 ${duration(minutes/Math.max(1,model.averageDays))}，累计 ${duration(model.summary[i].parts.filter(p=>!highlighted||p.projectId===highlighted).reduce((n,p)=>n+p.minutes,0))}" ${i?'tabindex="-1"':''}><span>${ink}</span></button>`;
+  return `<button class="tr-summary-cell ${minutes?'has-average':cumulative?'has-weekend-only':''}" data-tr-cell="${i}" aria-label="${clock(cell.start)}–${clock(cell.start+15)} 日均 ${duration(minutes/Math.max(1,model.averageDays))}，累计 ${duration(cumulative)}" ${i?'tabindex="-1"':''}><span>${ink}</span></button>`;
  }).join('')}
  function highlight(id){
   if(highlighted===id)return;
@@ -44,7 +45,7 @@ export function createTimeReview(root,{controls,today,onChange,onSelect,onTimeli
   // Changing the legend never changes the minute totals below it.
   root.querySelectorAll('.tr-days [data-tr-row]').forEach((row,index)=>{
    const cells=model.rows[index].cells;
-   const ids=cells.map(c=>id&&c.dominant!=='!conflict'&&c.parts.some(p=>p.projectId===id)?id:c.dominant);
+   const ids=cells.map(c=>id&&c.parts.some(p=>p.projectId===id)?id:c.dominant);
    row.querySelectorAll('.tr-cell.has-time').forEach(button=>{
     const i=Number(button.dataset.trCell),pid=ids[i],el=button.firstElementChild;
     if(el.dataset.trProject!==pid){
@@ -120,7 +121,7 @@ export function createTimeReview(root,{controls,today,onChange,onSelect,onTimeli
   for(const id of ['tr-start','tr-end']){const input=controls.querySelector('#'+id);input.onclick=()=>{if(typeof input.showPicker==='function'){try{input.showPicker();return}catch{}}input.closest('.tr-date-input').classList.add('is-editing');input.focus()};input.onblur=()=>input.closest('.tr-date-input').classList.remove('is-editing')};
   for(const [id,side]of [['tr-start','start'],['tr-end','end']])controls.querySelector('#'+id).onchange=e=>{const anchor=e.target.value,notice=root.querySelector('#tr-range-error'),range=validTimeDate(anchor)?timeReviewRange(next.preset,anchor,side):null,valid=range&&validTimeDate(range.start)&&validTimeDate(range.end);notice.hidden=!!valid;if(!valid){notice.textContent='请选择有效日期。';return}request({...range,selectedDate:'',scrollTop:0})};
   root.querySelector('.tr-days').addEventListener('wheel',e=>{if(Math.abs(e.deltaX)>=Math.abs(e.deltaY)||e.ctrlKey||e.metaKey)return;e.preventDefault();wheelAmount=Math.max(-240,Math.min(240,wheelAmount+e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?180:1)));advanceWheel()},{passive:false});
-  const projectLegend=root.querySelector('.tr-legend');projectLegend.onpointerleave=()=>highlight('');root.querySelectorAll('[data-tr-highlight]').forEach(b=>{b.onpointerenter=()=>highlight(b.dataset.trHighlight);b.onfocus=()=>highlight(b.dataset.trHighlight);b.onblur=()=>queueMicrotask(()=>{if(!projectLegend.contains(document.activeElement))highlight('')})});
+  const projectLegend=root.querySelector('.tr-legend');projectLegend.onpointerleave=()=>highlight('');root.querySelectorAll('[data-tr-highlight]').forEach(b=>{b.onpointerenter=()=>highlight(b.dataset.trHighlight);b.onpointerleave=e=>highlight(e.relatedTarget?.closest?.('[data-tr-highlight]')?.dataset.trHighlight||'');b.onfocus=()=>highlight(b.dataset.trHighlight);b.onblur=()=>queueMicrotask(()=>{if(!projectLegend.contains(document.activeElement))highlight('')})});
   root.querySelectorAll('[data-tr-date]').forEach(b=>b.onclick=()=>{hideTip();const row=model.rows.find(r=>r.date===b.dataset.trDate),cell=b.dataset.trCell!==undefined?row?.cells[Number(b.dataset.trCell)]:null,id=lookup(cell?.dominant)?.id||null;void onSelect(b.dataset.trDate,id)});
   root.querySelectorAll('[data-tr-row]').forEach(row=>{row.onpointerenter=e=>showDayTip(row,e);row.onpointerleave=scheduleHide;row.onpointermove=e=>{if(tip&&!tip.hidden&&tip.classList.contains('tr-day-tip'))positionTip(row,e)};const date=row.querySelector('.tr-day-label');date.onfocus=()=>showDayTip(row);date.onblur=hideTip});
   wireCells();

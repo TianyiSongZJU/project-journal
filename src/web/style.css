@@ -1816,8 +1816,8 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
 @container (height < 16px){.dt-suggestions .dt-suggestion:not(.is-dismissed)>span{display:none}}
 @container (height < 36px){.dt-suggestion>span small{display:none}.dt-suggestion.is-group .dt-suggestion-more{grid-row:1}}
 
-@container (height >= 58px){
- .dt-suggestions .dt-suggestion b{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+@container (height >= 23px) and (height < 36px), (height >= 48px){
+ .dt-suggestions .dt-suggestion b{line-height:11px;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 }
 
 .dt-suggestions .dt-suggestion:not(.is-dismissed){opacity:1}
@@ -1865,7 +1865,9 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
 .dt-blocks .dt-precise>div{gap:0;line-height:12px}
 .dt-blocks .dt-precise>div span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 /* The expanded band meets the original grid only along the right edge. */
-.dt-match-row.is-current{right:var(--join-width);background:color-mix(in srgb,var(--green) 3%,transparent);border-radius:6px 0 0 6px}
+.dt-match-panel::after{content:"";position:absolute;left:10px;right:var(--join-width);top:var(--focus-top);height:var(--focus-height);background:color-mix(in srgb,var(--green) 3%,transparent);border-radius:6px 0 0 6px;pointer-events:none}
+.dt-match-row{z-index:1}
+.dt-match-row.is-current{right:var(--join-width)}
 .dt-match-cursor{display:none;position:absolute;right:0;height:1px;transform:translateY(-50%);z-index:15;pointer-events:none;background:linear-gradient(90deg,color-mix(in srgb,var(--green) 45%,transparent) var(--panel-width),color-mix(in srgb,var(--green) 26%,transparent))}
 .dt-grid:has(.dt-match-rail.is-expanded)>.dt-match-cursor{display:block}
 .dt-match-readout{display:none;position:absolute;right:19px;transform:translateY(-50%);padding:2px;background:var(--panel);border-radius:3px;color:var(--green);font:550 10px/12px system-ui;font-variant-numeric:tabular-nums;pointer-events:none}
@@ -1883,10 +1885,12 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
 .dt-app-tracks b{display:block;width:fit-content;box-sizing:border-box;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:9px;line-height:14px;font-weight:500;color:color-mix(in srgb,var(--ink) 70%,var(--app));padding:0 5px;border-left:1px solid var(--app);border-radius:0 4px 4px 0;background:linear-gradient(90deg,color-mix(in srgb,var(--app) 20%,var(--track-paper)),color-mix(in srgb,var(--app) 10%,var(--track-paper)))}
 .dt-app-tracks time{display:block;width:fit-content;margin-left:4px;padding:0 1px;background:var(--track-paper);position:static;transform:none;line-height:13px;font-size:9px;white-space:nowrap;color:var(--muted)}
 
-/* Tall and compact allocations share one caption. Reserve the hit area at rest. */
-.dt-blocks .dt-allocation>div{flex-flow:row nowrap;align-items:center;justify-content:flex-start;gap:2px;height:100%;padding:0 4px;box-sizing:border-box}
-.dt-blocks .dt-allocation>div>span{min-width:0;font:400 9px/12px system-ui}
-.dt-blocks .dt-combo [data-frame-details]{pointer-events:auto;flex:none;margin-left:auto;min-height:0;height:min(18px,100%);padding:0 3px;border:0;border-radius:4px;font:400 9px/1 system-ui;font-variant-numeric:tabular-nums;color:color-mix(in srgb,var(--green) 48%,transparent);background:transparent;box-shadow:none;cursor:pointer}
+/* Keep a second line for long project names when the row is tall enough. */
+.dt-blocks .dt-allocation>div{flex-flow:row nowrap;align-items:center;justify-content:flex-start;gap:2px;height:100%;padding:0 2px 0 3px;box-sizing:border-box}
+.dt-blocks .dt-allocation>div>span{min-width:0;flex:1;font:400 9px/11px system-ui}
+.dt-blocks .dt-allocation.dt-roomy>div>span{text-wrap:balance;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow-wrap:anywhere}
+.dt-blocks .dt-combo:not(:hover,:focus-within) .dt-more-parts{position:absolute;right:2px}
+.dt-blocks .dt-combo [data-frame-details]{pointer-events:auto;flex:none;margin-left:auto;min-height:0;height:min(18px,100%);padding:0 2px;border:0;border-radius:4px;font:400 9px/1 system-ui;font-variant-numeric:tabular-nums;color:color-mix(in srgb,var(--green) 48%,transparent);background:transparent;box-shadow:none;cursor:pointer}
 .dt-blocks .dt-combo:is(:hover,:focus-within) [data-frame-details]{color:var(--green);background:color-mix(in srgb,var(--panel) 70%,transparent);font-weight:550}
 .dt-blocks .dt-combo [data-frame-details]:is(:hover,:focus-visible){background:var(--panel)}
 .dt-blocks .dt-allocation:is(:hover,:focus-within),.dt-suggestions .dt-suggestion:is(:hover,:focus-within){z-index:6}
@@ -1910,26 +1914,42 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
 .dt-drag-tip>footer span{font:13px/1 system-ui;color:var(--green)}
 /* Preview is painted above the bars, below the controls. Hit testing
    stays on the same outer block throughout the reveal. */
-.dt-peek{position:absolute;inset:0 0 0 auto;width:0;border-radius:inherit;pointer-events:none;z-index:1;background:linear-gradient(to left,color-mix(in srgb,var(--green) 22%,transparent),transparent)}
+.dt-peek{--white:rgb(255 255 255 / .68);position:absolute;inset:0 0 0 auto;width:0;border-radius:inherit;pointer-events:none;z-index:1;background:linear-gradient(to left,var(--white),transparent)}
+html[data-scheme=dark] .dt-peek{--white:rgb(255 255 255 / .19)}
 .shows-parts>.dt-peek{opacity:0}
 @media(prefers-reduced-motion:no-preference){
- .shows-parts>.dt-bands{animation:dt-unfold 165ms ease-out}
- .shows-parts>.dt-peek{animation:dt-diffuse 340ms cubic-bezier(.22,.68,.26,1) both;transform-origin:right center}
- @keyframes dt-unfold{from{clip-path:inset(0 0 0 60%);opacity:.45}to{clip-path:inset(0);opacity:1}}
- @keyframes dt-diffuse{0%{transform:scaleX(1);opacity:1}55%{transform:scaleX(2.27);opacity:.7}100%{transform:scaleX(2.27);opacity:0}}
+ .shows-parts>.dt-bands{animation:dt-unfold 140ms ease-out}
+ /* The manual release envelope, with only the white wave moving left. */
+ .shows-parts>.dt-peek{
+  width:100%!important;--edge:calc(44% + var(--dt-spread) * 1.15);
+  background:linear-gradient(to left,var(--white),color-mix(in srgb,var(--white) 66%,transparent) calc(var(--edge) - 38%),transparent var(--edge));
+  animation:dt-sweep 1050ms cubic-bezier(.18,0,.59,.5) both
+ }
+ @keyframes dt-unfold{from{opacity:.42}to{opacity:1}}
 }
-.dt-bands{display:none;position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none}
+.dt-bands{display:none;position:absolute;inset:0;border-radius:inherit;pointer-events:none;overflow:hidden;background:var(--panel)}
 .shows-parts>.dt-bands{display:flex;flex-direction:column}
-.dt-allocation.shows-parts{background:var(--panel);border-left-color:transparent}
-.dt-allocation>.dt-bands{inset:-1px -1px -1px -4px}
+.dt-allocation.shows-parts{background:var(--panel);border-color:transparent}
+.dt-allocation>.dt-bands{inset:-1px -1px -1px -3px}
 .dt-suggestion>.dt-bands{inset:-1px}
 .dt-bands>section{flex:1;position:relative;min-height:0}
-.dt-bands i{position:absolute;inset-inline:0;box-sizing:border-box;padding:0 22px 0 4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:400 8px/9px system-ui;align-content:center;color:var(--ink);background:color-mix(in srgb,var(--part) 15%,var(--panel));border-left:3px solid var(--part);box-shadow:inset 0 -1px color-mix(in srgb,var(--panel) 88%,transparent)}
-.dt-bands .is-current{background:color-mix(in srgb,var(--green) 6%,var(--panel))}
-.dt-bands .is-current i{background:color-mix(in srgb,var(--part) 31%,var(--panel))}
-.dt-bands i.is-pending{border-left:2px dashed var(--part);border-bottom:1px dashed color-mix(in srgb,var(--part) 42%,transparent);box-shadow:none;background:color-mix(in srgb,var(--part) 4%,var(--panel));color:var(--muted)}
-.dt-bands .is-current i.is-pending{background:color-mix(in srgb,var(--part) 13%,var(--panel))}
+.dt-bands i{position:absolute;inset-inline:0;box-sizing:border-box;padding:0 3px 0 9px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:400 7px/8px system-ui;align-content:center;color:var(--ink);background:color-mix(in srgb,var(--part) 14%,var(--panel))}
+.dt-combo .dt-bands i{padding-right:19px}
+.dt-bands i::before{content:"";position:absolute;inset:0 auto 0 5px;border-left:2px solid var(--part)}
+.dt-bands .is-current::after{content:"";position:absolute;inset:0;z-index:2;border-radius:5px;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--green) 68%,transparent);pointer-events:none}
+.dt-bands i.is-pending{background:color-mix(in srgb,var(--part) 5%,var(--panel));color:var(--muted)}
+.dt-bands i.is-pending::before{border-left-style:dashed}
 .dt-bands i.is-skipped{opacity:.58}
+.dt-bands i.is-review{--part:var(--muted)!important}
+.dt-bands i.is-pointed{background:color-mix(in srgb,var(--part) 34%,var(--panel));color:var(--ink);font-weight:550;opacity:1}
+.dt-bands i.is-pointed::before{border-left-width:3px}
+.dt-select-lane .shows-parts{cursor:pointer}
+.dt-frame-tip .dt-check-row>span select{grid-column:1/-1;min-width:0;width:100%;height:26px;padding-block:2px;font-size:11px}
+.dt-frame-tip .dt-group-segment .dt-vote-basis{grid-column:1/-1;white-space:normal;font-size:10px;line-height:1.55;color:var(--muted);overflow-wrap:anywhere}
+.dt-frame-tip .dt-vote-basis .dt-confidence{margin-right:5px}
+.dt-frame-tip .dt-check-row{cursor:default}
+.dt-suggestions .dt-review-only{position:absolute;right:6px;min-height:0;max-height:var(--dt-quarter);padding:1px 4px;transform:translateY(-50%);pointer-events:auto;border:0;background:transparent;color:var(--muted);font:400 9px/12px system-ui;box-shadow:none}
+.dt-suggestions .dt-review-only:hover{color:var(--green);background:var(--panel)}
 .dt-allocation.shows-parts>div>span,.dt-suggestion.shows-parts>span :is(b,small){opacity:0}
 .dt-allocation.shows-parts [data-frame-details],.dt-suggestion.shows-parts .dt-suggestion-more,.dt-suggestion.shows-parts>[data-adopt-suggestion]{position:relative;z-index:2}
 .dt-suggestion.shows-parts .dt-bands i{padding-right:23px}
@@ -1937,7 +1957,7 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
 .dt-suggestion>span:has(.dt-suggestion-more){flex:1;grid-template-columns:minmax(0,1fr) auto;align-items:center}
 .dt-suggestion>span:has(.dt-suggestion-more)>:is(small,b){grid-column:1}
 .dt-suggestion>span button.dt-suggestion-more{grid-column:2;grid-row:1/3;pointer-events:auto;min-height:0;height:15px;border:0;box-shadow:none;background:transparent;cursor:pointer}
-.dt-suggestion:not(:hover,:focus-within) .dt-more-parts{opacity:0;pointer-events:none}
+.dt-suggestion:not(:hover,:focus-within) .dt-more-parts{position:absolute;right:24px;opacity:0;pointer-events:none}
 .dt-suggestion:is(:hover,:focus-within)>span button.dt-suggestion-more{background:var(--panel)}
 .dt-drag-tip:has(.dt-share){background:var(--panel)}
 .dt-drag-tip>div.dt-share{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 7px}

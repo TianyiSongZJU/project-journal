@@ -54,7 +54,7 @@ export function buildTimeReview(state,{start,end,startHour=8,projectIds=[],highl
     else spans.push({projectId,start:n,end:n+1});
    }
    const aggregate=summary[i];if(total)aggregate.days++;aggregate.minutes+=total;for(const [id,value]of parts)aggregate.parts.set(id,(aggregate.parts.get(id)||0)+value);
-   const dominant=parts.has('!conflict')?'!conflict':allocationSummary(spans).projectId;
+   const dominant=allocationSummary(spans.filter(s=>s.projectId!=='!conflict')).projectId||(total?'!conflict':'');
    dailyVisible+=total;return {start,minutes:total,dominant,spans,parts:[...parts].map(([projectId,minutes])=>({projectId,minutes}))};
   });
   for(const e of entriesByDate.get(date)||[]){

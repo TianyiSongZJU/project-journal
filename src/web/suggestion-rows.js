@@ -80,7 +80,7 @@ export function detailQuarters(items){
   const runs=[];
   for(const part of parts){
    const last=runs.at(-1);
-   if(last&&last.end===part.start&&last.projectId===part.projectId&&
+   if(last&&!part.review&&!last.review&&!last.mixedVision&&!part.mixedVision&&last.end===part.start&&last.projectId===part.projectId&&
       !!last.pending===!!part.pending&&!!last.dismissed===!!part.dismissed)last.end=part.end;
    else runs.push({...part});
   }
@@ -105,4 +105,15 @@ export function projectRuns(items,gap=10){
   }else runs.push({start:b.start,end:b.end,items:[b]});
  }
  return runs;
+}
+
+// A tied or under-budget cell stays editable but never enters bulk adoption.
+export function visionReviewParts(details,occupied,start,end){
+ const out=[];
+ for(const [at,v] of details){
+  if(!v.mixed||at<start||at+5>end||occupied.some(b=>b.start<at+5&&b.end>at))continue;
+  out.push({start:at,end:at+5,projectId:v.winner,projectIds:v.ids,pending:true,
+   mixedVision:true,review:!v.winner?'归属待定':'需手动确认',active:v.active});
+ }
+ return out;
 }

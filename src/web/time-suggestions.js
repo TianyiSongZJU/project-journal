@@ -11,29 +11,61 @@ function preferOrdinaryFiles(files){
 // Keep the original quarter-hour activity totals. Split each application's
 // seconds across populated cells. Multiple matches do not add active time.
 // Neither that budget nor the number of matches is a measured duration.
-function collectVisionParts(slot,activity,device,seconds,known){
+function collectVisionParts(slot,activity,device,seconds){
  const parts=activity.visionClues?.slice(0,3)||[],used=parts.filter(p=>p?.count>0).length;
  if(!used||seconds<=0)return;
- slot.parts??=Array.from({length:3},()=>({claims:new Map()}));
+ slot.parts??=Array.from({length:3},()=>({}));
  parts.forEach((p,index)=>{
   if(!p?.count)return;
   const cell=slot.parts[index];
-  if(p.conflict){cell.uncertain=true;return}
-  if(!known.has(p.project))return
-  let byDevice=cell.claims.get(p.project);
-  if(!byDevice){byDevice=new Map();cell.claims.set(p.project,byDevice)}
-  const claim=byDevice.get(device)||{seconds:0,count:0,first:Infinity,last:0};
-  claim.seconds=Math.min(300,claim.seconds+seconds/used);
-  claim.count+=p.count;
-  if(p.first&&p.last){
-   claim.first=Math.min(claim.first,p.first);
-   claim.last=Math.max(claim.last,p.last);
-  }else claim.legacy=true;
-  byDevice.set(device,claim);
+  (cell.samples??=[]).push({device,p,seconds:seconds/used,app:activity.app||'应用'});
  });
 }
 
-function visionSegments(slots,coarse,bridge){
+// A sample is a vote, not a minute. Older mixed clues only retain their
+// count. At least two projects occurred, so no rival can own all those votes.
+function resolveVotes(part,known,label){
+ const votes=new Map(),sources=[],devices=new Set();
+ let possible=0,mixed=false;
+ for(const {device,p,app} of part.samples){
+  devices.add(device);
+  const counts=new Map();
+  if(!p.conflict&&p.project)counts.set(p.project,p.count);
+  else for(const m of p.minutes||[]){
+   if(m.project&&m.count>0)counts.set(m.project,(counts.get(m.project)||0)+m.count);
+  }
+  const unknown=Math.max(0,p.count-[...counts.values()].reduce((a,b)=>a+b,0));
+  possible+=p.conflict&&!counts.size?Math.max(1,unknown-1):unknown;
+  mixed||=!!p.conflict||unknown>0;
+  const notes=[];
+  for(const [id,n] of counts){
+   votes.set(id,(votes.get(id)||0)+n);
+   notes.push((known.has(id)?label(id):'已移除项目')+' '+n+' 次');
+  }
+  if(unknown)notes.push(unknown+' 次'+(p.conflict&&!counts.size?'分属多个项目，单项最多 '+Math.max(1,unknown-1)+' 次':'归属未知'));
+  sources.push(app+' · '+notes.join('、'));
+ }
+ const ranked=[...votes.keys()].sort((a,b)=>votes.get(b)-votes.get(a));
+ const ids=ranked.filter(id=>known.has(id)),top=ranked[0];
+ mixed||=ranked.length>1;
+ const across=mixed&&devices.size>1;
+ const winner=!across&&known.has(top)&&votes.get(top)>(votes.get(ranked[1])||0)+possible?top:'';
+ const reason=across?'设备间归属不同':top&&!known.has(top)?'最多次的项目已移除':winner?'识别次数最多，建议记给'+label(winner):possible?'明细不足，无法确定最多项目':'最高次数相同';
+ return {ids,winner,mixed,reasons:[...sources,reason]};
+}
+
+function addSupport(support,{p,seconds,device}){
+ const claim=support.get(device)||{seconds:0,count:0,first:Infinity,last:0};
+ claim.seconds=Math.min(300,claim.seconds+seconds);
+ claim.count+=p.count;
+ if(p.first&&p.last){
+  claim.first=Math.min(claim.first,p.first);
+  claim.last=Math.max(claim.last,p.last);
+ }else claim.legacy=true;
+ support.set(device,claim);
+}
+
+function visionSegments(slots,coarse,bridge,known,label,details){
  const cells=new Map(),out=[];
  for(const [i,s] of slots.entries()){
   const fallback=coarse[i];
@@ -41,24 +73,33 @@ function visionSegments(slots,coarse,bridge){
   s.parts.forEach((part,index)=>{
    const start=s.start+index*5,end=start+5;
    const files=preferOrdinaryFiles(s.files.filter(f=>f.at>=start&&f.at<end));
-   const ids=new Set(part.claims.keys());
+   const vote=part.samples&&resolveVotes(part,known,label);
+   const ids=new Set(vote?.winner?[vote.winner]:vote?.ids);
    for(const [id,p] of s.projects)if(p.seconds>=120)ids.add(id);
    const base={start,end,devices:[...new Set([...s.devices,...files.flatMap(f=>f.devices)])],observedMinutes:0};
-   const cell={...part,base,files,slot:s};
+   const cell={base,files,slot:s};
    cells.set(start,cell);
-   if(part.uncertain||ids.size>1||s.crossConflict){
-    cell.result={...base,projectId:'',projectIds:[...ids],confidence:'conflict',reasons:['同一时段的项目线索不一致，请手动核对']};
-   }else if(!part.claims.size){
+   const conflict=ids.size>1||s.crossConflict;
+   if(vote&&details&&(vote.ids.length||vote.mixed)){
+    const reasons=conflict&&vote.winner?[...vote.reasons.slice(0,-1),'其他前台归属不同，请核对']:vote.reasons;
+    details.set(start,{...vote,mixed:vote.mixed||conflict,winner:conflict?'':vote.winner,reasons,active:s.active});
+   }
+   if(conflict||vote?.mixed&&!vote.winner){
+    cell.result={...base,projectId:'',projectIds:[...ids],confidence:'conflict',reasons:vote?.mixed&&!vote.winner?vote.reasons:['同一时段的项目线索不一致，请手动核对']};
+   }else if(!vote?.winner){
     if(fallback&&fallback.start<=start&&fallback.end>=end)
      cell.result={...fallback,...base};
    }else{
-    cell.projectId=[...part.claims.keys()][0];
-    cell.support=part.claims.get(cell.projectId);
+    cell.projectId=vote.winner;
+    cell.support=new Map();
+    // Attribute each mixed cell once, using only its participating apps.
+    for(const sample of part.samples)addSupport(cell.support,sample);
+    if(vote.mixed)cell.result={...base,mixedVision:true,projectId:vote.winner,support:cell.support,confidence:'medium',reasons:vote.reasons};
    }
   });
  }
  for(const [start,c] of cells){
-  if(!c.support)continue;
+  if(!c.support||c.result)continue;
   const projectId=c.projectId;
   const file=c.files.some(f=>f.projectId===projectId);
   const otherFile=c.files.some(f=>f.projectId!==projectId);
@@ -158,7 +199,7 @@ function limitForeground(slots,candidates){
  return out.sort((a,b)=>a.start-b.start);
 }
 
-export function suggestTimeSlots({activities=[],files=[],projectIds=[],gapMinutes=15,rules={}}){
+export function suggestTimeSlots({activities=[],files=[],projectIds=[],gapMinutes=15,rules={},projectLabel=id=>id,visionDetails}){
  const known=new Set(projectIds),slots=Array.from({length:96},(_,i)=>({start:i*15,end:(i+1)*15,active:0,projects:new Map(),files:[],nearFiles:[],intervals:[],legacyOnly:true}));
  // Accumulate within each device, then use the maximum across devices for one project.
  // This prevents two simultaneous machines from manufacturing additional elapsed time.
@@ -167,7 +208,7 @@ export function suggestTimeSlots({activities=[],files=[],projectIds=[],gapMinute
   for(let i=Math.max(0,Math.floor(a.start/15));i<Math.min(96,Math.ceil(a.end/15));i++){const s=slots[i];s.deviceStats??=new Map();const id=a.deviceId||a.device||'local';let d=s.deviceStats.get(id);if(!d){d={name:a.device||'本机',active:0,unassigned:0,projects:new Map()};s.deviceStats.set(id,d)}const fraction=Math.max(0,Math.min(s.end,a.end)-Math.max(s.start,a.start))/(a.end-a.start),n=Math.min(900,seconds*fraction);d.active=Math.min(900,d.active+n);
    if(a.seconds==null)s.intervals.push(a);else s.legacyOnly=false;
    const fine=rules.vision!==false&&a.start===s.start&&a.end===s.end&&a.visionClues?.some(p=>p?.count);
-   if(fine)collectVisionParts(s,a,id,n,known);
+   if(fine)collectVisionParts(s,a,id,n);
    else if(!a.projectId)d.unassigned+=n;
    if(known.has(a.projectId)){const basis=Object.entries(a.basis||{}),allowed=basis.length?basis.filter(([key])=>rules[key]!==false&&!(key==='vision'&&a.visionClues?.some(p=>p?.count))):rules.filename!==false?[['matched',seconds]]:[],attributed=Math.min(n,allowed.reduce((sum,[,v])=>sum+v*fraction,0));if(attributed<=0)continue;let p=d.projects.get(a.projectId);if(!p){p={seconds:0,basis:{}};d.projects.set(a.projectId,p)}p.seconds=Math.min(900,p.seconds+attributed);for(const [key,value]of allowed)p.basis[key]=Math.min(900,(p.basis[key]||0)+value*fraction)}
   }
@@ -190,7 +231,7 @@ export function suggestTimeSlots({activities=[],files=[],projectIds=[],gapMinute
   return {...s,start,end,inferred:true,files:s.files.filter(f=>f.projectId===ids[0]),projectId:ids[0],confidence:'low',reasons:[`活跃区间附近有同项目的连续${evidence}修改`],observedMinutes:Math.min(end-start,s.active/60)};
  });
  if(rules.gap!==false&&gapMinutes>=15)for(let i=1;i<95;i++){if(candidates[i]||slots[i].active<120||slots[i].parts||slots[i-1].parts||slots[i+1].parts)continue;const a=candidates[i-1],b=candidates[i+1];if(!a||!b||!a.projectId||a.projectId!==b.projectId||a.confidence==='low'||b.confidence==='low')continue;if([...slots[i].projects.keys()].some(id=>id!==a.projectId)||preferOrdinaryFiles(slots[i].files).some(f=>f.projectId!==a.projectId))continue;candidates[i]={...slots[i],inferred:true,files:slots[i].files.filter(f=>f.projectId===a.projectId),projectId:a.projectId,confidence:'low',reasons:['前后均为同一项目，中间有前台活跃；短间隔关联'],observedMinutes:Math.min(15,slots[i].active/60)}}
- return limitForeground(slots,visionSegments(slots,candidates,rules.gap!==false&&gapMinutes>=5)).map(({start,end,projectId,projectIds,confidence,reasons,observedMinutes,activeLimit,projectLimit,devices,files:slotFiles,bridge})=>({start,end,projectId,projectIds,confidence,reasons,observedMinutes,activeLimit,projectLimit,...(bridge?{bridge}:{}),devices:[...new Set([...(devices||[]),...(slotFiles||[]).flatMap(f=>f.devices||[])])]}));
+ return limitForeground(slots,visionSegments(slots,candidates,rules.gap!==false&&gapMinutes>=5,known,projectLabel,visionDetails)).map(({start,end,projectId,projectIds,confidence,reasons,observedMinutes,activeLimit,projectLimit,devices,files:slotFiles,bridge,mixedVision})=>({...(mixedVision?{mixedVision}:{}),start,end,projectId,projectIds,confidence,reasons,observedMinutes,activeLimit,projectLimit,...(bridge?{bridge}:{}),devices:[...new Set([...(devices||[]),...(slotFiles||[]).flatMap(f=>f.devices||[])])]}));
 }
 // A shorter saved selection or dismissal can cut through older, coarser evidence.
 function splitCoveredSlots(slots,blocks,dismissed){

@@ -1,3 +1,4 @@
+import {visionReviewParts} from '../web/suggestion-rows.js';
 import test from 'node:test';import assert from 'node:assert/strict';import {suggestTimeSlots,availableSuggestions,adoptSuggestion,dedupeFileChanges} from '../web/time-suggestions.js';
 const a=(start,pid='a',basis='document',seconds=900)=>({start,end:start+15,seconds,projectId:pid,basis:{[basis]:seconds}}),f=(at,pid='a',extra={})=>({at,projectId:pid,path:'报告.docx',...extra});const infer=(activities=[],files=[],rest={})=>suggestTimeSlots({activities,files,projectIds:['a','b'],...rest});
 test('bound document is strong, filename is medium, unclassified app alone stays unknown',()=>{assert.equal(infer([a(540)])[0].confidence,'strong');assert.equal(infer([a(540,'a','filename')])[0].confidence,'medium');assert.deepEqual(infer([a(540,'')]),[])});
@@ -191,4 +192,35 @@ test('quarter limits use project-specific seconds, never another app or a second
  assert.deepEqual(infer([a(540,'','document',299)],[f(541),f(550)]),[]);
  assert.deepEqual(ranges(infer([{start:550,end:555,projectId:'a'}])),[[550,555,'a']]);
  assert.deepEqual(infer([{start:550,end:554,projectId:'a'},{start:550,end:554,projectId:'a'}]),[]);
+});
+
+test('use the most frequent project per mixed cell, without counting duplicate evidence or idle minutes',()=>{
+ const chat=fine([{project:'a',count:4},{project:'a',count:1},{count:4,conflict:true}],{app:'ChatGPT',id:'chat',seconds:408});
+ const slides=fine([{},{project:'b',count:4},{project:'b',count:4}],{app:'Slides',id:'slides',seconds:175});
+ const visionDetails=new Map();
+ const slots=infer([chat,slides,chat,a(540,'','document',263)],[],{visionDetails,projectLabel:id=>'项目'+id});
+ const blocks=[{projectId:'a',start:540,end:545}];
+ const pending=availableSuggestions(slots,blocks);
+ assert.deepEqual(ranges(pending),[[545,550,'b']]);
+ assert.equal(pending[0].confidence,'medium');
+ assert.match(pending[0].reasons.join(' '),/ChatGPT.*项目a 1 次.*Slides.*项目b 4 次.*次数最多/);
+ const reviews=visionReviewParts(visionDetails,[...blocks,...pending],540,555);
+ assert.deepEqual(ranges(reviews),[[550,555,'b']]);
+ assert.equal(reviews[0].active,846);
+ assert.match(visionDetails.get(550).reasons.join(' '),/4 次分属多个项目，单项最多 3 次/);
+ assert.deepEqual(visionReviewParts(visionDetails,[...blocks,...pending],540,550),[]);
+ assert.deepEqual(availableSuggestions(slots,[...blocks,...pending]),[]);
+});
+test('mixed minute counts are resolved by frequency, not minute count or input order',()=>{
+ const sample=(n,m)=>fine([{count:n+m,conflict:true,minutes:[{at:0,project:'a',count:1},{at:2,project:'a',count:n-1},{at:4,project:'b',count:m}]}]);
+ for(const [n,m,id] of [[2,3,'b'],[3,2,'a'],[2,2,'']]){
+  const [s]=infer([sample(n,m)]);
+  assert.equal(s.projectId,id);
+  assert.equal(s.confidence,id?'medium':'conflict');
+ }
+ const old=fine([{count:4,conflict:true}]);
+ assert.equal(infer([old,fine([{project:'a',count:3}])])[0].projectId,'');
+ assert.equal(infer([old,fine([{project:'a',count:4}])])[0].projectId,'a');
+ assert.equal(infer([fine([{project:'a',count:5}]),fine([{project:'b',count:2}],{deviceId:'other'})])[0].projectId,'');
+ assert.deepEqual(infer([sample(3,2)],[],{rules:{vision:false}}),[]);
 });

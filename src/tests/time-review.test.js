@@ -78,3 +78,13 @@ test('the overview can join matching quarters without moving minority minutes or
  assert.deepEqual(m.averageSummary[4].parts,[{projectId:'a',minutes:10},{projectId:'b',minutes:5}]);
  assert.equal(m.summary[5].minutes,10);
 });
+
+test('a partial overlap cannot hide confirmed projects or add duplicate minutes',()=>{
+ const state=fixture();
+ state.timelineDays[date].applied=[block(540,550),block(548,555,'b')];
+ const m=buildTimeReview(state,options);
+ assert.equal(m.rows[0].cells[4].dominant,'a');
+ assert.equal(m.totalMinutes,15);
+ assert.deepEqual(m.summary[4].parts,[{projectId:'a',minutes:8},{projectId:'!conflict',minutes:2},{projectId:'b',minutes:5}]);
+ assert.deepEqual(m.averageSummary[4].parts,m.summary[4].parts);
+});

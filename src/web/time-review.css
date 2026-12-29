@@ -306,3 +306,7 @@ html.native-mac:has(#page-review.time-view:not([hidden])){border-radius:0 0 16px
 #page-review .tr-overview-metrics strong{display:inline-flex;align-items:baseline;font:400 28px/1 Georgia,var(--serif)}
 #page-review .tr-overview-metrics strong small{font:400 11px/1.4 system-ui}
 #page-review .tr-days-count{margin-left:8px}
+
+.tr-cell>i.tr-partial-conflict::after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(135deg,transparent 0 3px,rgba(255,255,255,.5) 3px 4px)}
+.tr-summary-cell.has-average>span>i:only-child{min-height:1px}
+.tr-summary-cell.has-weekend-only>span{border-bottom:1px dotted var(--muted)}

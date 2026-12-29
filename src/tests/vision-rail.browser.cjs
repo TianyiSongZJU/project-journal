@@ -62,7 +62,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert((await preview.boundingBox()).x>=(await suggestion.boundingBox()).x+(await suggestion.boundingBox()).width);
   await shot('suggestion-preview');
   assert(await preview.locator('.dt-breakdown > .dt-group-segment').first().isVisible());
-  assert.match(await preview.innerText(),/09:00–09:30\s*可计入 30 分钟/);
+  assert.match(await preview.innerText(),/09:00–11:00\s*可计入 110 分钟/);
   const parts=preview.locator('.dt-subparts').first();
   await parts.locator('summary').click();
   assert(await parts.locator('button').count()>=2);
@@ -208,8 +208,9 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   // empty third must not fall through to the manual 15-minute gesture.
   const edit=page.locator('.dt-frame-tip'),check=edit.locator('[data-frame-part]');
   const point=async (el,x,y)=>{
+   await el.hover();
    const rect=await el.boundingBox();
-   await page.mouse.click(rect.x+rect.width*x,rect.y+rect.height*y);
+   await el.click({position:{x:rect.width*x,y:rect.height*y},timeout:3500});
   };
   await point(combo,.52,.84);
   assert.equal(await edit.count(),0);
@@ -278,7 +279,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.keyboard.press('Escape');
   await allocation.hover();
   assert.equal(await allocation.locator('.dt-bands .is-pending:visible').count(),1);
-  assert.equal(await allocation.locator('.dt-bands .is-pending').evaluate(i=>getComputedStyle(i).borderLeftStyle),'dashed');
+  assert.equal(await allocation.locator('.dt-bands .is-pending').evaluate(i=>getComputedStyle(i,'::before').borderLeftStyle),'dashed');
   assert.equal(await page.locator('.dt-block-row').count(),1);
   await shot('pending-one');
   await more.click();
@@ -295,7 +296,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.deepEqual(declined.dismissed,[{start:545,end:550,projectId:'b'}]);
   assert.equal(declined.blocks.length,1);
   await page.locator('#undo-action').click();
-  await page.waitForFunction(()=>!document.querySelector('.dt-allocation .is-skipped')&&document.querySelector('.dt-allocation .is-pending'));
+  await page.waitForFunction(()=>!document.querySelector('.dt-allocation .is-skipped')&&document.querySelector('.dt-allocation .is-pending:not(.is-review)'));
   await point(allocation,.51,.5);
   await checks.check();
   await savedUI();
@@ -404,11 +405,14 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await merged.hover({position:{x:rect.width*.55,y:12}});
   assert.equal(await merged.locator('.dt-bands [data-quarter]:visible').count(),4);
   assert.equal(await merged.locator('.dt-bands .is-current i').count(),3);
-  assert.equal(await merged.locator('.dt-bands .is-current').evaluate(el=>getComputedStyle(el).outlineStyle),'none');
-  assert.equal(await merged.locator('.dt-bands .is-current i').first().evaluate(el=>getComputedStyle(el).fontSize),'8px');
+  assert.match(await merged.locator('.dt-bands .is-current').evaluate(el=>getComputedStyle(el,'::after').boxShadow),/inset/);
+  assert.equal(await merged.locator('.dt-bands .is-pointed').getAttribute('data-part-start'),'545');
+  await page.mouse.move(rect.x+rect.width*.55,rect.y+rect.height/24);
+  assert.equal(await merged.locator('.dt-bands .is-pointed').getAttribute('data-part-start'),'540');
+  assert.equal(await merged.locator('.dt-bands .is-current i').first().evaluate(el=>getComputedStyle(el).fontSize),'7px');
   assert.match(await hover.innerText(),/09:00–09:15/);
   assert.match(await hover.innerText(),/09:05–09:10/);
-  await merged.evaluate(el=>Promise.all(el.getAnimations({subtree:true}).filter(a=>a.animationName==='dt-unfold').map(a=>a.finished)));
+  await merged.evaluate(el=>Promise.all(el.getAnimations({subtree:true}).filter(a=>['dt-unfold','dt-sweep'].includes(a.animationName)).map(a=>a.finished)));
   await shot('quarter-split');
   await merged.hover({position:{x:rect.width*.55,y:rect.height*.65}});
   assert.match(await hover.innerText(),/09:30–09:45/);
@@ -533,6 +537,68 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await checks.check();await savedUI();
   assert.deepEqual(await evening(),[{id:'old1140',projectId:'c',start:1140,end:1225}]);
   await page.keyboard.press('Escape');
+  // Legacy mixed clues, including a 4-vs-1 win and an unbroken lower bound.
+  evidence.splice(0,evidence.length,...[
+   ['ChatGPT',408,[{project:'a',count:4},{project:'a',count:1},{count:4,conflict:true}]],
+   ['PowerPoint',175,[{},{project:'b',count:4},{project:'b',count:4}]],
+   ['Other',263,[]]
+  ].map(([app,seconds,visionClues])=>({id:'sample/'+app,date:day,deviceId:'one',deviceName:'Mac',kind:'activity',app,seconds,visionClues,bucketStart:base+540*60})));
+  await page.evaluate(async day=>{
+   const d=await(await fetch('/api/state')).json();
+   d.state.projects[0].name='项目手记';
+   d.state.projects[1].name='星桥端边云协同组';
+   const blocks=[{id:'existing',projectId:'a',start:540,end:545}];
+   d.state.timelineDays={[day]:{blocks,applied:blocks}};
+   d.state.entries=[{date:day,projectId:'a',kind:'hours',hours:5/60}];
+   const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
+   if(!r.ok)throw Error(await r.text());
+  },day);
+  await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.locator('#auto-entry').click();
+  const toggle=page.locator('#dt-toggle-suggestions');
+  if(await toggle.getAttribute('aria-pressed')!=='true')await toggle.click();
+  const sample=page.locator('.dt-allocation[data-block=existing]');
+  await sample.locator('.is-review').waitFor({state:'attached'});
+  await sample.scrollIntoViewIfNeeded();
+  await ticks.first().hover();
+  await tip.waitFor();
+  assert.equal(await tip.locator('.dt-match-row.is-current').count(),2);
+  assert(await page.locator('.dt-match-panel').evaluate(el=>parseFloat(getComputedStyle(el,'::after').height)>0));
+  await shot('overlapping');
+  await sample.hover();
+  await hover.waitFor();
+  assert.match(await hover.innerText(),/已计入 5 分钟/);
+  assert.match(await hover.innerText(),/前台 14 分 6 秒/);
+  await shot('mixed');
+  await sample.locator('[data-frame-details]').click();
+  await panel.waitFor();
+  assert.equal(await checks.count(),3);
+  assert.equal(await panel.locator('[data-review-project]').inputValue(),'b');
+  assert.match(await panel.innerText(),/PowerPoint.*4 次/);
+  assert.match(await panel.innerText(),/中等/);
+  assert(await panel.locator('.dt-vote-basis').evaluateAll(rows=>rows.length===2&&rows.every(r=>r.scrollWidth<=r.clientWidth+1)));
+  assert.match(await panel.innerText(),/前台时长不足以自动计满/);
+  await shot('mixed-basis');
+  await page.emulateMedia({colorScheme:'dark'});
+  await shot('mixed-dark');
+  await page.emulateMedia({colorScheme:'light'});
+  await checks.nth(1).check();await savedUI();
+  assert.match(await page.locator('#dt-selected-total').innerText(),/^10 *分/);
+  await checks.nth(2).check();await savedUI();
+  assert.match(await page.locator('#dt-selected-total').innerText(),/^15 *分/);
+  assert.deepEqual((await readDay()).applied.map(b=>[b.projectId,b.start,b.end]),[['a',540,545],['b',545,550],['b',550,555]]);
+  await page.keyboard.press('Escape');
+  await page.mouse.move(0,0);
+  await shot('mixed-saved');
+  await page.locator('.workspace-nav [data-page=review]').click();
+  await page.locator('#mode-time').click();
+  await cell.locator('[data-tr-project=b]').waitFor();
+  await page.locator('[data-tr-highlight=a]').hover();
+  await cell.locator('[data-tr-project=a]').waitFor();
+  assert.match(await page.locator('.tr-summary-cell[data-tr-cell="4"]').getAttribute('aria-label'),/累计 5 分钟/);
+  await page.mouse.move(0,0);
+  await cell.locator('[data-tr-project=b]').waitFor();
+  assert.match(await page.locator('.tr-summary-cell[data-tr-cell="4"]').getAttribute('aria-label'),/累计 15 分钟/);
   assert.deepEqual(errors,[]);
   console.log('PASS guide, quarter overview/detail hit testing, exact rail clicks, aligned headers and controls, full-day adoption and undo, legend spans, light/dark and keyboard');
  }finally{if(browser)await browser.close();if(server.exitCode===null){server.kill();await new Promise(r=>server.once('exit',r))}fs.rmSync(dir,{recursive:true,force:true})}
