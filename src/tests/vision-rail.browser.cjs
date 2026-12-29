@@ -62,7 +62,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert((await preview.boundingBox()).x>=(await suggestion.boundingBox()).x+(await suggestion.boundingBox()).width);
   await shot('suggestion-preview');
   assert(await preview.locator('.dt-breakdown > .dt-group-segment').first().isVisible());
-  assert.match(await preview.innerText(),/09:00–11:00\s*可计入 110 分钟/);
+  assert.match(await preview.innerText(),/09:00–11:00\s*可计入 117 分钟/);
   const parts=preview.locator('.dt-subparts').first();
   await parts.locator('summary').click();
   assert(await parts.locator('button').count()>=2);
@@ -591,19 +591,24 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await shot('pending-review');
 
   assert(await alignedRows());
-  await panel.locator('.dt-minute-status:visible[aria-expanded=false]').evaluateAll(buttons=>buttons.forEach(b=>b.click()));
   await panel.locator('[aria-label="下一段"]:visible').click();
-  assert.match(await panel.innerText(),/需补记/);
-  await panel.locator('.dt-minute-status:visible[aria-expanded=false]').evaluateAll(buttons=>buttons.forEach(b=>b.click()));
-  assert.match(await panel.innerText(),/PowerPoint.*4 次/);
+  assert.match(await panel.innerText(),/仅供参考/);
+  assert.match(await panel.innerText(),/PowerPoint[\s\S]*4 次/);
   assert.match(await panel.textContent(),/中等/);
-  assert(await panel.locator('.dt-vote-basis').evaluateAll(rows=>rows.length===2&&rows.every(r=>r.scrollWidth<=r.clientWidth+1)));
-  assert.match(await panel.innerText(),/前台时长不足以自动计满/);
+  assert(await panel.locator('.dt-vote-basis').evaluateAll(rows=>rows.length>=2&&rows.every(r=>r.scrollWidth<=r.clientWidth+1)));
+  assert.match(await panel.innerText(),/剩余前台时间不足/);
   await shot('mixed-basis');
   await page.emulateMedia({colorScheme:'dark'});
   await shot('mixed-dark');
   await page.emulateMedia({colorScheme:'light'});
   await panel.locator('[aria-label="上一段"]:visible').click();
+  assert.equal(await panel.locator('[data-candidate]:visible').count(),2);
+  await panel.locator('[data-candidate=a]:visible').click();
+  assert.equal(await panel.locator('select').inputValue(),'a');
+  assert(await alignedRows());
+  await panel.locator('.dt-minute-edit[aria-expanded=true]').click();
+  assert.equal(await panel.locator('[data-candidate=b]:visible').getAttribute('aria-pressed'),'true');
+  assert.match(await panel.locator('[data-accept-frame]').innerText(),/5 分钟/);
   await checks.nth(1).check();await savedUI();
   assert.match(await page.locator('#dt-selected-total').innerText(),/^10 *分/);
   await panel.locator('[aria-label="下一段"]:visible').click();
@@ -622,6 +627,59 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.mouse.move(0,0);
   await cell.locator('[data-tr-project=b]').waitFor();
   assert.match(await page.locator('.tr-summary-cell[data-tr-cell="4"]').getAttribute('aria-label'),/累计 15 分钟/);
+  // Reproduce a legacy quarter with one confirmed cell and a 3:1 majority.
+  const legacy=base+540*60;
+  evidence.splice(0,evidence.length,...[
+   ['ChatGPT',538,[6,3,3].map(count=>({count,project:'a'}))],
+   ['Code',55,[{},{},{count:1,project:'b'}]],['Other',266,[]]
+  ].map(([app,seconds,visionClues])=>({id:'old/'+app,date:day,deviceId:'one',deviceName:'Mac',kind:'activity',app,seconds,visionClues,bucketStart:legacy})));
+  await page.evaluate(async day=>{
+   const d=await(await fetch('/api/state')).json();
+   const blocks=[{id:'existing',projectId:'a',start:540,end:545}];
+   d.state.timelineDays={[day]:{blocks,applied:blocks}};
+   d.state.entries=[{date:day,projectId:'a',kind:'hours',hours:5/60}];
+   const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
+   if(!r.ok)throw Error(await r.text());
+  },day);
+  await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.locator('#auto-entry').click();
+  await sample.hover();await sample.locator('[data-frame-details]').click();
+  await panel.waitFor();
+  const candidate=panel.locator('[data-candidate]:visible');
+  assert.equal(await candidate.count(),2);
+  assert.equal(await candidate.first().getAttribute('data-candidate'),'a');
+  assert.match(await panel.innerText(),/9 分 53 秒/);
+  assert.match(await panel.innerText(),/采纳建议 4 分钟/);
+  assert.match(await panel.innerText(),/09:10–09:14/);
+  assert.equal(await panel.locator('[aria-expanded=true]').count(),0);
+  assert(await alignedRows());
+  async function shotPanel(name){
+   if(process.env.JOURNAL_UI_SHOTS)await panel.screenshot({path:path.join(process.env.JOURNAL_UI_SHOTS,name+'.png')});
+  }
+  await shotPanel('majority');
+  await page.emulateMedia({colorScheme:'dark'});
+  await shotPanel('majority-dark');
+  await page.emulateMedia({colorScheme:'light'});
+  await candidate.last().click();
+  assert.equal(await panel.locator('select').inputValue(),'b');
+  assert.equal(await panel.locator('[data-accept-frame]').isVisible(),false);
+  assert(await alignedRows());
+  await shotPanel('majority-edit');
+  await panel.locator('[aria-label="结束时间提前一分钟"]').click();
+  await candidate.first().click();
+  assert.equal(await panel.locator('[aria-label="结束时间"]').inputValue(),'09:13');
+  await panel.locator('.dt-minute-edit[aria-expanded=true]').click();
+  assert.equal((await readDay()).applied.length,1);
+  await panel.locator('[data-accept-frame]').click();await savedUI();
+  assert.deepEqual((await readDay()).applied.map(b=>[b.projectId,b.start,b.end]),[['a',540,545],['a',550,554]]);
+  const retained=page.locator('.dt-allocation').first();
+  await retained.hover();await retained.locator('[data-frame-details]').click();
+  await panel.waitFor();
+  assert.equal(await panel.locator('[data-accept-frame]').isVisible(),false);
+  await panel.locator('[aria-label="下一段"]').click();
+  await candidate.last().click();
+  await panel.locator('button[type=submit]').click();await savedUI();
+  assert.deepEqual((await readDay()).applied.map(b=>[b.projectId,b.start,b.end]),[['a',540,545],['b',550,554]]);
   // A previously saved five minutes and a new medium-confidence segment
   // share a quarter. Check both the reason and the stored five-minute delta.
   const q=base+540*60;
@@ -647,9 +705,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await savedFrame.locator('[data-frame-details]').click();
   await panel.waitFor();
   assert.equal(await checks.count(),2);
-  await panel.locator('[aria-label="下一段"]:visible').click();
   assert.match(await panel.innerText(),/中等/);
-  await panel.locator('.dt-minute-status:visible[aria-expanded=false]').evaluateAll(buttons=>buttons.forEach(b=>b.click()));
   assert.match(await panel.innerText(),/同名应用/);
   await shot('carry-basis');
   await checks.nth(1).check();await savedUI();
@@ -738,6 +794,10 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   const rules=settings.locator('.dt-rule-list');
   assert.equal(await rules.count(),3);
   assert.equal(await settings.locator('[data-suggestion-rule=autoStrong]').isChecked(),false);
+  assert.equal(await settings.locator('[data-suggestion-rule=autoMedium]').isChecked(),false);
+  await rules.last().locator('summary').click();
+  await settings.locator('[data-suggestion-rule=autoMedium]').check();
+  await rules.last().locator('summary').click();
   assert.equal(await settings.locator('[data-suggestion-rule=batchLow]').isChecked(),false);
   await rules.nth(1).locator('summary').click();
   await rules.nth(1).evaluate(el=>el.closest('section').scrollIntoView({block:'start'}));
@@ -751,11 +811,14 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   const config=await page.evaluate(async()=>(await(await fetch('/api/auto/status')).json()).config);
   assert.equal(config.suggestionRules.crossApp,false);
   assert.equal(config.displayGapMinutes,7);
+  assert.equal(config.suggestionRules.autoMedium,true);
+  let includeMedium=false;
   // Simulated host and clock, without enabling the real system observer.
   await page.route('**/api/auto/status',async route=>{
    const response=await route.fetch(),json=await response.json();
    Object.assign(json.config,{enabled:true,activity:true,idleMinutes:5});
    json.config.suggestionRules.autoStrong=true;
+   json.config.suggestionRules.autoMedium=includeMedium;
    await route.fulfill({response,json});
   });
   evidence.push({...evidence[0],id:'after-opt-in',bucketStart:base+720*60});
@@ -806,6 +869,18 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.keyboard.press('Escape');
   assert.equal(await total(),12);
   }
+  // Explicit opt-in is prospective. A legacy majority is never auto-recorded.
+  includeMedium=true;
+  evidence.splice(0,evidence.length,{date:day,deviceId:'one',deviceName:'Mac',kind:'activity',app:'ChatGPT',id:'medium',
+   bucketStart:base+750*60,seconds:60,minuteSeconds:[60,...Array(14).fill(0)],cellSeconds:[60,0,0],visionClues:[part('a'),{},{}]},
+   {date:day,deviceId:'one',deviceName:'Mac',kind:'activity',app:'Code',id:'old-medium',bucketStart:base+765*60,seconds:300,visionClues:[part('aab'),{},{}]});
+  await refreshAt('12:24');
+  await refreshAt('12:50');
+  assert.equal(await total(),12);
+  await refreshAt('12:51');
+  assert.equal(await total(),13);
+  await refreshAt('13:06');
+  assert.equal(await total(),13);
   assert.deepEqual(errors,[]);
   console.log('PASS guide, quarter overview/detail hit testing, exact rail clicks, aligned headers and controls, full-day adoption and undo, legend spans, light/dark and keyboard');
  }finally{if(browser)await browser.close();if(server.exitCode===null){server.kill();await new Promise(r=>server.once('exit',r))}fs.rmSync(dir,{recursive:true,force:true})}

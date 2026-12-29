@@ -40,9 +40,10 @@ export function setupAutomation({getState,flushMain,applyEnvelope,toast,esc,getS
    ['ignoreBulk','过滤批量变化','排除复制、同步等成批修改。']]],
   ['采纳与同步',[
    ['batchStrong','批量采纳强证据','整组和全天采纳时纳入。'],
-   ['batchMedium','批量采纳中等证据','有项目归属但仍需留意判断依据。'],
+   ['batchMedium','批量采纳中等证据','点击采纳时纳入有可用时长的中等建议，包括旧版估算。'],
    ['batchLow','批量采纳弱证据','包含根据文件修改推测的活跃时间，建议逐段核对。',false],
    ['autoStrong','自动记录强证据','仅在今日记录页刷新时计入开启后新结束的完整刻钟，保留人工选区。',false],
+   ['autoMedium','自动记录中等证据','今日记录页刷新时，仅计入开启后完整刻钟内的分钟建议。跳过旧版估算、待核对和已忽略的时段。',false],
    ['shareMatches','同步视觉归属摘要','随新采集的前台记录加密同步项目、分钟、次数及置信度，不含截图或原文。']]]
  ];
  function ruleSettings(){

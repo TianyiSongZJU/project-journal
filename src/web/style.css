@@ -1979,7 +1979,7 @@ html[data-scheme=dark] .dt-peek{--white:rgb(255 255 255 / .19)}
 .dt-bands i span{white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .dt-bands i em{flex:none;font:400 6.5px/8px system-ui;padding-left:3px;opacity:.52}
 .dt-bands i.is-pointed em{opacity:.88}
-.dt-evidence-tip.dt-frame-tip:has(.dt-minute-line){width:min(312px,calc(100vw - 24px));box-sizing:border-box;padding:10px 12px 6px;overflow:auto;font-variant-numeric:tabular-nums}
+.dt-evidence-tip.dt-frame-tip:has(.dt-minute-line){width:min(340px,calc(100vw - 24px));box-sizing:border-box;padding:10px 12px 6px;overflow:auto;font-variant-numeric:tabular-nums}
 .dt-evidence-tip.dt-frame-tip:has(.dt-minute-line) header{flex-direction:row;align-items:center;justify-content:space-between;gap:6px;padding:0 1px 6px}
 .dt-evidence-tip.dt-frame-tip:has(.dt-minute-line) header strong{font-size:12px;font-weight:550}
 .dt-frame-tip:has(.dt-minute-line) .dt-evidence-body{max-height:min(410px,55vh);padding-block:0;overscroll-behavior:contain}
@@ -2015,13 +2015,27 @@ html[data-scheme=dark] .dt-peek{--white:rgb(255 255 255 / .19)}
 .dt-frame-tip button.dt-minute-edit:is(:hover,:focus-visible,[aria-expanded=true]){background:color-mix(in srgb,var(--green) 9%,transparent)}
 .dt-frame-tip .dt-group-segment .dt-minute-status{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font:400 10px/16px system-ui;width:auto;min-width:0;height:20px;opacity:1;white-space:nowrap}
 .dt-frame-tip .dt-group-segment .needs-check{color:var(--green);font-weight:550}
-.dt-minute-status[aria-expanded]::after{content:"";width:4px;height:4px;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-1px) rotate(45deg);margin-right:2px}
-.dt-minute-status[aria-expanded=true]::after{transform:translateY(1px) rotate(225deg)}
 .dt-frame-tip .dt-minute-nav:not([hidden]){display:flex;align-items:center;flex:none;font-size:10px;color:var(--muted)}
 .dt-frame-tip .dt-minute-nav button{display:grid;place-items:center;width:20px;height:20px;min-height:20px;padding:0;background:transparent;border:0;border-radius:5px;box-shadow:none;color:var(--green);font:16px/1 system-ui}
 .dt-frame-tip .dt-minute-nav button:hover{background:var(--line)}
-.dt-minute-reasons{grid-column:1/-1;margin:2px 1px 4px;color:var(--muted);font-size:10px}
-.dt-minute-reasons .dt-vote-basis{display:block;padding-block:2px;line-height:1.6;overflow-wrap:anywhere}
+.dt-minute-reasons{grid-column:1/-1;margin:1px 1px 5px;color:var(--muted);font-size:11px}
+.dt-minute-reasons .dt-vote-basis{line-height:1.55;overflow-wrap:anywhere}
+.dt-minute-reasons .dt-basis-heading{display:flex;align-items:center;gap:4px;font-size:10px}
+.dt-vote-basis .dt-basis-heading:has(+div){float:left;height:17px}
+.dt-frame-tip .dt-candidate{display:grid;grid-template-columns:12px minmax(0,1fr) minmax(0,25%) 34px;gap:6px;align-items:center;width:100%;height:auto;min-height:28px;margin:3px 0;padding:4px 7px;text-align:left;font:inherit;line-height:16px;border:0;border-radius:6px;background:color-mix(in srgb,var(--muted) 6%,transparent);box-shadow:none;color:var(--muted);transform:none}
+.dt-frame-tip .dt-candidate i{box-sizing:border-box;width:12px;height:12px;border:1px solid currentColor;border-radius:50%}
+.dt-frame-tip .dt-candidate[aria-pressed=true]{color:var(--green);background:color-mix(in srgb,var(--green) 10%,transparent)}
+.dt-frame-tip .dt-candidate[aria-pressed=true] i{border:3.5px solid currentColor}
+.dt-frame-tip .dt-candidate span:first-of-type{color:var(--ink);white-space:normal;overflow-wrap:anywhere}
+.dt-frame-tip .dt-candidate :is(span:last-of-type,b){text-align:right;white-space:normal;overflow-wrap:anywhere}
+.dt-frame-tip .dt-candidate b{font-weight:550;font-variant-numeric:tabular-nums}
+.dt-frame-tip .dt-candidate:hover{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--green) 38%,transparent)}
+.dt-frame-tip footer:has([data-accept-frame]):not([hidden]){display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:7px 1px 3px}
+.dt-frame-tip footer[hidden],.dt-frame-tip[data-editing] footer:has([data-accept-frame]):not([hidden]){display:none}
+.dt-frame-tip [data-batch-scope]:not(:empty),.dt-frame-tip [data-skip-part]{margin-right:auto;font-size:11px;color:var(--muted)}
+.dt-frame-tip [data-batch-scope]:empty{display:none}
+.dt-minute-heading b,.dt-candidate span{text-wrap:pretty}
+.dt-frame-tip [data-accept-frame]{border:0;border-radius:6px;min-height:27px;padding:4px 10px;font:550 11px/16px system-ui;background:var(--green);color:var(--panel)}
 .dt-minute-form{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin:4px 0 5px;padding:7px;background:color-mix(in srgb,var(--muted) 7%,transparent);border-radius:8px}
 .dt-minute-form>div{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;color:var(--muted)}
 .dt-frame-tip .dt-minute-form :is(input,select,button){border-radius:6px;font:inherit;font-size:11px;height:27px;min-height:27px;box-sizing:border-box;padding:3px 6px}

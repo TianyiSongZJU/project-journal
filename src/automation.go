@@ -351,7 +351,7 @@ func (a *AutoCollector) saveConfig(c AutoConfig, base string) error {
 	c = autoRules(c)
 	for key := range c.SuggestionRules {
 		switch key {
-		case "document", "filename", "folder", "vision", "files", "gap", "ignoreBulk", "journal", "majority", "fileBack", "fileOnly", "crossApp", "interpolate", "carry", "batchStrong", "batchMedium", "batchLow", "autoStrong", "shareMatches":
+		case "document", "filename", "folder", "vision", "files", "gap", "ignoreBulk", "journal", "majority", "fileBack", "fileOnly", "crossApp", "interpolate", "carry", "batchStrong", "batchMedium", "batchLow", "autoStrong", "autoMedium", "shareMatches":
 		default:
 			return errors.New("未知的建议区间规则")
 		}

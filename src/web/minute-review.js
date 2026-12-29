@@ -6,7 +6,7 @@ export function reviewRows(items){
   const last=rows.at(-1);
   if(last&&!b.review&&!last.review&&last.end===b.start&&last.projectId===b.projectId&&
    !!last.pending===!!b.pending&&!!last.dismissed===!!b.dismissed&&last.confidence===b.confidence&&
-   !last.continuityBasis&&!b.continuityBasis&&!last.mixedVision&&!b.mixedVision){
+   !last.estimated&&!b.estimated&&!last.continuityBasis&&!b.continuityBasis&&!last.mixedVision&&!b.mixedVision){
    last.end=b.end;
    last.reasons=[...new Set([...(last.reasons||[]),...(b.reasons||[])])];
   }else rows.push({...b});
@@ -36,7 +36,11 @@ function editRange(line,rail,segment,b,options){
  line.append(form);
  const choice=form.querySelector('select');
  const caption=choice.nextElementSibling;
- choice.onchange=()=>{caption.textContent=choice.selectedOptions[0]?.text||'';caption.title=caption.textContent};
+ const candidates=line.querySelectorAll('[data-candidate]');
+ choice.onchange=()=>{
+  caption.textContent=choice.selectedOptions[0]?.text||'';caption.title=caption.textContent;
+  for(const el of candidates)el.setAttribute('aria-pressed',String(el.dataset.candidate===choice.value));
+ };
  choice.onchange();
  const fields=[...form.querySelectorAll('input')],error=form.querySelector('small');
  const values=()=>fields.map(f=>parseTime(f.value));
@@ -108,6 +112,7 @@ function editRange(line,rail,segment,b,options){
  form.scrollIntoView({block:'nearest'});
  return ()=>{
   [time.textContent,minutes.textContent,status.textContent]=original;
+  for(const el of candidates)el.setAttribute('aria-pressed',String(el.dataset.candidate===b.projectId));
   draft.remove();form.remove();segment.classList.remove('editing');
  };
 }
@@ -154,7 +159,7 @@ export function compactReview(panel,items,options){
   refresh.push(()=>{
    const used=indices.reduce((sum,i)=>sum+(selected(items[i])?items[i].end-items[i].start:0),0);
    const checks=indices.filter(i=>items[i].review&&!selected(items[i])).length;
-   caption.textContent=count>1?(checks?checks+' 段待核对 · '+total+' 分钟':used?'已选 '+used+' / '+total+' 分钟':count+' 段 · '+total+' 分钟'):'';
+   caption.textContent=count>1?(checks?checks+' 段待核对':used?'已选 '+used+' / '+total+' 分钟':count+' 段 · '+total+' 分钟'):'';
   });
   for(const [j,i] of indices.entries()){
    const b=items[i],time=fmt(b.start)+'–'+fmt(b.end);
@@ -174,33 +179,32 @@ export function compactReview(panel,items,options){
    section.append(line);lines.push(line);
    const check=line.querySelector('input'),toggle=line.querySelector('.dt-minute-edit');
    const info=line.querySelector('time').parentElement;
-   const status=document.createElement(notes?'button':'span');
+   const status=document.createElement('span');
    status.className='dt-minute-status';
    info.querySelector('small').before(status);
    if(notes){
     const body=document.createElement('div');
-    body.className='dt-minute-reasons';body.hidden=true;body.innerHTML=notes;
+    body.className='dt-minute-reasons';body.innerHTML=notes;
     line.append(body);
-    status.type='button';
-    status.title='查看依据';
-    status.setAttribute('aria-expanded','false');
-    status.onclick=()=>{
-     body.hidden=!body.hidden;
-     status.setAttribute('aria-expanded',String(!body.hidden));place();
-    };
+    for(const button of body.querySelectorAll('[data-candidate]')){
+     button.onclick=()=>{
+      if(!line.querySelector('form'))toggle.click();
+      const select=line.querySelector('select');
+      select.value=button.dataset.candidate;
+      select.onchange();
+     };
+    }
    }
    if(count>1&&j===0){
     nav.innerHTML='<button type="button" aria-label="上一段">‹</button>'+(j+1)+'/'+count+'<button type="button" aria-label="下一段">›</button>';
     nav.firstChild.onclick=()=>show(active-1);
     nav.lastChild.onclick=()=>show(active+1);
    }
-   const strength=b.confidence||((b.continuityBasis||b.mixedVision)&&id?'medium':'');
-   const pending=b.dismissed?'已忽略':b.review?(id?'需补记':'归属待定'):
-    ({strong:'强证据',medium:'中等证据',low:'弱证据'}[strength]||'未计入');
+   const pending=b.dismissed?'已忽略':b.review?(id?'仅供参考':'待选项目'):b.pending?'待采纳':'未计入';
    refresh.push(()=>{
     const on=selected(b);
     check.checked=on;check.disabled=!on&&!id;
-    status.textContent=on?'已计入':pending;
+    if(!line.querySelector('form'))status.textContent=on?'已计入':pending;
     status.classList.toggle('needs-check',!!b.review&&!on);
     segment.dataset.state=on?'selected':b.dismissed?'ignored':b.review?'review':'pending';
    });
@@ -211,16 +215,17 @@ export function compactReview(panel,items,options){
     if(closing)return;
     toggle.setAttribute('aria-expanded','true');
     toggle.textContent='取消';
-    check.disabled=true;
+    check.disabled=true;panel.dataset.editing='true';
     const remove=editRange(line,rail,segment,b,options);
     closeEditor=()=>{
-     remove();closeEditor=null;
+     remove();closeEditor=null;delete panel.dataset.editing;
      toggle.setAttribute('aria-expanded','false');
      toggle.textContent='调整';check.disabled=!id&&!selected(b);place();
     };
    };
   }
-  show(0);
+  const first=indices.findIndex(i=>items[i].pending&&!items[i].dismissed&&!selected(items[i]));
+  show(Math.max(0,first));
  }
  panel.dataset.ready='true';
  return ()=>refresh.forEach(fn=>fn());

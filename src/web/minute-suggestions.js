@@ -6,7 +6,7 @@ export function measuredActivity(a){
   xs.every(n=>Number.isInteger(n)&&n>=0&&n<=60)&&xs.reduce((s,n)=>s+n,0)===a.seconds;
 }
 export function bulkEligible(s,rules={}){
- if(!s.projectId||s.confidence==='conflict')return false;
+ if(!s.projectId||s.review||s.dismissed||s.confidence==='conflict')return false;
  if(s.confidence==='low')return rules.batchLow===true;
  return s.confidence==='strong'?rules.batchStrong!==false:rules.batchMedium!==false;
 }
@@ -32,7 +32,8 @@ function appClaims(track,rules,known,label){
   const sources=ranked.map(([pid,v])=>(known.has(pid)?label(pid):'已移除项目')+' '+v+' 次').join('、');
   const confidence=Math.min(...x.votes.map(m=>m.confidence||0));
   const reason=x.app+' · '+sources+(confidence?' · 置信度 ≥ '+confidence+'%':'');
-  claims.set(t,{id:winner?id:'',mixed,ids:ranked.map(([pid])=>pid).filter(pid=>known.has(pid)),confidence:'medium',
+  const observations=ranked.filter(([pid])=>known.has(pid)).map(([id,count])=>({id,app:x.app,count}));
+  claims.set(t,{id:winner?id:'',mixed,observations,ids:ranked.map(([pid])=>pid).filter(pid=>known.has(pid)),confidence:'medium',
    reason:reason+(mixed?(winner?'，取命中最多的项目':'，归属待定'):'')});
  }
  // Interpolation is bounded by two actual observations in one unbroken app run.
@@ -184,6 +185,7 @@ export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],
     const p=row.amounts.get(id)||{seconds:0,reasons:[],confidence:'strong'};
     p.seconds+=x.seconds;
     p.reasons.push(claim.reason);
+    if(claim.observations)(p.observations??=[]).push(...claim.observations);
     if(claim.mixed)p.mixed=true;
     if(claim.confidence==='medium')p.confidence='medium';
     row.amounts.set(id,p);
@@ -233,9 +235,10 @@ export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],
   const ids=new Set(rows.flatMap(r=>[...r.amounts.keys(),...r.issues.flatMap(x=>x.ids)]));
   const ranked=rows.flatMap(r=>[...r.amounts].map(([id,p])=>({...p,id,d:r.d}))).sort((a,b)=>b.seconds-a.seconds||minuteRank[b.confidence]-minuteRank[a.confidence]);
   const p=ranked[0];
-  if(!p||ids.size>1&&(rows.length>1||ranked[1]?.seconds===p.seconds||rules.majority===false)){
-   const reasons=[...rows.flatMap(r=>r.issues.map(x=>x.reason)),rows.length>1?'设备间归属不同':'项目线索并列，请核对'];
-   if(ids.size&&details)details.set(t,{minute:true,ids:[...ids],winner:'',mixed:true,reasons});
+  const observations=rows.flatMap(r=>[...r.issues,...r.amounts.values()].flatMap(x=>x.observations||[]));
+  if(!p||rows.some(r=>r.issues.length)||ids.size>1&&(rows.length>1||ranked[1]?.seconds===p.seconds||rules.majority===false)){
+   const reasons=[...rows.flatMap(r=>r.issues.map(x=>x.reason)),rows.length>1?'设备间归属不同':rules.majority===false?'未启用多数优先，请选择项目':'项目归属不明确，请选择项目'];
+   if(ids.size&&details)details.set(t,{minute:true,ids:[...ids],winner:'',mixed:true,reasons,observations,notes:[reasons.at(-1)]});
    continue;
   }
   if(ids.size>1){
@@ -257,11 +260,18 @@ export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],
    p.reasons.push('累计同项目的活跃余秒满一分钟');
   }
   const reasons=[...new Set(p.reasons)];
+  const mixedVision=!!(p.mixed||ids.size>1);
+  if(mixedVision&&details){
+   const notes=[];
+   if(ids.size>1)notes.push('同一分钟内按前台活跃秒数选择项目');
+   if(p.seconds<60)notes.push('累计同项目的活跃余秒满一分钟');
+   details.set(t,{minute:true,ids:[...new Set([...ids,...observations.map(o=>o.id)])],winner:p.id,mixed:true,reasons,observations,notes});
+  }
   const last=result.at(-1);
-  if(last&&last.end===t&&last.projectId===p.id&&last.confidence===p.confidence&&last.devices[0]===p.d.name&&t%15!==0){
+  if(last&&!last.mixedVision&&!mixedVision&&last.end===t&&last.projectId===p.id&&last.confidence===p.confidence&&last.devices[0]===p.d.name&&t%15!==0){
    last.end++;last.observedMinutes++;
    last.reasons=[...new Set([...last.reasons,...reasons])];
-  }else result.push({start:t,end:t+1,projectId:p.id,confidence:p.confidence,reasons,devices:[p.d.name],observedMinutes:1,minute:true});
+  }else result.push({start:t,end:t+1,projectId:p.id,confidence:p.confidence,reasons,devices:[p.d.name],observedMinutes:1,minute:true,...(mixedVision?{mixedVision}:{})});
  }
  return [...coarse.filter(s=>!quarters.has(Math.floor(s.start/15)*15)),...result].sort((a,b)=>a.start-b.start);
 }

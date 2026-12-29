@@ -134,3 +134,17 @@ test('ignored fragments share a quarter frame but never enter the adjacent batch
  assert.deepEqual(shape(adoptSuggestion([],ghost).blocks),[[541,543,'a'],[549,551,'a']]);
  assert.deepEqual(shape(adoptSuggestion([],live).blocks),[[544,546,'a']]);
 });
+
+test('mixed minute keeps its own candidates and never absorbs adjacent minutes',()=>{
+ const visionDetails=new Map();
+ const samples=[{at:0,project:'a',count:1},{at:1,project:'a',count:3},{at:1,project:'b',count:1}];
+ const data=[usage([60,60],{visionClues:[{count:5,conflict:true,minutes:samples}]})];
+ const slots=infer(data,{visionDetails});
+ assert.deepEqual(shape(slots),[[540,541,'a'],[541,542,'a']]);
+ assert.equal(visionDetails.get(541).winner,'a');
+ assert.equal(visionDetails.get(541).observations.length,2);
+ assert.equal(slots[1].confidence,'medium');
+ assert.equal(bulkEligible({...slots[1],review:true}),false);
+ assert.equal(bulkEligible({...slots[1],dismissed:true}),false);
+ assert.equal(reviewRows(slots).length,2);
+});

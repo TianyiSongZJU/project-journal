@@ -1,3 +1,4 @@
+import {bulkEligible} from '../web/minute-suggestions.js';
 import {visionReviewParts} from '../web/suggestion-rows.js';
 import test from 'node:test';import assert from 'node:assert/strict';import {suggestTimeSlots,availableSuggestions,adoptSuggestion,dedupeFileChanges} from '../web/time-suggestions.js';
 const a=(start,pid='a',basis='document',seconds=900)=>({start,end:start+15,seconds,projectId:pid,basis:{[basis]:seconds}}),f=(at,pid='a',extra={})=>({at,projectId:pid,path:'报告.docx',...extra});const infer=(activities=[],files=[],rest={})=>suggestTimeSlots({activities,files,projectIds:['a','b'],...rest});
@@ -308,9 +309,39 @@ test('seven quarters with a switch preserve gaps and never charge unrecognized t
  }
  const opts={projectNames:{a:'Workbench'},gapMinutes:60};
  const slots=infer(activities,files,opts);
- assert.equal(total(slots),70);
- assert.equal(total(infer(activities,files,{...opts,rules:{gap:false}}).filter(s=>s.start>=570)),25);
- assert.equal(total(slots.filter(s=>s.start>=570)),55);
+ assert.equal(total(slots),73);
+ assert.deepEqual(slots.filter(s=>s.estimated).map(s=>[s.start,s.end]),[[550,554],[580,584]]);
+ assert.equal(total(infer(activities,files,{...opts,rules:{gap:false}}).filter(s=>s.start>=570)),33);
+ assert.equal(total(slots.filter(s=>s.start>=570)),54);
  assert.ok(slots.every(s=>s.projectId==='a'&&s.start!==555));
- assert.equal(total(availableSuggestions(slots,[],{group:true}).flatMap(s=>s.segments)),70);
+ assert.equal(total(availableSuggestions(slots,[],{group:true}).flatMap(s=>s.segments)),73);
+});
+
+test('legacy majority assigns spare whole minutes once and never borrows unrelated activity',()=>{
+ const chat=quarter(540,538,'a',{app:'ChatGPT',visionClues:[hit('a',6),hit('a',3),hit('a',3)]});
+ const code=quarter(540,55,'b',{app:'Code',visionClues:[{},{},hit('b',1)]});
+ const data=[chat,code,{...a(540,'','document',266),app:'Other'}];
+ const blocks=[{start:540,end:545,projectId:'a'}],visionDetails=new Map();
+ const slots=infer(data,[],{blocks,visionDetails});
+ assert.deepEqual(ranges(slots),[[540,545,'a'],[550,554,'a']]);
+ assert.deepEqual(visionDetails.get(550).observations.map(o=>[o.app,o.id,o.count]),[['ChatGPT','a',3],['Code','b',1]]);
+ const [p]=availableSuggestions(slots,blocks);
+ assert.deepEqual([p.estimateSeconds,p.estimated,p.confidence,p.observedMinutes],[593,true,'medium',4]);
+ assert.equal(bulkEligible(p),true);
+ assert.equal(bulkEligible(p,{batchMedium:false}),false);
+ assert.deepEqual(availableSuggestions(slots,[...blocks,p]),[]);
+ assert.deepEqual(availableSuggestions(slots,blocks,{dismissed:[p]}),[]);
+ assert.deepEqual(availableSuggestions(slots,[...blocks,{...p,projectId:'b'}]),[]);
+ assert.deepEqual(visionReviewParts(visionDetails,[...blocks,p],540,555),[]);
+ assert.equal(infer(data,[],{rules:{majority:false}}).some(s=>s.estimated),false);
+ assert.equal(infer([chat,{...code,deviceId:'other'}]).some(s=>s.estimated),false);
+ const next=quarter(555,600,'a');
+ assert.equal(total(infer([...data,next])),19);
+});
+
+test('a short closed legacy majority is capped at whole observed minutes',()=>{
+ const sources=[fine([hit('a',3)],{seconds:201}),fine([hit('b',1)],{seconds:35})];
+ assert.deepEqual(ranges(infer(sources)),[[540,543,'a']]);
+ assert.deepEqual(infer(sources,[],{nowEnd:543}),[]);
+ assert.deepEqual(infer(sources.map(x=>({...x,seconds:25}))),[]);
 });

@@ -25,7 +25,7 @@ function collectVisionParts(slot,activity,device,seconds,counters){
 // A sample is a vote, not a minute. Older mixed clues only retain their
 // count. At least two projects occurred, so no rival can own all those votes.
 function resolveVotes(part,known,label){
- const votes=new Map(),sources=[],devices=new Set();
+ const votes=new Map(),sources=[],devices=new Set(),observations=[],uncertain=[];
  let possible=0,mixed=false;
  for(const {device,p,app} of part.samples){
   devices.add(device);
@@ -40,9 +40,11 @@ function resolveVotes(part,known,label){
   const notes=[];
   for(const [id,n] of counts){
    votes.set(id,(votes.get(id)||0)+n);
+   if(known.has(id))observations.push({app,id,count:n});
    notes.push((known.has(id)?label(id):'已移除项目')+' '+n+' 次');
   }
   if(unknown)notes.push(unknown+' 次'+(p.conflict&&!counts.size?'分属多个项目，单项最多 '+Math.max(1,unknown-1)+' 次':'归属未知'));
+  if(unknown||[...counts.keys()].some(id=>!known.has(id)))uncertain.push(app+' · '+notes.join('、'));
   sources.push(app+' · '+notes.join('、'));
  }
  const ranked=[...votes.keys()].sort((a,b)=>votes.get(b)-votes.get(a));
@@ -51,7 +53,7 @@ function resolveVotes(part,known,label){
  const across=mixed&&devices.size>1;
  const winner=!across&&known.has(top)&&votes.get(top)>(votes.get(ranked[1])||0)+possible?top:'';
  const reason=across?'设备间归属不同':top&&!known.has(top)?'最多次的项目已移除':winner?'识别次数最多，建议记给'+label(winner):possible?'明细不足，无法确定最多项目':'最高次数相同';
- return {ids,winner,mixed,reasons:[...sources,reason]};
+ return {ids,winner,mixed,observations,uncertain,complete:!possible&&ids.length===ranked.length,reasons:[...sources,reason]};
 }
 
 // A project selected in our own foreground window has a duration, not a
@@ -123,7 +125,7 @@ function visionSegments(slots,coarse,bridge,known,label,details,rules){
      p.journal=seconds;
      cell.support.set(device,p);
     }
-    if(vote.mixed)cell.result={...base,mixedVision:true,projectId:vote.winner,support:cell.support,confidence:'medium',reasons:vote.reasons};
+    if(vote.mixed)cell.result={...base,clearMajority:vote.complete&&vote.ids.length>1,mixedVision:true,projectId:vote.winner,support:cell.support,confidence:'medium',reasons:vote.reasons};
    }
   });
  }
@@ -223,7 +225,7 @@ function continuousQuarter(slot,items,previous,gapMinutes){
   named:budget>base,carriedNamed:linked&&previous.remainder>0&&previous.named};
 }
 
-function projectBudget(slot,id,matches){
+function projectSeconds(slot,id,matches){
  let budget=0;
  for(const [device,d] of slot.deviceStats){
   const measured=d.projects.get(id)?.seconds||0;
@@ -231,7 +233,7 @@ function projectBudget(slot,id,matches){
   const inferred=matches.some(c=>c.inferred)?d.unassigned:0;
   budget=Math.max(budget,Math.min(d.active,measured+vision+inferred));
  }
- return Math.floor(budget/300)*5;
+ return budget;
 }
 
 // Keep the strongest supported cells in place. Remainders travel forwards
@@ -277,13 +279,13 @@ function limitForeground(slots,candidates,gapMinutes,{blocks,dismissed,nowEnd}){
   // in this quarter so declining one suggestion does not hide its neighbors.
   const isolated=dismissed.some(b=>b.projectId===id&&overlaps(b));
   continuity=blocked?null:continuousQuarter(slot,items,isolated?null:continuity,gapMinutes);
-  const activeLimit=continuity?.limit??Math.floor(slot.active/300)*5;
+  let activeLimit=continuity?.limit??Math.floor(slot.active/300)*5;
   let remaining=activeLimit/5;
-  if(!remaining)continue;
+  if(!remaining&&!items.some(c=>c.clearMajority))continue;
   const limits=new Map(),projectMinutes=new Map(),choices=[];
   for(const id of new Set(items.map(c=>c.projectId))){
    const matches=items.filter(c=>c.projectId===id);
-   const limit=continuity?.limit??projectBudget(slot,id,matches);
+   const limit=continuity?.limit??Math.floor(projectSeconds(slot,id,matches)/300)*5;
    limits.set(id,limit/5);
    projectMinutes.set(id,limit);
    for(const c of matches){
@@ -313,11 +315,36 @@ function limitForeground(slots,candidates,gapMinutes,{blocks,dismissed,nowEnd}){
    }
    chosen.push(piece);
   }
+  // Older devices only reported app totals. Preserve full cells first.
+  // A clear majority can use the remaining whole minutes once, without
+  // borrowing unclassified time or lending the same seconds to a later slot.
+  if(slot.coarse&&slot.deviceStats.size===1&&!slot.intervals.length&&!slot.projects.size){
+   let free=Math.floor(slot.active/60)-chosen.length*5;
+   for(const piece of choices){
+    const {c}=piece;
+    if(!c.clearMajority||chosen.includes(piece)||free<=0||piece.start+5>nowEnd)continue;
+    const matches=items.filter(x=>x.projectId===c.projectId);
+    if(matches.some(x=>!x.support||x.inferred))continue;
+    const seconds=projectSeconds(slot,c.projectId,matches);
+    const used=chosen.filter(x=>x.c.projectId===c.projectId).reduce((n,x)=>n+(x.duration??5),0);
+    const n=Math.min(5,free,Math.floor(seconds/60)-used,continuity?Math.floor(continuity.remainder/60):5);
+    if(n<=0)continue;
+    if(continuity){
+     continuity.remainder-=n*60;
+     continuity.run.limit+=n;
+     activeLimit+=n;
+    }else activeLimit=Math.floor(slot.active/60);
+    projectMinutes.set(c.projectId,used+n);
+    free-=n;
+    chosen.push({...piece,duration:n,c:{...c,estimated:true,estimateSeconds:Math.floor(seconds),estimateUsed:used,
+     reasons:[...c.reasons,'旧版仅记录刻钟总量，具体起止为估算']}});
+   }
+  }
   let last;
-  for(const {c,start} of chosen.sort((a,b)=>a.start-b.start)){
+  for(const {c,start,duration=5} of chosen.sort((a,b)=>a.start-b.start)){
    if(last===c&&out.at(-1).end===start){
     out.at(-1).end+=5;out.at(-1).observedMinutes+=5;
-   }else out.push({...c,start,end:start+5,observedMinutes:5,activeLimit,...(continuity?{run:continuity.run}:{}),projectLimit:projectMinutes.get(c.projectId)});
+   }else out.push({...c,start,end:start+duration,observedMinutes:duration,activeLimit,...(continuity?{run:continuity.run}:{}),projectLimit:projectMinutes.get(c.projectId)});
    last=c;
   }
   if(isolated)continuity=null;
@@ -388,7 +415,7 @@ export function suggestTimeSlots({activities=[],files=[],idle=[],projectIds=[],p
  const coarse=limitForeground(slots,segments,rules.gap===false?0:gapMinutes,{blocks,dismissed,nowEnd}).map(s=>{
   const {start,end,projectId,projectIds,confidence,reasons,observedMinutes,activeLimit,projectLimit,devices,files,bridge,mixedVision,run,continuityBasis}=s;
   return {start,end,projectId,projectIds,confidence,reasons,observedMinutes,activeLimit,projectLimit,
-   ...(s.estimated?{estimated:true}:{}),...(run&&run.end-run.start>15?{run}:{}),...(mixedVision?{mixedVision}:{}),...(bridge?{bridge}:{}),
+   ...(s.estimated?{estimated:true,estimateSeconds:s.estimateSeconds,estimateUsed:s.estimateUsed}:{}),...(run&&run.end-run.start>15?{run}:{}),...(mixedVision?{mixedVision}:{}),...(bridge?{bridge}:{}),
    ...(continuityBasis?{continuityBasis}:{}),
    devices:[...new Set([...(devices||[]),...(files||[]).flatMap(f=>f.devices||[])])]};
  });
