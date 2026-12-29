@@ -1,4 +1,4 @@
-import {allocationFrames,detailQuarters,visionReviewParts,coveredSlices,removeSlices,projectRuns,suggestionRows} from './suggestion-rows.js';
+import {fiveMinuteBands,allocationFrames,detailQuarters,visionReviewParts,coveredSlices,removeSlices,projectRuns,suggestionRows} from './suggestion-rows.js';
 import {distributionHTML} from './vision-distribution.js';
 import {visionRail,wireVisionRail} from './vision-rail.js';
 import {toolbarIcon} from './toolbar-icons.js';
@@ -9,6 +9,8 @@ import {quarterSelection} from './timeline-selection.js';
 import {displayActivities} from './app-aliases.js';
 import {isDesktopHost} from './desktop-host.js';
 import {setupClientTimeline,windowsAppName} from './desktop-timeline.js';
+import {compactReview,reviewRows} from './minute-review.js';
+import {bulkEligible} from './minute-suggestions.js';
 import {suggestTimeSlots,availableSuggestions,adoptSuggestion} from './time-suggestions.js';
 import {otherEntry,entryHours} from './model.js';
 import {setupTimelineHistory} from './timeline-history.js';
@@ -20,8 +22,8 @@ const dateKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-$
 const $=s=>document.querySelector(s),fmt=m=>`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`,today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`},same=(a,b)=>JSON.stringify(a||[])===JSON.stringify(b||[]);
 export function setupDayTimeline({getState,flushMain,applyEnvelope,toast,esc,getSelectedDate,onSelectedDateChange,initialView={},onViewChange}){
  let SCALE=2.8,visibleHours=Math.max(1,Math.min(24,initialView.visibleHours||Number(localStorage.getItem('journal-visible-hours'))||4));
- let evidenceWarnings=[],dateStamps={},evidence=[],day=initialView.date||today(),blocks=[],applied=[],baseline=null,defaultProject=initialView.defaultProject||'',selectedID='',dirty=false,saving=null,saveTimer=null,drag=null,raf=0,scrollTop=null,fullDay=initialView.fullDay??false,active=false,loadGeneration=0,fileGap=15;
- let reviewingSuggestion=false;
+ let evidenceWarnings=[],dateStamps={},evidence=[],day=initialView.date||today(),blocks=[],applied=[],baseline=null,defaultProject=initialView.defaultProject||'',selectedID='',dirty=false,saving=null,saveTimer=null,drag=null,raf=0,scrollTop=null,fullDay=initialView.fullDay??false,active=false,loadGeneration=0,fileGap=15,displayGap=10;
+ let reviewingSuggestion=false,collecting=false,autoCursor=null,autoIdleMinutes=5;
  let reminderRange=null,appLabelRuns=[];const nameMeasure=document.createElement('canvas').getContext('2d');
  let pendingNowJump=false,nowTimer=null,restoredScrollMinute=initialView.scrollMinute??null,viewMinute=initialView.scrollMinute??(fullDay?0:480);
  let showNoteChanges=initialView.showNoteChanges===true;
@@ -45,11 +47,29 @@ export function setupDayTimeline({getState,flushMain,applyEnvelope,toast,esc,get
  const allocationSnapshot=d=>JSON.stringify({blocks:d.blocks||[],applied:d.applied||[]});
  function adopt(){const d=stored();blocks=clone(d.blocks||[]);applied=clone(d.applied||[]);baseline=allocationSnapshot(d);dirty=false;if(defaultProject&&!project(defaultProject))defaultProject='';if(!defaultProject)defaultProject=[...blocks].reverse().find(b=>project(b.projectId))?.projectId||''}
  function status(text,error=false){const el=$('#auto-draft-status');el.textContent=text;el.classList.toggle('auto-error',error);const inline=root.querySelector('#dt-inline-save');if(inline){inline.textContent=error?'未保存':dirty?'保存中…':'已保存';inline.classList.toggle('auto-error',error)}}
- async function refresh(){const generation=++loadGeneration,res=await fetch('/api/auto/timeline');if(!res.ok)throw Error('活动线索读取失败');const data=await res.json();if(generation!==loadGeneration)return;evidence=data.evidence||[];evidenceWarnings=data.warnings||[];dateStamps=data.dateStamps||{};if(!dirty&&!saving&&!drag&&!activityRange.isDragging())adopt()}
+ async function refresh(){const generation=++loadGeneration,res=await fetch('/api/auto/timeline');if(!res.ok)throw Error('活动线索读取失败');const data=await res.json();if(generation!==loadGeneration)return;evidence=data.evidence||[];evidenceWarnings=data.warnings||[];dateStamps=data.dateStamps||{};if(!dirty&&!saving&&!drag&&!activityRange.isDragging()){adopt();await applyCompletedQuarters()}}
+ // Opt-in, prospective only. Do not reapply a range after an undo, on
+ // opening old dates or before idle reconciliation has had time to settle.
+ async function applyCompletedQuarters(){
+  if(!active||day!==today()||!suggestionRules.autoStrong||!collecting||reviewingSuggestion||framePopup||document.hidden||
+     document.querySelector('dialog[open]')||!root.querySelector('.dt-grid'))return;
+  const end=Math.floor((suggestionCutoff()-autoIdleMinutes-1)/15)*15;
+  if(!autoCursor||autoCursor.date!==day){autoCursor={date:day,at:Math.ceil(suggestionCutoff()/15)*15};return}
+  const start=autoCursor.at;
+  if(end<=start)return;
+  suggestionsFor(start,end);
+  const strong=suggestionCache.slots.filter(s=>s.minute&&s.confidence==='strong'&&project(s.projectId));
+  const additions=availableSuggestions(strong,blocks,{start,end,dismissed:stored().dismissed||[]});
+  autoCursor.at=end;
+  if(!additions.length)return;
+  for(const s of additions)blocks=adoptSuggestion(blocks,{...s,id:crypto.randomUUID()}).blocks;
+  mutated();
+  if(await persist())toast('强证据已自动计入 '+minutes(additions)+' 分钟，可撤销');
+ }
  const historyUI=setupTimelineHistory({getState,getStamps:()=>dateStamps,getDay:()=>day,changeDay,adoptDay,esc,review:async dates=>{try{if(!Object.keys(dates).length)return false;if(!await flush()||!await flushMain())return false;const live=await(await fetch('/api/state')).json();const res=await fetch('/api/auto/timeline/review',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:live.revision,dates})}),value=await res.json();if(!res.ok)throw Error(value.error||'已读状态保存失败');applyEnvelope(value);toast('已更新日期的已读状态');return true}catch(e){toast(e.message,true);return false}}});
  function renderDates(){historyUI.render();root.closest('#auto-layout').classList.remove('empty-inbox');$('#auto-overview-title').textContent='记录';$('#auto-date-title').textContent='';$('#auto-day-actions').hidden=true}
  function localMinute(ts){const d=new Date(ts*1000);return d.getHours()*60+d.getMinutes()+d.getSeconds()/60}
- function guides(displayOnly=false){const {activities,files}=evidenceGuides(displayOnly?evidence.filter(e=>windowsClients.includes(e)):evidence,day);activities.sort((a,b)=>a.start-b.start||a.end-b.end);const laneEnds=[];for(const a of activities){let lane=laneEnds.findIndex(end=>end<=a.start);if(lane<0)lane=laneEnds.length;laneEnds[lane]=a.end;a.lane=lane}return {activities,files,lanes:Math.max(1,laneEnds.length)}}
+ function guides(displayOnly=false){const {activities,files,...rest}=evidenceGuides(displayOnly?evidence.filter(e=>windowsClients.includes(e)):evidence,day);activities.sort((a,b)=>a.start-b.start||a.end-b.end);const laneEnds=[];for(const a of activities){let lane=laneEnds.findIndex(end=>end<=a.start);if(lane<0)lane=laneEnds.length;laneEnds[lane]=a.end;a.lane=lane}return {activities,files,...rest,lanes:Math.max(1,laneEnds.length)}}
  function viewRange(){return {start:fullDay?0:480,end:1440}}
  function options(value,end=false){
   const choices=Array.from({length:96},(_,i)=>(i+Number(end))*15);
@@ -97,7 +117,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   if(!part&&framePopup?.dataset.mode==='overview'&&framePopup.dataset.start===String(frame.displayStart)){closeFramePopup();return}
   hideEvidence();
   if(tip)tip.hidden=true;
-  const date=day,items=(part?[part]:frame.items).map(b=>({...b}));
+  const date=day,items=reviewRows(part?part.slices||[part]:frame.items);
   const panel=framePopup=document.createElement('div');
   panel.className='dt-evidence-tip dt-suggestion-tip dt-frame-tip';
   panel.dataset.start=frame.displayStart;
@@ -109,12 +129,14 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   panel.setAttribute('aria-label','调整时间段');
   const rows=items.map((b,i)=>{
    const basis=[];
+   if(b.minute&&b.reasons?.length)basis.push(`<span class="dt-vote-basis">${confidenceBadge(b.confidence)}${b.reasons.map(esc).join('<br>')}</span>`);
    if(b.pending&&b.continuityBasis)basis.push(`<span class="dt-vote-basis">${confidenceBadge('medium')}${b.continuityBasis.map(esc).join('<br>')}</span>`);
-   if(showSuggestions)for(let at=b.start;at+5<=b.end;at+=5){
-    const vote=suggestionCache?.visionDetails?.get(at);
-    if(!vote?.mixed)continue;
+   if(showSuggestions)for(let at=Math.floor(b.start/5)*5;at<b.end;at+=5){
+    const vote=suggestionCache?.visionDetails?.get(b.minute?b.start:at);
+    if(!vote||!vote.mixed&&!(b.review&&vote?.multiProject)&&!vote?.journal)continue;
     const time=b.end-b.start>5?fmt(at)+'–'+fmt(at+5)+'　':'';
-    const heading=vote.winner?confidenceBadge('medium')+'按识别次数最多的项目建议':esc(vote.reasons.at(-1));
+    const heading=vote.winner?confidenceBadge(vote.journal&&!vote.mixed&&!b.review?'strong':'medium')+
+     (vote.journal&&!vote.mixed?'手记内当前项目':esc(vote.reasons.at(-1))):esc(vote.reasons.at(-1));
     const sources=vote.reasons.slice(0,-1).map(esc).join('<br>');
     basis.push(`<span class="dt-vote-basis">${time}${heading}<br>${sources}</span>`);
    }
@@ -132,7 +154,23 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   panel.innerHTML=evidenceCard(fmt(frame.displayStart)+'–'+fmt(frame.displayEnd),'',`<div class="dt-breakdown">${rows}</div>`,items.some(b=>b.review)?note:part?'<button type="button" class="quiet" data-skip-part>不采纳这段建议</button>':'');
   document.body.append(panel);
   const checks=[...panel.querySelectorAll('[data-frame-part]')],skip=panel.querySelector('[data-skip-part]');
+  const rect=anchor.getBoundingClientRect();
+  const top=part&&anchor.detail?rect.top+(part.start-anchor.detail.displayStart)*SCALE:rect.top;
+  const place=()=>{if(panel.isConnected)placeTimelinePopover(panel,{beside:true,anchor:{top,left:rect.left,right:rect.right},scroller:root.querySelector('.dt-scroll')})};
+  const summarize=compactReview(panel,items,{esc,label,color,fmt,projectOptions,place,selected:b=>coveredSlices(blocks,b).length>0,
+   save(b,next){
+    if(!active||day!==date||drag||reviewingSuggestion||framePopup!==panel)return '请重新打开该时间段';
+    if(!project(next.projectId))return '请选择一个项目';
+    if(next.start<0||next.end>1440||next.end<=next.start)return '请输入有效的当天时间，如 09:05';
+    const slices=coveredSlices(blocks,b);
+    const remaining=removeSlices(blocks,slices);
+    if(remaining.some(x=>x.start<next.end&&x.end>next.start))return '与已选时段重叠，请先调整起止时间';
+    const added=adoptSuggestion(remaining,{...next,id:crypto.randomUUID()});
+    blocks=added.blocks;selectedID=added.block.id;
+    hideEvidence();mutated();return '';
+   }});
   function update(){
+   summarize();
    const activeItems=items.filter((b,i)=>{
     checks[i].checked=coveredSlices(blocks,b).length>0;
     if(b.review){
@@ -144,13 +182,14 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
    panel.querySelector('header strong').textContent='已选 '+minutes(activeItems)+' 分钟';
    if(skip){
     const candidates=suggestionList.filter(s=>!s.dismissed).flatMap(s=>s.segments||[s]);
-    const canSkip=!activeItems.length&&coveredSlices(candidates,part).length>0;
+    const canSkip=items.length===1&&!activeItems.length&&coveredSlices(candidates,items[0]).length>0;
     skip.parentElement.hidden=!canSkip;
-    skip.onclick=()=>void dismissSuggestion(part);
+    skip.onclick=()=>void dismissSuggestion(items[0]);
    }
   }
   panel.onchange=e=>{
    const check=e.target;
+   if(check.closest('form'))return;
    if(check.matches('[data-review-project]')){
     const item=items[Number(check.dataset.reviewProject)];
     item.projectId=check.value;
@@ -188,10 +227,8 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
    mutated();update();
   };
   update();
-  const rect=anchor.getBoundingClientRect();
-  const top=part&&anchor.detail?rect.top+(part.start-anchor.detail.displayStart)*SCALE:rect.top;
-  placeTimelinePopover(panel,{beside:true,anchor:{top,left:rect.left,right:rect.right},scroller:root.querySelector('.dt-scroll')});
-  panel.querySelector('select, [data-frame-part]:enabled')?.focus({preventScroll:true});
+  place();
+  panel.querySelector('summary, select, [data-frame-part]:enabled')?.focus({preventScroll:true});
  }
  function hideGuideTip(){
   closeFramePopup();
@@ -275,9 +312,9 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
  function confidenceBadge(level){const text={low:'较弱',medium:'中等',strong:'较强',mixed:'混合',conflict:'待判断'}[level]||'混合',count={low:1,medium:2,strong:3}[level],shape=count?`<svg class="dt-confidence-bars" viewBox="0 0 17 14" aria-hidden="true">${[0,1,2].map(i=>`<rect x="${i*6}" y="${10-i*4}" width="4" height="${4+i*4}" rx="1" class="${i<count?'on':''}"/>`).join('')}</svg>`:level==='conflict'?'<svg viewBox="0 0 17 14" aria-hidden="true"><path d="M8.5 1.5 16 12.5H1z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8.5 5v3M8.5 10v.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>':'<svg viewBox="0 0 17 14" aria-hidden="true"><rect x="1" y="5" width="8" height="8" rx="1.4" fill="none" stroke="currentColor"/><rect x="7" y="1" width="8" height="8" rx="1.4" fill="none" stroke="currentColor"/></svg>';return `<span class="dt-confidence ${level}" role="img" aria-label="${confidenceLabel[level]||'混合线索'}${count?'，'+count+'格，共三格':''}">${shape}<span>${text}</span></span>`}
  function suggestionCutoff(){
   const date=new Date();
-  return day>today()?0:day===today()?Math.floor((date.getHours()*60+date.getMinutes())/5)*5:1440;
+  return day>today()?0:day===today()?date.getHours()*60+date.getMinutes():1440;
  }
- function suggestionsFor(start,end,{group=false}={}){
+ function suggestionsFor(start,end,{group=false,batch=false}={}){
   const known=JSON.stringify(getState().projects.map(p=>[p.id,p.name,p.group]));
   const nowEnd=suggestionCutoff(),dismissed=stored().dismissed||[];
   const rulesKey=JSON.stringify([suggestionRules,nowEnd,blocks,dismissed]);
@@ -288,12 +325,12 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
     gapMinutes:fileGap,rules:suggestionRules,blocks,dismissed,nowEnd});
    suggestionCache={evidence,day,visionDetails,gap:fileGap,known,rules:rulesKey,slots};
   }
-  return availableSuggestions(suggestionCache.slots,blocks,{start,end,nowEnd,dismissed,includeDismissed:group,group,gapMinutes:fileGap});
+  return availableSuggestions(batch?suggestionCache.slots.filter(s=>bulkEligible(s,suggestionRules)):suggestionCache.slots,blocks,{start,end,nowEnd,dismissed,includeDismissed:group,group,gapMinutes:fileGap});
  }
  async function adoptDay(date){
   if(!active||date!==day||drag||reviewingSuggestion)return;
   if(!await flush()||date!==day||!active||drag)return;
-  const additions=suggestionsFor(0,1440).filter(s=>s.confidence!=='conflict'&&s.projectId&&project(s.projectId))
+  const additions=suggestionsFor(0,1440,{batch:true}).filter(s=>project(s.projectId))
    .map(({start,end,projectId})=>({id:crypto.randomUUID(),start,end,projectId}));
   if(!additions.length){toast('当天没有可采纳的建议');return}
   if(additions.some((b,i)=>!valid(b)||(i&&additions[i-1].end>b.start))){
@@ -307,15 +344,15 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
  // Overlay only. Keep one hit target and a stable outer rectangle while the
  // pointer crosses between the overview and the exact segments.
  function detailBands(quarters){
-  const bands=quarters.map(({start,parts})=>`<section data-quarter="${start}">${parts.map(b=>{
-   const text=(b.end-b.start)*SCALE>=8?esc(b.review?'待核对':label(b.projectId)):'';
-   return `<i class="${b.pending?'is-pending':''} ${b.dismissed?'is-skipped':''} ${b.review?'is-review':''}" data-part-start="${b.start}" style="top:${(b.start-start)/15*100}%;height:${(b.end-b.start)/15*100}%;--part:${esc(color(b.projectId))}">${text}</i>`;
+  const bands=quarters.map(({start,bands:parts})=>`<section data-quarter="${start}">${parts.map(b=>{
+   const text=(b.end-b.start)*SCALE>=8?esc(b.review?'待核对':project(b.projectId)?.name||label(b.projectId)):'';
+   return `<i class="${b.pending?'is-pending':''} ${b.dismissed?'is-skipped':''} ${b.review?'is-review':''}" data-part-start="${b.start}" style="top:${(b.start-start)/15*100}%;height:${(b.end-b.start)/15*100}%;--part:${esc(color(b.projectId))}"><span>${text}</span>${text&&b.others?`<em>+${b.others}</em>`:""}</i>`;
   }).join('')}</section>`).join('');
   return `<section class="dt-peek" aria-hidden="true"></section><section class="dt-bands" aria-hidden="true">${bands}</section>`;
  }
  function setDetails(el,frame,extras=[]){
   const items=[...frame.items,...extras].sort((a,b)=>a.start-b.start);
-  const quarters=detailQuarters(items);
+  const quarters=detailQuarters(items).map(q=>({...q,bands:fiveMinuteBands(q)}));
   el.detail={...frame,items,quarters};
   const signature=JSON.stringify(quarters.map(q=>q.parts.map(p=>[p.start,p.end,p.projectId,!!p.pending,!!p.dismissed,p.review])));
   if(el.detailKey===signature)return;
@@ -334,10 +371,10 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
  function openPartAt(el,e){
   const {quarter,minute,progress}=pointInFrame(el,e);
   if(progress<1)return false;
-  const part=quarter.parts.find(p=>p.start<=minute&&minute<p.end);
+  const part=quarter.bands.find(p=>p.start<=minute&&minute<p.end);
   if(part){
    e.preventDefault();e.stopPropagation();
-   if(!part.projectId&&!part.review){selectSegment(part.id);return true}
+   if(!part.projectId&&!part.review&&!part.slices?.some(s=>s.projectId)){selectSegment(part.id);return true}
    openFramePopup(el,{displayStart:quarter.start,displayEnd:quarter.start+15},part);
   }
   return true;
@@ -358,7 +395,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
    if(inspect)el.querySelector(`[data-quarter="${next}"]`)?.classList.add('is-current');
    el.activeQuarter=next;
   }
-  const hovered=inspect&&!e.target?.closest('button')?quarter.parts.find(p=>p.start<=minute&&minute<p.end)?.start:null;
+  const hovered=inspect&&!e.target?.closest('button')?quarter.bands.find(p=>p.start<=minute&&minute<p.end)?.start:null;
   if(el.hoveredPart!==hovered){
    el.querySelector('.dt-bands .is-pointed')?.classList.remove('is-pointed');
    if(hovered!=null)el.querySelector(`[data-part-start="${hovered}"]`)?.classList.add('is-pointed');
@@ -372,7 +409,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   const grid=root.querySelector('.dt-grid'),start=Number(grid.dataset.start),end=Number(grid.dataset.end);
   suggestionList=showSuggestions?suggestionsFor(start,end,{group:true}):[];
   const pending=suggestionList.flatMap(s=>(s.segments||[s]).filter(b=>b.projectId).map(b=>({...b,pending:true})));
-  const reviews=showSuggestions&&suggestionRules.vision!==false?
+  const reviews=showSuggestions?
    visionReviewParts(suggestionCache.visionDetails,
     [...blocks,...pending,...(stored().dismissed||[])],start,Math.min(end,suggestionCutoff())):[];
   const segmentRows=(s,rows)=>rows.map(({index,count,start,end})=>{
@@ -386,6 +423,8 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
    const title=isConflict?'待核对':`${esc(label(s.projectId))}`;
    const segments=s.segments||[];
    const minutes=hasDetails?segments.reduce((n,x)=>n+x.end-x.start,0):visualEnd-visualStart;
+   const eligibleMinutes=segments.filter(p=>bulkEligible(p,suggestionRules)).reduce((n,x)=>n+x.end-x.start,0);
+   const needsCheck=hasDetails&&eligibleMinutes<minutes;
    const mixed=segments.some(x=>x.confidence!==s.confidence);
    const heading=isGroup?(otherCount+1)+' 个项目':title;
    const strength=isGroup?'':confidenceBadge(mixed?'mixed':s.confidence);
@@ -396,29 +435,40 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
    const split=segments.length>1||(segments.length===1&&(shared||minutes<visualEnd-visualStart)),rows=suggestionRows(segments);
    const unresolved=reviews.filter(b=>b.start>=visualStart&&b.end<=visualEnd);
    const breakdown=split?`<div class="dt-breakdown" role="group" aria-label="时间段及依据">${segmentRows(s,rows)}</div>`:'';
-   const detail=evidenceCard(fmt(visualStart)+'–'+fmt(visualEnd)+(isConflict?'':'　可计入 '+minutes+' 分钟'),
+   const detail=evidenceCard(fmt(visualStart)+'–'+fmt(visualEnd)+(isConflict?'':needsCheck?'　批量可计入 '+eligibleMinutes+' 分钟':'　可计入 '+minutes+' 分钟'),
     `<span class="dt-suggestion-title"><span>${heading}</span>${strength}</span>`,
     (shared?selected.map(b=>`<p>已选 ${esc(label(b.projectId))} · ${Math.min(visualEnd,b.end)-Math.max(visualStart,b.start)} 分钟</p>`).join(''):'')+
+    (needsCheck?'<p>另有 '+(minutes-eligibleMinutes)+' 分钟需单独核对</p>':'')+
     (split?'':reasons)+
     (unresolved.length?`<p>另有 ${unresolved.length} 段待核对，点击对应分段查看依据</p>`:minutes+selectedMinutes<visualEnd-visualStart?`<p>其余 ${visualEnd-visualStart-minutes-selectedMinutes} 分钟不计入</p>`:'')+
     (isConflict&&s.projectIds?.length?'<p>涉及项目：'+s.projectIds.map(id=>esc(label(id))).join('、')+'</p>':'')+
     breakdown,
     (other>0?'当天另有其他已记 '+duration(other*3600)+'，请核对是否重复。':'')+(isConflict?'项目线索不一致，请手动划定时间。':s.devices?.length?esc(s.devices.join('、')):''));
-   const more=isBucket&&(otherCount||segments.length>1)?`<button type="button" data-frame-details class="dt-suggestion-more ${otherCount?'':'dt-more-parts'}" aria-label="查看并调整建议时间段">${otherCount?'+'+otherCount:'···'}</button>`:'';
+   const more=isBucket&&(otherCount||segments.length>1||segments.some(x=>x.minute))?`<button type="button" data-frame-details class="dt-suggestion-more ${otherCount?'':'dt-more-parts'}" aria-label="查看并调整建议时间段">${otherCount?'+'+otherCount:'···'}</button>`:'';
    const labelText=isGroup?`${label(s.projectId)}${otherCount?`及另外 ${otherCount} 个项目`:''}`:label(s.projectId);
-   return `<div class="dt-suggestion ${shared?'dt-remainder':''} ${s.confidence} ${isGroup?'is-group':''} ${isBucket?'is-bucket':''} ${segmentSize(s)} ${s.dismissed?'is-dismissed':''} ${reminderRange&&visualStart<reminderRange.end&&visualEnd>reminderRange.start&&(!reminderRange.projectId||s.projectId===reminderRange.projectId)?'reminder-target':''}" data-suggestion="${esc(s.id)}" data-start="${visualStart}" data-evidence="${esc(detail)}" style="top:${(visualStart-start)*SCALE}px;height:${(visualEnd-visualStart)*SCALE}px;--project-color:${esc(color(s.projectId))}" role="group" tabindex="${isConflict||s.dismissed?0:-1}" aria-label="${s.dismissed?'已不采纳建议':isConflict?'多项目':'建议'} ${fmt(visualStart)}至${fmt(visualEnd)} ${esc(labelText)} ${confidenceLabel[s.confidence]}"><span><small>${isConflict?'多项目':isGroup?'组合建议':'建议'}</small><b>${isConflict?(segmentSize(s)?'多项目':'待核对'):esc(label(s.projectId))}</b>${more}</span>${isConflict?'':`<button type="button" data-adopt-suggestion="${esc(s.id)}" aria-label="${adoptAll?'全部采纳':'采纳'} ${fmt(visualStart)}至${fmt(visualEnd)} ${esc(labelText)} 的建议"><svg viewBox="0 0 20 20" aria-hidden="true">${isGroup?'<path opacity=".65" d="M12 5h6M15 2v6"/><path d="M2 13h10M7 8v10"/>':'<path d="M4 10h12M10 4v12"/>'}</svg></button>`}${s.dismissed?'':`<button type="button" class="dt-cancel-selection" data-dismiss-suggestion="${esc(s.id)}" aria-label="不采纳 ${fmt(visualStart)}至${fmt(visualEnd)} 的建议" title="不采纳这段建议"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9"/></svg></button>`}</div>`;
+   return `<div class="dt-suggestion ${shared?'dt-remainder':''} ${s.confidence} ${isGroup?'is-group':''} ${isBucket?'is-bucket':''} ${segmentSize(s)} ${s.dismissed?'is-dismissed':''} ${reminderRange&&visualStart<reminderRange.end&&visualEnd>reminderRange.start&&(!reminderRange.projectId||s.projectId===reminderRange.projectId)?'reminder-target':''}" data-suggestion="${esc(s.id)}" data-start="${visualStart}" data-evidence="${esc(detail)}" style="top:${(visualStart-start)*SCALE}px;height:${(visualEnd-visualStart)*SCALE}px;--project-color:${esc(color(s.projectId))}" role="group" tabindex="${isConflict||s.dismissed?0:-1}" aria-label="${s.dismissed?'已不采纳建议':isConflict?'多项目':'建议'} ${fmt(visualStart)}至${fmt(visualEnd)} ${esc(labelText)} ${confidenceLabel[s.confidence]}"><span><small>${isConflict?'多项目':isGroup?'组合建议':'建议'}</small><b>${isConflict?(segmentSize(s)?'多项目':'待核对'):esc(label(s.projectId))}</b>${more}</span>${isConflict?'':`<button type="button" data-adopt-suggestion="${esc(s.id)}" aria-label="${needsCheck?eligibleMinutes?'按规则采纳':'逐段核对':adoptAll?'全部采纳':'采纳'} ${fmt(visualStart)}至${fmt(visualEnd)} ${esc(labelText)} 的建议"><svg viewBox="0 0 20 20" aria-hidden="true">${isGroup?'<path opacity=".65" d="M12 5h6M15 2v6"/><path d="M2 13h10M7 8v10"/>':'<path d="M4 10h12M10 4v12"/>'}</svg></button>`}${s.dismissed?'':`<button type="button" class="dt-cancel-selection" data-dismiss-suggestion="${esc(s.id)}" aria-label="不采纳 ${fmt(visualStart)}至${fmt(visualEnd)} 的建议" title="不采纳这段建议"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9"/></svg></button>`}</div>`;
   }).join('');
   const detailsToShow=[...pending,...reviews];
   const within=(frame,parts)=>parts.filter(b=>b.start<frame.displayEnd&&b.end>frame.displayStart)
    .map(b=>({...b,start:Math.max(b.start,frame.displayStart),end:Math.min(b.end,frame.displayEnd)}));
+  // Include other candidate projects in the details affordance. A review
+  // is explicitly separate from the segments accepted by the plus button.
+  function detailCount(button,el){
+   const others=new Set(el.detail.items.filter(b=>!b.dismissed&&!b.review&&(!el.frame||!b.pending)&&b.projectId&&b.projectId!==el.detail.projectId).map(b=>b.projectId));
+   const review=el.detail.items.filter(b=>b.review).length;
+   button.textContent=others.size?'+'+others.size:'···';
+   button.classList.toggle('dt-more-parts',!others.size);
+   if(review)button.setAttribute('aria-label',button.getAttribute('aria-label')+'，另有 '+review+' 段待核对');
+  }
   suggestionList.forEach((s,i)=>{
    const el=layer.children[i];
    if(!s.displayBucket||el.classList.contains('dt-remainder'))return;
-   setDetails(el,{displayStart:s.displayStart,displayEnd:s.displayEnd,items:[]},within(s,detailsToShow));
+   setDetails(el,{displayStart:s.displayStart,displayEnd:s.displayEnd,projectId:s.projectId,items:[]},within(s,detailsToShow));
    if(el.detail.items.some(b=>b.review)&&!el.querySelector('[data-frame-details]')){
     el.querySelector(':scope > span').insertAdjacentHTML('beforeend','<button type="button" data-frame-details class="dt-suggestion-more dt-more-parts" aria-label="核对全部时段">···</button>');
    }
    const more=el.querySelector('[data-frame-details]');
+   if(more)detailCount(more,el);
    if(more)more.onclick=e=>{e.stopPropagation();openFramePopup(el,el.detail)};
   });
   for(const el of root.querySelectorAll('.dt-allocation')){
@@ -434,8 +484,9 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
     });
    }
    const details=el.querySelector('[data-frame-details]');
-   details.hidden=el.detail.items.length<2;
+   details.hidden=el.detail.items.length<2&&!el.detail.items.some(b=>b.start%5||b.end%5);
    details.setAttribute('aria-label',`查看并调整 ${fmt(frame.displayStart)}至${fmt(frame.displayEnd)} 的 ${el.detail.items.length} 段时间`);
+   detailCount(details,el);
    el.classList.toggle('dt-combo',!details.hidden);
   }
   // A mixed cell without a block keeps one review control beside the drag area.
@@ -461,10 +512,18 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
    button.onblur=e=>{if(!evidenceTip?.contains(e.relatedTarget))hideEvidence()};
    button.onclick=e=>{
     e.stopPropagation();if(drag||saving||reviewingSuggestion)return;
-    const s=suggestionList.find(s=>s.id===button.dataset.adoptSuggestion);if(!s||(!s.group&&!s.displayBucket&&!project(s.projectId)))return;
+    let s=suggestionList.find(s=>s.id===button.dataset.adoptSuggestion);if(!s||(!s.group&&!s.displayBucket&&!project(s.projectId)))return;
+    if(s.segments){
+     const eligible=s.segments.filter(p=>bulkEligible(p,suggestionRules));
+     if(!eligible.length){
+      const el=button.closest('.dt-suggestion');
+      openFramePopup(el,el.detail||{displayStart:s.start,displayEnd:s.end,items:s.segments.map(x=>({...x,pending:true}))});return;
+     }
+     if(eligible.length<s.segments.length)s={...s,segments:eligible,partial:true};
+    }
     const segments=(s.group||s.displayBucket)?(s.segments||[]):[s],invalid=segments.find(segment=>!project(segment.projectId)||!valid({id:'check',start:segment.start,end:segment.end,projectId:segment.projectId}));
     if(invalid){toast('组合建议有时间段与现有选区重叠，请先单独核对',true);return}
-    const adopted=adoptSuggestion(blocks,s);blocks=adopted.blocks;selectedID=adopted.block?.id||adopted.blocksAdded?.[0]?.id||'';hideEvidence();mutated();if(adopted.block)sweepBlock(adopted.block,e,(s.group||s.displayBucket)?(s.segments?.[0]||s):s);toast(s.group?'已采纳组合建议，正在保存并更新项目时长':s.displayBucket?'已采纳细分建议，正在保存并更新项目时长':'已采纳，正在保存并更新项目时长');
+    const adopted=adoptSuggestion(blocks,s);blocks=adopted.blocks;selectedID=adopted.block?.id||adopted.blocksAdded?.[0]?.id||'';hideEvidence();mutated();if(adopted.block)sweepBlock(adopted.block,e,(s.group||s.displayBucket)?(s.segments?.[0]||s):s);toast(s.partial?'已采纳符合规则的时间，其余请单独核对':s.group?'已采纳组合建议，正在保存并更新项目时长':s.displayBucket?'已采纳细分建议，正在保存并更新项目时长':'已采纳，正在保存并更新项目时长');
    };
   });
   layer.querySelectorAll('[data-dismiss-suggestion]').forEach(button=>button.onclick=e=>{e.stopPropagation();const suggestion=suggestionList.find(s=>s.id===button.dataset.dismissSuggestion);if(suggestion)void dismissSuggestion(suggestion)});
@@ -582,7 +641,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
  }
  function projectRail(xs,start,span,id){
   const pct=n=>100*n/span+'%';
-  return projectRuns(xs).map(run=>{
+  return projectRuns(xs,displayGap).map(run=>{
    const detail=`<div class="dt-time-tip"><time>${fmt(run.start)}–${fmt(run.end)}</time><strong>${duration(minutes(run.items)*60)}</strong></div>`;
    const buttons=run.items.map((b,i)=>{
     const prev=run.items[i-1],next=run.items[i+1];
@@ -623,7 +682,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   if(!await flush()||!await flushMain()||day!==date||!active||reviewingSuggestion)return;
   reviewingSuggestion=true;root.inert=true;
   try{
-   const live=await(await fetch('/api/state')).json(),res=await fetch('/api/auto/timeline/dismiss',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:live.revision,date:day,start:s.start,end:s.end,projectId:s.projectId||''})}),value=await res.json();
+   const live=await(await fetch('/api/state')).json(),res=await fetch('/api/auto/timeline/dismiss',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:live.revision,date:day,start:s.start,end:s.end,projectId:s.projectId||'',ranges:s.segments?.map(({start,end,projectId})=>({start,end,projectId}))})}),value=await res.json();
    if(!res.ok)throw Error(value.error||'建议尚未处理，请重试');
    applyEnvelope(value);adopt();hideEvidence();render();window.dispatchEvent(new Event('journal-timeline-change'));window.webkit?.messageHandlers?.journalNative?.postMessage({action:'refreshDaySummary'});toast('已不采纳这段建议，可通过撤销恢复');
   }catch(e){toast(e.message,true)}finally{reviewingSuggestion=false;root.inert=false}
@@ -643,7 +702,9 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   const measured=anchor?.frame?parts.filter(p=>!p.pending):parts.filter(p=>!p.dismissed&&!p.review);
   const unresolved=parts.filter(p=>p.review);
   const medium=p=>(p.mixedVision||p.continuityBasis)&&p.projectId?' · 中等':'';
-  const status=anchor?.matches('.dt-suggestion')?'可计入 ':unresolved.length?'已计入 ':'';
+  const suggestion=anchor?.matches('.dt-suggestion');
+  const check=suggestion?minutes(measured.filter(p=>!bulkEligible(p,suggestionRules))):0;
+  const status=suggestion?(check?'建议 ':'可计入 '):unresolved.length?'已计入 ':'';
   const heading=`<strong>${fmt(start)}–${fmt(end)}<span>${status}${duration(minutes(measured)*60)}</span></strong>`;
   const dot=id=>`<i style="background:${esc(color(id))}"></i>`;
   let rows;
@@ -659,11 +720,12 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
    return `<div class="${p.pending?'is-pending':''}">${dot(p.projectId)}${exact?`<time>${fmt(p.start)}–${fmt(p.end)}</time>`:''}<b>${esc(label(p.projectId))}${p.pending?(p.dismissed?' · 已忽略':' · 建议'+medium(p)):''}</b>${parts.length>1?`<span>${duration((p.end-p.start)*60)}</span>`:''}</div>`;
   }).join('');
   if(unresolved.length){
-   const sec=Math.floor(unresolved[0].active);
-   rows+=`<div class="is-pending">${end-start===15?'前台 '+Math.floor(sec/60)+' 分 '+sec%60+' 秒':''}<span>待核对 ${unresolved.length} 段</span></div>`;
+   const sec=Math.floor(unresolved[0].active||0);
+   rows+=`<div class="is-pending">${sec&&end-start===15?'前台 '+Math.floor(sec/60)+' 分 '+sec%60+' 秒':''}<span>待核对 ${unresolved.length} 段</span></div>`;
   }
   const hint=unresolved.length?'<footer>点击待核对段查看依据并确认计入</footer>':quarter?'<footer>点击项目段调整计入时间</footer>':anchor?.querySelector('.dt-peek')?'<footer>向右移动查看分段 <span aria-hidden="true">→</span></footer>':'';
-  tip.innerHTML=heading+rows+hint+(bad?`<small>与 ${esc(label(bad.projectId))} ${fmt(bad.start)}–${fmt(bad.end)} 重叠</small>`:'');
+  const batchNote=check?'<footer>批量可计入 '+(minutes(measured)-check)+' 分钟，另有 '+check+' 分钟需核对</footer>':'';
+  tip.innerHTML=heading+rows+batchNote+hint+(bad?`<small>与 ${esc(label(bad.projectId))} ${fmt(bad.start)}–${fmt(bad.end)} 重叠</small>`:'');
   positionBlockTip(e,anchor);
  }
  function positionBlockTip(e,anchor){
@@ -694,5 +756,5 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   lane.onpointermove=e=>{if(drag)update(e)};lane.onpointerup=e=>{if(!drag)return;update(e);const d=drag;cancelDrag();if(d.bad){toast(`与 ${label(d.bad.projectId)} 的已有选区重叠，请调整边界`,true);return}if(!valid(d.next))return;if(d.original&&d.next[d.edge]===d.original[d.edge]){selectSegment(d.original.id);return}if(d.original)Object.assign(blocks.find(b=>b.id===d.original.id),d.next);else blocks.push(d.next);selectedID=d.next.id;mutated();if(!d.original||d.next[d.edge]!==d.original[d.edge])sweepBlock(d.next,e)};lane.onpointercancel=cancelDrag;lane.onlostpointercapture=()=>{if(drag)cancelDrag()};
  }
  document.addEventListener('keydown',e=>{if(e.key==='Escape')hideEvidence();if(e.key==='Escape'&&drag){e.preventDefault();cancelDrag()}if(active&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();persist()}});window.addEventListener('blur',()=>{cancelDrag();if(tip)tip.hidden=true});root.addEventListener('scroll',()=>{if(!drag&&tip)tip.hidden=true},true);
- return {openDate:changeDay,getView(){return {date:day,fullDay,visibleHours,showSuggestions,showNoteChanges,defaultProject,...(windowsClients?.getView()||{}),scrollMinute:Math.min(1440,viewMinute)}},cancelSelection(){if(!active)return;hideEvidence();if(activityRange.cancelSelection())return;if(drag){cancelDrag();return}selectedID='';paintBlocks();renderList();document.activeElement?.blur()},setRules(c){fileGap=c.fileGapMinutes||15;suggestionRules=c.suggestionRules||{}},refresh,render,flush,async setActive(value){active=value;if(!active){clearTimeout(nowTimer);hideEvidence();if(tip)tip.hidden=true;activityRange.hide();cancelDrag();return flush()}const selectedDate=getSelectedDate?.();if(selectedDate&&selectedDate!==day){day=selectedDate;selectedID='';scrollTop=null}if(!dirty&&!saving)adopt();render();return true},async stateChanged(){if(dirty||saving||drag||activityRange.isDragging())return;adopt();if(active){await refresh();render()}},isBusy:()=>!!drag||activityRange.isDragging()||dirty||!!saving};
+ return {openDate:changeDay,getView(){return {date:day,fullDay,visibleHours,showSuggestions,showNoteChanges,defaultProject,...(windowsClients?.getView()||{}),scrollMinute:Math.min(1440,viewMinute)}},cancelSelection(){if(!active)return;hideEvidence();if(activityRange.cancelSelection())return;if(drag){cancelDrag();return}selectedID='';paintBlocks();renderList();document.activeElement?.blur()},setRules(c){displayGap=c.displayGapMinutes??10;collecting=c.enabled&&c.activity;fileGap=c.fileGapMinutes||15;autoIdleMinutes=c.idleMinutes||5;suggestionRules=c.suggestionRules||{};if(!suggestionRules.autoStrong||!c.enabled||!c.activity)autoCursor=null},refresh,render,flush,async setActive(value){active=value;if(!active){clearTimeout(nowTimer);hideEvidence();if(tip)tip.hidden=true;activityRange.hide();cancelDrag();return flush()}const selectedDate=getSelectedDate?.();if(selectedDate&&selectedDate!==day){day=selectedDate;selectedID='';scrollTop=null}if(!dirty&&!saving)adopt();render();return true},async stateChanged(){if(dirty||saving||drag||activityRange.isDragging())return;adopt();if(active){await refresh();render()}},isBusy:()=>!!drag||activityRange.isDragging()||dirty||!!saving};
 }

@@ -112,9 +112,26 @@ export function projectRuns(items,gap=10){
 export function visionReviewParts(details,occupied,start,end){
  const out=[];
  for(const [at,v] of details){
-  if(!v.mixed||at<start||at+5>end||occupied.some(b=>b.start<at+5&&b.end>at))continue;
-  out.push({start:at,end:at+5,projectId:v.winner,projectIds:v.ids,pending:true,
+  const size=v.minute?1:5;
+  if(!(v.mixed||v.multiProject)||at<start||at+size>end||occupied.some(b=>b.start<at+size&&b.end>at))continue;
+  out.push({start:at,end:at+size,minute:v.minute,projectId:v.winner,projectIds:v.ids,pending:true,
    mixedVision:true,review:!v.winner?'归属待定':'需手动确认',active:v.active});
  }
  return out;
+}
+
+// These display rows must never be submitted as allocations. A click edits
+// the clipped source slices, including minority projects and gaps.
+export function fiveMinuteBands({start,parts}){
+ const bands=[];
+ for(let at=start;at<start+15;at+=5){
+  const slices=parts.filter(p=>p.start<at+5&&p.end>at)
+   .map(p=>({...p,start:Math.max(p.start,at),end:Math.min(p.end,at+5)}));
+  if(!slices.length)continue;
+  const eligible=slices.filter(p=>!p.review&&!p.dismissed);
+  const {projectId,others}=allocationSummary(eligible.length?eligible:slices);
+  const main=slices.find(p=>p.projectId===projectId&&!p.dismissed)||slices[0];
+  bands.push({...main,start:at,end:at+5,others,slices});
+ }
+ return bands;
 }

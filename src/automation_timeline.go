@@ -40,8 +40,8 @@ type TimelineRequest struct {
 }
 
 func validateTimelineBlocks(blocks []TimelineBlock, projects []Project, checkProjects bool) error {
-	if len(blocks) > 288 {
-		return errors.New("一天最多保留 288 个时间段")
+	if len(blocks) > 1440 {
+		return errors.New("一天最多保留 1440 个时间段")
 	}
 	ids := map[string]bool{}
 	known := map[string]bool{}
@@ -52,8 +52,8 @@ func validateTimelineBlocks(blocks []TimelineBlock, projects []Project, checkPro
 	sort.Slice(list, func(i, j int) bool { return list[i].Start < list[j].Start })
 	end := 0
 	for _, b := range list {
-		if b.ID == "" || len(b.ID) > 100 || ids[b.ID] || b.Start < 0 || b.End > 1440 || b.End <= b.Start || b.Start%5 != 0 || b.End%5 != 0 || b.Start < end {
-			return errors.New("时间段需按 5 分钟对齐，且不能重叠")
+		if b.ID == "" || len(b.ID) > 100 || ids[b.ID] || b.Start < 0 || b.End > 1440 || b.End <= b.Start || b.Start < end {
+			return errors.New("时间段须在当天内，起止有效且不能重叠")
 		}
 		if checkProjects && b.ProjectID != "" && !known[b.ProjectID] {
 			return errors.New("所选项目已不存在，请重新分配")
@@ -211,7 +211,23 @@ func (a *AutoCollector) handleTimeline(w http.ResponseWriter, r *http.Request) {
 		devices := map[string]string{}
 		deviceIDs := map[string]string{}
 		for _, log := range logs {
+			remote := map[string][3]visionClue{}
+			for _, u := range log.AppUsage {
+				for bucket, mask := range u.Idle {
+					id := log.DeviceID + "/idle/" + fmt.Sprint(bucket)
+					merged[id] = AutoEvidence{ID: id, Date: u.Date, Kind: "idle", BucketStart: bucket, IdleMask: mask}
+					devices[id], deviceIDs[id] = log.DeviceName, log.DeviceID
+				}
+				if log.DeviceID != a.log.DeviceID {
+					for bucket, parts := range u.Matches {
+						remote[visionSlot(bucket, u.App)] = parts
+					}
+				}
+			}
 			for id, e := range log.Evidence {
+				if p, ok := remote[visionSlot(e.BucketStart, e.App)]; ok && e.Kind == "activity" && e.ProjectID == "" {
+					clues[id] = p[:]
+				}
 				if log.DeviceID == a.log.DeviceID {
 					if parts := visionClues(e, votes); parts != nil {
 						clues[id] = parts
@@ -246,6 +262,9 @@ func (a *AutoCollector) handleTimeline(w http.ResponseWriter, r *http.Request) {
 		stamps := map[string]string{}
 		grouped := map[string][]AutoEvidence{}
 		for _, e := range list {
+			if e.Kind == "idle" {
+				continue
+			}
 			stable := e.AutoEvidence
 			// A moved path is presentation metadata, not a new observation to review.
 			if path, ok := originalPaths[e.ID]; ok {
@@ -291,7 +310,7 @@ func (a *AutoCollector) handleTimeline(w http.ResponseWriter, r *http.Request) {
 				names[project.ID] = project.Name
 			}
 			var engine strings.Builder
-			for _, file := range []string{"auto-timeline.js", "time-suggestions.js", "suggestion-history.js"} {
+			for _, file := range []string{"auto-timeline.js", "minute-suggestions.js", "time-suggestions.js", "suggestion-history.js"} {
 				source, err := assets.ReadFile("web/" + file)
 				if err != nil {
 					autoFail(w, err, 500)

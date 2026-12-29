@@ -64,7 +64,7 @@ func TestDayTimelinePersistentDraftAndDifference(t *testing.T) {
 func TestDayTimelineValidationAndConflict(t *testing.T) {
 	a, st, rev, _ := autoFixture(t)
 	pid := st.Projects[0].ID
-	bad := [][]TimelineBlock{{{ID: "a", Start: 540, End: 556}}, {{ID: "a", Start: 540, End: 600}, {ID: "b", Start: 585, End: 660}}, {{ID: "a", Start: 540, End: 600, ProjectID: "missing"}}, {{ID: "a", Start: 0, End: 1455}}, {{ID: "a", Start: 0, End: 15}, {ID: "a", Start: 15, End: 30}}}
+	bad := [][]TimelineBlock{{{ID: "a", Start: 540, End: 539}}, {{ID: "a", Start: 540, End: 600}, {ID: "b", Start: 585, End: 660}}, {{ID: "a", Start: 540, End: 600, ProjectID: "missing"}}, {{ID: "a", Start: 0, End: 1455}}, {{ID: "a", Start: 0, End: 15}, {ID: "a", Start: 15, End: 30}}}
 	for _, blocks := range bad {
 		if _, _, err := a.saveTimeline(TimelineRequest{Revision: rev, Date: "2026-10-23", Blocks: blocks}); err == nil {
 			t.Fatal("accepted invalid", blocks)
@@ -282,7 +282,7 @@ func TestFiveMinuteSuggestionsPreserveManualBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cursor int
-	for _, n := range []int{5, 5, 10, 0} {
+	for _, n := range []int{1, 2, 7, 7, 10, 0} {
 		var blocks []TimelineBlock
 		if n > 0 {
 			blocks = []TimelineBlock{{ID: "segment", ProjectID: pid, Start: 550, End: 550 + n}}
@@ -307,7 +307,7 @@ func TestFiveMinuteSuggestionsPreserveManualBase(t *testing.T) {
 	if err != nil || timelineTotals(restored.TimelineDays[date].Applied)[pid] != 10 {
 		t.Fatal("restore", err)
 	}
-	if validateTimelineBlocks([]TimelineBlock{{ID: "bad", Start: 542, End: 550}}, nil, false) == nil || validateTimelineDismissals([]TimelineDismissal{{Start: 540, End: 548}}) == nil {
-		t.Fatal("non five-minute boundary accepted")
+	if validateTimelineBlocks([]TimelineBlock{{ID: "bad", Start: 542, End: 542}}, nil, false) == nil || validateTimelineDismissals([]TimelineDismissal{{Start: 540, End: 1441}}) == nil {
+		t.Fatal("empty or out-of-day boundary accepted")
 	}
 }

@@ -576,7 +576,7 @@ function revealInspectorDate({fraction=null,date=inspectorDate}={}){if(mode==='t
 
 async function setPage(next,prepare){timeReview?.hideTip();if(automationUI&&!await automationUI.flush())return;if(!await leaveInspector()||!await leaveDirtyNote())return;finishCalendarGesture(true);prepare?.();if(next!=='review'){batch=false;selected.clear();anchor=null}page=next;['review','projects','settings','auto'].forEach(name=>{$('#page-'+name).hidden=name!==page});
 $$('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));if(page==='projects')renderProjects();if(page==='settings')renderSettings();if(page==='review'){renderReview(true);if(isDesktopHost())revealInspectorDate()}await automationUI?.pageChanged(page);rememberView();return true}
-function loadRecordForm(){const p=$('#record-project').value,date=$('#record-date').value,e=otherEntry(state,p,date);$('#record-kind').value=e?.kind||'none';$('#record-hours').value=e?.kind==='none'||!e?'':e.hours;$('#record-note').value=e?.note||'';refreshMarkdownEditors($('#record-dialog'),{reset:true});syncDuration('record');recordSaveStatus(e?'已保存':'自动保存');renderProjectPicker('record',date);$('#delete-record').hidden=!state.entries.some(x=>x.projectId===p&&x.date===date);$('#delete-record').textContent=appliedHours(state,p,date)?'清除其他已记与备注':'删除当日记录';const others=state.entries.filter(e=>e.date===date&&e.projectId!==p);$('#day-other-projects').innerHTML=(others.length?'<span class=other-projects-label>当天其他项目 · 点击切换编辑</span>':'')+others.map(e=>`<button type="button" data-day-project="${e.projectId}">${esc(projectLabel(project(e.projectId)))} · ${esc(entryLabel(e))}</button>`).join('');$$('#day-other-projects [data-day-project]').forEach(b=>b.onclick=()=>switchRecordProject(b.dataset.dayProject));lastRecordProject=p;lastRecordDate=date;recordDirty=false}
+function loadRecordForm(){reportForegroundProject();const p=$('#record-project').value,date=$('#record-date').value,e=otherEntry(state,p,date);$('#record-kind').value=e?.kind||'none';$('#record-hours').value=e?.kind==='none'||!e?'':e.hours;$('#record-note').value=e?.note||'';refreshMarkdownEditors($('#record-dialog'),{reset:true});syncDuration('record');recordSaveStatus(e?'已保存':'自动保存');renderProjectPicker('record',date);$('#delete-record').hidden=!state.entries.some(x=>x.projectId===p&&x.date===date);$('#delete-record').textContent=appliedHours(state,p,date)?'清除其他已记与备注':'删除当日记录';const others=state.entries.filter(e=>e.date===date&&e.projectId!==p);$('#day-other-projects').innerHTML=(others.length?'<span class=other-projects-label>当天其他项目 · 点击切换编辑</span>':'')+others.map(e=>`<button type="button" data-day-project="${e.projectId}">${esc(projectLabel(project(e.projectId)))} · ${esc(entryLabel(e))}</button>`).join('');$$('#day-other-projects [data-day-project]').forEach(b=>b.onclick=()=>switchRecordProject(b.dataset.dayProject));lastRecordProject=p;lastRecordDate=date;recordDirty=false}
 async function switchRecordProject(id){if(!await flushDrafts())return;$('#record-project').value=id;loadRecordForm()}
 async function openRecord(date=today,id=null){if(!await leaveInspector()||!await leaveDirtyNote())return;if(!state.projects.length){toast('先新建一个项目，再记录投入。');await setPage('projects');openProject();return}$('#record-project').innerHTML=projectOptions();$('#record-project').value=id||(filterIds.size===1?[...filterIds][0]:currentProject)||state.projects[0].id;$('#record-date').value=date;loadRecordForm();$('#record-dialog').showModal();syncDuration('record')}
 function openProject(p=null){$('#project-id').value=p?.id||'';$('#project-name').value=p?.name||'';$('#project-group').value=projectGroup(p);mountGroupInput($('#project-group'),projectGroups(state.projects,state.settings.projectGroups||[]).filter(Boolean));$('#project-color').value=p?.color||'#87AB97';$('#project-dialog-title').textContent=p?'编辑项目':'新建项目';renderPalette();$('#project-dialog').showModal()}
@@ -896,7 +896,30 @@ const navigation=createNavigation(locationSnapshot,scrollTargets,async saved=>{
  saved.scroll.forEach((pos,i)=>{if(pos)$(scrollTargets[i])?.scrollTo({left:pos[0],top:pos[1],behavior:'instant'})});
  await frameDone();return true;
 });
-function rememberView(){viewMemory.schedule();navigation.schedule()}
+// Keep the native foreground sampler aligned with visible project changes.
+// An inspector left selected behind the calendar is not an active project.
+let lastForegroundProject=null;
+function reportForegroundProject(){
+ if(!window.journalViewReady||!state)return;
+ const dialogs=$$('dialog[open]');
+ let id='';
+ if(!document.hidden&&document.hasFocus()){
+  if(dialogs.length===1){
+   const fields={'record-dialog':'record-project','deadline-dialog':'deadline-project','project-dialog':'project-id'};
+   const field=fields[dialogs[0].id];
+   if(field)id=document.getElementById(field)?.value;
+  }else if(!dialogs.length){
+   if(page==='projects')id=currentProject;
+   if(page==='review'&&document.activeElement?.closest('#month-inspector .markdown-editor'))id=inspectorProject;
+  }
+ }
+ const value=id&&project(id)?id:'';
+ if(value===lastForegroundProject)return;
+ lastForegroundProject=value;
+ if(window.journalSetProject)window.journalSetProject(value);
+ else window.webkit?.messageHandlers?.journalNative?.postMessage({action:'journalProject',project:value});
+}
+function rememberView(){viewMemory.schedule();navigation.schedule();reportForegroundProject()}
 let outlineCache;
 const closeIndex=setupOutlineIndex({
  read(){
@@ -1215,6 +1238,14 @@ if(state){
 window.journalFlush=async()=>{if(!state)return true;const ok=window.journalQuitting||await flushDeadlineDraft()&&await flushDrafts()&&await automationUI.flush()&&await fetch('/api/auto/flush',{method:'POST'}).then(r=>r.ok);const viewSaved=await viewMemory.flush();if(!viewSaved){toast('界面偏好尚未保存，请重试关闭',true);return false}return ok};
 window.journalOpenTimelineDate=async (date,range=null)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return false;await setPage('auto');if(page!=='auto')return false;if(range&&(!Number.isInteger(range.start)||!Number.isInteger(range.end)||range.start<0||range.end>1440||range.start>=range.end))return false;return (await automationUI.openDate(date,range?{range}:{}))!==false};
 window.journalViewReady=true;document.documentElement.classList.remove('app-starting');
+if(window.journalSetProject||window.webkit?.messageHandlers?.journalNative){
+ const dialogs=new MutationObserver(reportForegroundProject);
+ for(const dialog of $$('dialog'))dialogs.observe(dialog,{attributes:true,attributeFilter:['open']});
+ for(const event of ['focus','blur','focusin','focusout','visibilitychange','change']){
+  window.addEventListener(event,()=>queueMicrotask(reportForegroundProject),true);
+ }
+ reportForegroundProject();
+}
 if(window.journalMacHost)window.webkit?.messageHandlers?.journalNative?.postMessage({action:'startupReady',page:document.querySelector('main>section:not([hidden])')?.id||'',pageMs:performance.now()});await notifyWindowsLaunchPainted();await finishWindowsLaunch();
 
 

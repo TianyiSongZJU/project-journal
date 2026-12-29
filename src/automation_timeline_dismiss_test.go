@@ -44,7 +44,7 @@ func TestTimelineDismissalPreservesAccountingAndPersists(t *testing.T) {
 	}
 }
 func TestTimelineDismissalValidation(t *testing.T) {
-	for _, r := range []TimelineDismissal{{Start: 1, End: 15}, {Start: 0, End: 0}, {Start: 0, End: 1441}, {Start: -15, End: 15}} {
+	for _, r := range []TimelineDismissal{{Start: 16, End: 15}, {Start: 0, End: 0}, {Start: 0, End: 1441}, {Start: -15, End: 15}} {
 		if validateTimelineDismissals([]TimelineDismissal{r}) == nil {
 			t.Fatal("invalid range accepted", r)
 		}

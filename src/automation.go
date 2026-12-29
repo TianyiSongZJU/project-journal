@@ -25,6 +25,7 @@ type AutoBinding struct {
 	AddedAt      string `json:"addedAt,omitempty"`
 }
 type AutoConfig struct {
+	DisplayGapMinutes        *int                `json:"displayGapMinutes,omitempty"`
 	SuggestionRules          map[string]bool     `json:"suggestionRules,omitempty"`
 	FileTypesDefaultsVersion int                 `json:"fileTypesDefaultsVersion,omitempty"`
 	ProjectExtensions        map[string][]string `json:"projectExtensions,omitempty"`
@@ -46,22 +47,26 @@ type AutoFileTouch struct {
 	Bulk  bool   `json:"bulk,omitempty"`
 }
 type AutoEvidence struct {
-	Attribution  map[string]int64 `json:"attribution,omitempty"`
-	BucketStart  int64            `json:"bucketStart,omitempty"`
-	Touches      []AutoFileTouch  `json:"touches,omitempty"`
-	ID           string           `json:"id"`
-	Date         string           `json:"date"`
-	ProjectID    string           `json:"projectId"`
-	Kind         string           `json:"kind"`
-	Name         string           `json:"name"`
-	Path         string           `json:"path,omitempty"`
-	RelativePath string           `json:"relativePath,omitempty"`
-	Spans        []AutoSpan       `json:"spans,omitempty"`
-	App          string           `json:"app,omitempty"`
-	Stamp        string           `json:"stamp"`
-	At           string           `json:"at"`
-	Seconds      int64            `json:"seconds,omitempty"`
-	Source       string           `json:"source"`
+	BoundaryMask  uint16           `json:"boundaryMask,omitempty"`
+	MinuteSeconds []int64          `json:"minuteSeconds,omitempty"`
+	IdleMask      uint16           `json:"idleMask,omitempty"`
+	CellSeconds   []int64          `json:"cellSeconds,omitempty"`
+	Attribution   map[string]int64 `json:"attribution,omitempty"`
+	BucketStart   int64            `json:"bucketStart,omitempty"`
+	Touches       []AutoFileTouch  `json:"touches,omitempty"`
+	ID            string           `json:"id"`
+	Date          string           `json:"date"`
+	ProjectID     string           `json:"projectId"`
+	Kind          string           `json:"kind"`
+	Name          string           `json:"name"`
+	Path          string           `json:"path,omitempty"`
+	RelativePath  string           `json:"relativePath,omitempty"`
+	Spans         []AutoSpan       `json:"spans,omitempty"`
+	App           string           `json:"app,omitempty"`
+	Stamp         string           `json:"stamp"`
+	At            string           `json:"at"`
+	Seconds       int64            `json:"seconds,omitempty"`
+	Source        string           `json:"source"`
 }
 type AutoMark struct {
 	CountedSpans   []AutoSpan `json:"countedSpans,omitempty"`
@@ -87,6 +92,11 @@ type AutoEdit struct {
 	At               string  `json:"at"`
 }
 type AutoAppUsage struct {
+	// Optional per-cell seconds keep Slots compatible with older devices.
+	Idle        map[int64]uint16           `json:"idle,omitempty"`
+	Boundaries  map[int64]uint16           `json:"boundaries,omitempty"`
+	Matches     map[int64][3]visionClue    `json:"matches,omitempty"`
+	Parts       map[int64][]byte           `json:"parts,omitempty"`
 	Pending     []AutoActivityPending      `json:"pending,omitempty"`
 	Attribution map[int64]map[string]int64 `json:"attribution,omitempty"`
 	Date        string                     `json:"date"`
@@ -135,13 +145,14 @@ type AutoDraft struct {
 	Existing     *Entry         `json:"existing,omitempty"`
 }
 type AutoActivity struct {
-	At          string  `json:"at"`
-	App         string  `json:"app"`
-	Title       string  `json:"title"`
-	Document    string  `json:"document"`
-	IdleSeconds float64 `json:"idleSeconds"`
-	Paused      bool    `json:"paused"`
-	TitleAccess bool    `json:"titleAccess"`
+	JournalProject string  `json:"journalProject,omitempty"`
+	At             string  `json:"at"`
+	App            string  `json:"app"`
+	Title          string  `json:"title"`
+	Document       string  `json:"document"`
+	IdleSeconds    float64 `json:"idleSeconds"`
+	Paused         bool    `json:"paused"`
+	TitleAccess    bool    `json:"titleAccess"`
 }
 type AutoStats struct {
 	FileBatches     int64  `json:"fileBatches"`
@@ -156,23 +167,24 @@ type AutoStats struct {
 	TitleAccess     bool   `json:"titleAccess"`
 }
 type AutoCollector struct {
-	vision       visionManager
-	mu           sync.Mutex
-	store        *Store
-	home         string
-	config       AutoConfig
-	configRev    string
-	logRevisions map[string]string
-	log          AutoLog
-	stats        AutoStats
-	timer        *time.Timer
-	dirty        bool
-	scanCancel   chan struct{}
-	stopMonitor  func()
-	activity     *AutoActivity
-	activityAt   time.Time
-	recentFiles  map[string]int64
-	closed       bool
+	journalProject string
+	vision         visionManager
+	mu             sync.Mutex
+	store          *Store
+	home           string
+	config         AutoConfig
+	configRev      string
+	logRevisions   map[string]string
+	log            AutoLog
+	stats          AutoStats
+	timer          *time.Timer
+	dirty          bool
+	scanCancel     chan struct{}
+	stopMonitor    func()
+	activity       *AutoActivity
+	activityAt     time.Time
+	recentFiles    map[string]int64
+	closed         bool
 }
 
 var currentAuto *AutoCollector
@@ -338,9 +350,14 @@ func matchBinding(path string, c AutoConfig) *AutoBinding {
 func (a *AutoCollector) saveConfig(c AutoConfig, base string) error {
 	c = autoRules(c)
 	for key := range c.SuggestionRules {
-		if key != "document" && key != "filename" && key != "folder" && key != "vision" && key != "files" && key != "gap" && key != "ignoreBulk" {
+		switch key {
+		case "document", "filename", "folder", "vision", "files", "gap", "ignoreBulk", "journal", "majority", "fileBack", "fileOnly", "interpolate", "carry", "batchStrong", "batchMedium", "batchLow", "autoStrong", "shareMatches":
+		default:
 			return errors.New("未知的建议区间规则")
 		}
+	}
+	if c.DisplayGapMinutes != nil && (*c.DisplayGapMinutes < 0 || *c.DisplayGapMinutes > 60) {
+		return errors.New("项目显示合并间隔须在 0–60 分钟之间")
 	}
 	if c.FileGapMinutes < 1 || c.FileGapMinutes > 120 || c.BurstWindowSeconds < 5 || c.BurstWindowSeconds > 300 || c.BurstFiles < 3 || c.BurstFiles > 200 {
 		return errors.New("活动规则超出范围：合段 1–120 分钟，批量窗口 5–300 秒，数量 3–200 个")
@@ -777,11 +794,21 @@ func (a *AutoCollector) ingestActivity(v AutoActivity) {
 	start := a.activityAt
 	a.activity = &v
 	a.activityAt = now
+	if prev != nil && prev.Paused {
+		a.markIdle(start, now)
+	}
+	if prev != nil && idleConfirmed && !lastInput.IsZero() {
+		from := lastInput
+		if prev.IdleSeconds >= float64(c.IdleMinutes*60) && start.After(from) {
+			from = start
+		}
+		a.markIdle(from, now)
+	}
 	if prev == nil || prev.Paused || prev.IdleSeconds >= float64(c.IdleMinutes*60) {
 		return
 	}
 	elapsed := now.Sub(start).Seconds()
-	if elapsed < 1 || elapsed > 150 {
+	if elapsed <= 0 || elapsed > 150 {
 		return
 	}
 	if idleConfirmed {
@@ -796,19 +823,22 @@ func (a *AutoCollector) ingestActivity(v AutoActivity) {
 	if app == "" || app == "Finder" || strings.EqualFold(app, "explorer.exe") {
 		return
 	}
-	// Foreground window titles and document paths are not reliable enough to
-	// identify a project. Attribution comes from background file changes or
-	// the separate, opt-in visual evidence path.
+	// Only the native host can identify the project open in its own window.
+	// Never interpret another application's title or document as a project.
 	var pid, basis string
 	if strings.Contains(app, "项目手记") || strings.EqualFold(app, "ProjectJournal") || strings.EqualFold(app, "ProjectJournal.exe") {
 		app = "项目手记"
+		if prev.JournalProject != "" && len(prev.JournalProject) <= 256 {
+			pid, basis = prev.JournalProject, "journal"
+		}
 	}
 	end := start.Add(time.Duration(elapsed * float64(time.Second)))
 	for start.Before(end) {
 		local := start.In(time.Local)
 		boundary := time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 0, 0, time.Local)
 		bucketStart := start.Unix() / 900 * 900
-		bucketEnd := time.Unix(bucketStart+900, 0)
+		cell := (start.Unix() - bucketStart) / 60
+		bucketEnd := time.Unix(bucketStart+(cell+1)*60, 0)
 		stop := end
 		if bucketEnd.Before(stop) {
 			stop = bucketEnd
@@ -817,8 +847,13 @@ func (a *AutoCollector) ingestActivity(v AutoActivity) {
 			stop = boundary
 		}
 		date := local.Format("2006-01-02")
-		// Keep one app total per quarter-hour, instead of every window switch/span.
-		// Project matching above still uses the current title, but titles are not archived.
+		// Difference whole-second boundaries so frequent switches and the
+		// extra cell boundaries cannot discard a fraction on every sample.
+		delta := stop.Unix() - start.Unix()
+		if delta <= 0 {
+			start = stop
+			continue
+		}
 		if a.log.AppUsage == nil {
 			a.log.AppUsage = map[string]AutoAppUsage{}
 		}
@@ -829,11 +864,36 @@ func (a *AutoCollector) ingestActivity(v AutoActivity) {
 			item.Slots = map[int64]int64{}
 		}
 		before := item.Slots[bucketStart]
-		item.Slots[bucketStart] += int64(stop.Sub(start).Seconds())
-		if item.Slots[bucketStart] > 900 {
-			item.Slots[bucketStart] = 900
+		parts, ok := item.Parts[bucketStart]
+		// Never redistribute pre-upgrade seconds into invented minutes.
+		detailed := before == 0 || ok && validMinutes(parts, before)
+		credited := min(delta, 900-before)
+		if detailed {
+			if item.Parts == nil {
+				item.Parts = map[int64][]byte{}
+			}
+			if before == 0 {
+				parts = make([]byte, 15)
+			}
+			credited = min(credited, 60-int64(parts[cell]))
+			if credited <= 0 {
+				start = stop
+				continue
+			}
+			parts[cell] += byte(credited)
+			item.Parts[bucketStart] = parts
 		}
-		credited := max(int64(0), item.Slots[bucketStart]-before)
+		if credited <= 0 {
+			start = stop
+			continue
+		}
+		item.Slots[bucketStart] = before + credited
+		if stop.Equal(end) && (prev.App != v.App || prev.Title != v.Title || prev.Paused != v.Paused || prev.JournalProject != v.JournalProject) {
+			if item.Boundaries == nil {
+				item.Boundaries = map[int64]uint16{}
+			}
+			item.Boundaries[bucketStart] |= 1 << cell
+		}
 		attributed := int64(0)
 		if pid != "" && basis != "" {
 			if item.Attribution == nil {
@@ -842,12 +902,8 @@ func (a *AutoCollector) ingestActivity(v AutoActivity) {
 			if item.Attribution[bucketStart] == nil {
 				item.Attribution[bucketStart] = map[string]int64{}
 			}
-			beforeBasis := item.Attribution[bucketStart][basis]
-			item.Attribution[bucketStart][basis] += int64(stop.Sub(start).Seconds())
-			if item.Attribution[bucketStart][basis] > 900 {
-				item.Attribution[bucketStart][basis] = 900
-			}
-			attributed = max(int64(0), item.Attribution[bucketStart][basis]-beforeBasis)
+			item.Attribution[bucketStart][basis] += credited
+			attributed = credited
 		}
 		if !idleConfirmed && stop.After(lastInput) && (credited > 0 || attributed > 0) {
 			item.Pending = append(item.Pending, AutoActivityPending{Bucket: bucketStart, Start: start.UnixNano(), End: stop.UnixNano(), Seconds: credited, Basis: basis, AttributedSeconds: attributed})
@@ -1225,7 +1281,15 @@ func expandAutoUsage(log AutoLog) AutoLog {
 				continue
 			}
 			id := log.DeviceID + "/" + usage.Date + "/app-summary-" + shortHash(fmt.Sprint(bucket)+"/"+usage.ProjectID+"/"+usage.App)
-			log.Evidence[id] = AutoEvidence{ID: id, Date: usage.Date, ProjectID: usage.ProjectID, Kind: "activity", Name: usage.App, App: usage.App, BucketStart: bucket, Seconds: seconds, Stamp: fmt.Sprint(seconds), At: time.Unix(bucket, 0).UTC().Format(time.RFC3339Nano), Source: "前台应用占比", Attribution: usage.Attribution[bucket]}
+			var minutes, cells []int64
+			if parts := usage.Parts[bucket]; validMinutes(parts, seconds) {
+				minutes, cells = make([]int64, 15), make([]int64, 3)
+				for i, v := range parts {
+					minutes[i] = int64(v)
+					cells[i/5] += int64(v)
+				}
+			}
+			log.Evidence[id] = AutoEvidence{BoundaryMask: usage.Boundaries[bucket], MinuteSeconds: minutes, CellSeconds: cells, ID: id, Date: usage.Date, ProjectID: usage.ProjectID, Kind: "activity", Name: usage.App, App: usage.App, BucketStart: bucket, Seconds: seconds, Stamp: fmt.Sprint(seconds), At: time.Unix(bucket, 0).UTC().Format(time.RFC3339Nano), Source: "前台应用占比", Attribution: usage.Attribution[bucket]}
 		}
 	}
 	return log

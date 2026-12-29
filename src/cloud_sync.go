@@ -43,27 +43,26 @@ type cloudSync struct {
 
 var errCloudFineTimelineBlocked = errors.New("其他设备仍使用旧版同步格式，请先更新所有设备后再同步细粒度时间线")
 
-// hasFineTimeline reports data that an older client may reject because its
-// timeline checks only accept 15-minute boundaries. Recognition minute
-// details are deliberately excluded because they never enter State or the
-// cloud book.
-func hasFineTimeline(st State) bool {
+// The format gate protects saved boundaries. Optional activity summaries
+// do not change the timeline validation rules of older readers.
+func hasFineTimeline(st State) bool { return needsTimelineStep(st, 15) }
+func needsTimelineStep(st State, step int) bool {
 	for _, day := range st.TimelineDays {
-		if max(len(day.Blocks), len(day.Applied)) > 96 {
+		if max(len(day.Blocks), len(day.Applied)) > 1440/step {
 			return true
 		}
 		for _, b := range day.Blocks {
-			if b.Start%15 != 0 || b.End%15 != 0 {
+			if b.Start%step != 0 || b.End%step != 0 {
 				return true
 			}
 		}
 		for _, b := range day.Applied {
-			if b.Start%15 != 0 || b.End%15 != 0 {
+			if b.Start%step != 0 || b.End%step != 0 {
 				return true
 			}
 		}
 		for _, d := range day.Dismissed {
-			if d.Start%15 != 0 || d.End%15 != 0 {
+			if d.Start%step != 0 || d.End%step != 0 {
 				return true
 			}
 		}
@@ -75,14 +74,18 @@ func requireFineTimelinePeers(st State, heads [2]cloudHead, localSlot int) error
 	if !hasFineTimeline(st) {
 		return nil
 	}
+	required := cloudFormatFineTimeline
+	if needsTimelineStep(st, 5) {
+		required = cloudFormatMinutes
+	}
 	for i, h := range heads {
 		// The local manifest may still be an old-format head from the first
-		// upgraded run. This client can rewrite its own head as Format 2 in
+		// upgraded run. This client can rewrite its own head at the new format in
 		// the same publish, so only the peer head is a blocker.
 		if i == localSlot {
 			continue
 		}
-		if h.Seq != 0 && h.Format < cloudFormatFineTimeline {
+		if h.Seq != 0 && h.Format < required {
 			return errCloudFineTimelineBlocked
 		}
 	}
@@ -299,11 +302,23 @@ func (c *cloudSync) sync(ctx context.Context, resolve string) error {
 		return e
 	}
 	if e = requireFineTimelinePeers(st, heads, c.slot); e != nil {
+		// Even if both devices already have local minutes, allow the capability
+		// handshake without publishing either incompatible book.
+		old := heads[c.slot]
+		if old.Seq > 0 && old.Format < cloudFormatMinutes {
+			if _, err := d.publish(ctx, c.slot, c.id, old, books[c.slot], time.Now()); err != nil {
+				return err
+			}
+		}
 		return e
 	}
 	st.History = nil
 	if rev == "new" && len(l.Book) > 0 && l.Book["order"].Value != "[]" {
 		return errors.New("本机主数据缺失，已阻止向云端传播删除")
+	}
+	cfg, _ := c.a.configSnapshot()
+	if share, ok := cfg.SuggestionRules["shareMatches"]; !ok || share {
+		attachMinuteMatches(logs, c.id, c.a.localVisionVotes())
 	}
 	now := cloudRecords(st, logs)
 	// Only the collector owning a device may publish changes to its activity.

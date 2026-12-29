@@ -9,12 +9,13 @@ import (
 
 // Dismissals acknowledge individual project suggestions without allocating time or deleting evidence.
 type TimelineDismissalRequest struct {
-	Revision  string `json:"revision"`
-	Date      string `json:"date"`
-	Start     int    `json:"start"`
-	End       int    `json:"end"`
-	ProjectID string `json:"projectId"`
-	Restore   bool   `json:"restore,omitempty"`
+	Revision  string              `json:"revision"`
+	Date      string              `json:"date"`
+	Start     int                 `json:"start"`
+	End       int                 `json:"end"`
+	ProjectID string              `json:"projectId"`
+	Ranges    []TimelineDismissal `json:"ranges,omitempty"`
+	Restore   bool                `json:"restore,omitempty"`
 }
 
 func validateTimelineDismissals(ranges []TimelineDismissal) error {
@@ -22,8 +23,8 @@ func validateTimelineDismissals(ranges []TimelineDismissal) error {
 		return errors.New("一天忽略的建议过多")
 	}
 	for _, r := range ranges {
-		if r.Start < 0 || r.End > 1440 || r.End <= r.Start || r.Start%5 != 0 || r.End%5 != 0 || len(r.ProjectID) > 100 {
-			return errors.New("建议时段需按 5 分钟对齐")
+		if r.Start < 0 || r.End > 1440 || r.End <= r.Start || len(r.ProjectID) > 100 {
+			return errors.New("建议时段起止无效")
 		}
 	}
 	return nil
@@ -33,7 +34,11 @@ func (a *AutoCollector) saveTimelineDismissal(req TimelineDismissalRequest) (Sta
 	if !validDate(req.Date) {
 		return State{}, "", errors.New("日期无效")
 	}
-	if err := validateTimelineDismissals([]TimelineDismissal{target}); err != nil {
+	ranges := req.Ranges
+	if len(ranges) == 0 {
+		ranges = []TimelineDismissal{target}
+	}
+	if err := validateTimelineDismissals(ranges); err != nil {
 		return State{}, "", err
 	}
 	a.store.mu.Lock()
@@ -49,19 +54,20 @@ func (a *AutoCollector) saveTimelineDismissal(req TimelineDismissalRequest) (Sta
 		st.TimelineDays = map[string]TimelineDay{}
 	}
 	day := st.TimelineDays[req.Date]
-	next := []TimelineDismissal{}
-	found := false
+	set := make(map[TimelineDismissal]bool)
 	for _, r := range day.Dismissed {
-		if r == target {
-			found = true
-			if req.Restore {
-				continue
-			}
-		}
-		next = append(next, r)
+		set[r] = true
 	}
-	if !req.Restore && !found {
-		next = append(next, target)
+	for _, r := range ranges {
+		if req.Restore {
+			delete(set, r)
+		} else {
+			set[r] = true
+		}
+	}
+	next := make([]TimelineDismissal, 0, len(set))
+	for r := range set {
+		next = append(next, r)
 	}
 	if err := validateTimelineDismissals(next); err != nil {
 		return State{}, "", err
@@ -90,7 +96,7 @@ func (a *AutoCollector) handleTimelineDismissal(w http.ResponseWriter, r *http.R
 		return
 	}
 	var req TimelineDismissalRequest
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<19))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&req); err != nil {
 		autoFail(w, errors.New("建议时段格式无效"), 400)

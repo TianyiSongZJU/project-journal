@@ -16,7 +16,8 @@ export function visionQuarters(activities,range){
   if(a.start<range.start||a.start>=range.end||a.seconds<=0)continue;
   const parts=a.visionClues||[];
   const legacy=!parts.some(p=>p?.count)&&a.projectId&&a.basis?.vision>0;
-  if(!legacy&&!parts.some(p=>p?.count))continue;
+  const journal=a.projectId&&a.basis?.journal>0&&a.cellSeconds;
+  if(!journal&&!legacy&&!parts.some(p=>p?.count))continue;
   const start=a.start;
   let q=quarters.get(start);
   if(!q){
@@ -38,7 +39,9 @@ export function visionQuarters(activities,range){
    else q.coarse=true;
    q.ticks.add(at+step/2);
   }
-  if(legacy)add(a.projectId,0,0,15);
+  if(journal&&a.minuteSeconds)a.minuteSeconds.forEach((n,i)=>{if(n)add(a.projectId,i,0,1)});
+  else if(journal)journal.forEach((n,i)=>{if(n)add(a.projectId,i*5,0,5)});
+  else if(legacy)add(a.projectId,0,0,15);
   for(const [i,part] of parts.slice(0,3).entries()){
    if(!part?.count)continue;
    const samples=part.minutes||[];
@@ -113,9 +116,9 @@ export function visionRail(activities,range,scale,{esc,fmt,project,color,appColo
   const step=scale>=5?1:scale>=1.4?5:15;
   const points=[...new Set(q.ticks.map(at=>Math.floor(at/step)*step+step/2))];
   const ticks=points.map(at=>`<i data-y="${(q.start-range.start+at)*scale}" style="top:${at/15*100}%"></i>`).join('');
-  return `<button type="button" class="dt-match-tick" style="top:${(q.start-range.start)*scale}px;height:${15*scale}px" aria-label="${time} 窗口识别，${esc(q.rows.map(r=>name(r.id)).join('、'))}">${ticks}</button>`;
+  return `<button type="button" class="dt-match-tick" style="top:${(q.start-range.start)*scale}px;height:${15*scale}px" aria-label="${time} 项目线索，${esc(q.rows.map(r=>name(r.id)).join('、'))}">${ticks}</button>`;
  });
- return `<div class="dt-match-rail" data-scale="${scale}" role="group" aria-label="窗口识别时间刻度">${buttons.join('')}<div class="dt-match-panel dt-match-tip" hidden aria-label="窗口识别线索">${runs}</div></div>`;
+ return `<div class="dt-match-rail" data-scale="${scale}" role="group" aria-label="项目线索时间刻度">${buttons.join('')}<div class="dt-match-panel dt-match-tip" hidden aria-label="窗口识别与手记线索">${runs}</div></div>`;
 }
 
 // Captions can cover a neighbouring line, but never another caption. Keep

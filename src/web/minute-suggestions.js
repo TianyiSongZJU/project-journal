@@ -1,0 +1,216 @@
+// A measurement is an app's seconds in a minute. A match identifies a project,
+// never a duration. Keep the original quarter totals for pre-upgrade records.
+export function measuredActivity(a){
+ const xs=a.minuteSeconds;
+ return a.start%15===0&&a.end===a.start+15&&Array.isArray(xs)&&xs.length===15&&
+  xs.every(n=>Number.isInteger(n)&&n>=0&&n<=60)&&xs.reduce((s,n)=>s+n,0)===a.seconds;
+}
+export function bulkEligible(s,rules={}){
+ if(!s.projectId||s.confidence==='conflict')return false;
+ if(s.confidence==='low')return rules.batchLow===true;
+ return s.confidence==='strong'?rules.batchStrong!==false:rules.batchMedium!==false;
+}
+
+const minuteDevice=x=>x.deviceId||x.device||'local';
+const minuteRank={strong:3,medium:2,low:1};
+function minuteVotes(a,i){
+ const p=a.visionClues?.[Math.floor(i/5)];
+ if(!p?.count)return [];
+ // Older matches without offsets cannot be located more accurately.
+ return (p.minutes||[]).filter(m=>m.at===i%5&&m.count>0&&m.project);
+}
+
+function appClaims(track,rules,known,label){
+ const claims=new Map();
+ for(const [t,x] of track){
+  if(x.direct){claims.set(t,{id:x.direct,confidence:'strong',reason:'项目手记前台打开该项目'});continue}
+  if(!x.votes.length)continue;
+  const counts=new Map();
+  for(const m of x.votes)counts.set(m.project,(counts.get(m.project)||0)+m.count);
+  const ranked=[...counts].sort((a,b)=>b[1]-a[1]),[id,n]=ranked[0],mixed=ranked.length>1;
+  const winner=known.has(id)&&(!mixed||rules.majority!==false&&n>ranked[1][1]);
+  const sources=ranked.map(([pid,v])=>(known.has(pid)?label(pid):'已移除项目')+' '+v+' 次').join('、');
+  const confidence=Math.min(...x.votes.map(m=>m.confidence||0));
+  const reason=x.app+' · '+sources+(confidence?' · 置信度 ≥ '+confidence+'%':'');
+  claims.set(t,{id:winner?id:'',mixed,ids:ranked.map(([pid])=>pid).filter(pid=>known.has(pid)),confidence:'medium',
+   reason:reason+(mixed?(winner?'，取命中最多的项目':'，归属待定'):'')});
+ }
+ // Interpolation is bounded by two actual observations in one unbroken app run.
+ let prev;
+ for(const t of [...claims.keys()].sort((a,b)=>a-b)){
+  const x=claims.get(t);
+  if(prev&&prev.x.id&&prev.x.id===x.id&&!prev.x.mixed&&!x.mixed&&t-prev.t<=5){
+   let continuous=true;
+   for(let k=prev.t;k<=t;k++)if(!track.has(k)||track.get(k).boundary)continuous=false;
+   if(continuous){
+    prev.x.confidence=x.confidence='strong';
+    if(rules.interpolate!==false)for(let k=prev.t+1;k<t;k++)
+     claims.set(k,{id:x.id,confidence:'medium',reason:'同一应用连续活跃，前后识别到同一项目'});
+   }
+  }
+  prev={t,x};
+ }
+ return claims;
+}
+
+// Return file hints separately. Never let a save become its own corroboration.
+function fileHints(files,gap,rules,known,blocked,nowEnd){
+ const hints=new Map(),byProject=new Map();
+ if(rules.files===false)return hints;
+ for(const f of files){
+  if(f.legacy||f.bulk&&rules.ignoreBulk!==false||!known.has(f.projectId)||!(f.at>=0&&f.at<nowEnd))continue;
+  if(!byProject.has(f.projectId))byProject.set(f.projectId,new Set());
+  byProject.get(f.projectId).add(Math.floor(f.at));
+ }
+ for(const [id,set] of byProject){
+  const times=[...set].sort((a,b)=>a-b);
+  for(const [i,at] of times.entries()){
+   if(blocked.has(at))continue;
+   const last=times[i-1],repeated=at-last>=3&&at-last<=gap;
+   const from=rules.fileBack===false?at:repeated?last:Math.max(0,at-Math.min(4,gap));
+   for(let t=at;t>=from&&!blocked.has(t);t--){
+    if(!hints.has(t))hints.set(t,new Map());
+    hints.get(t).set(id,{at,repeated});
+   }
+  }
+ }
+ return hints;
+}
+
+export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],known,rules,label,gapMinutes,nowEnd,allowFileOnly,details,coarse}){
+ const devices=new Map(),quarters=new Set(),seen=new Set(),legacy=new Set();
+ const device=x=>{
+  const id=minuteDevice(x);
+  if(!devices.has(id))devices.set(id,{id,name:x.device||'本机',tracks:new Map(),blocked:new Set(),files:[],active:new Map()});
+  return devices.get(id);
+ };
+ for(const a of activities){
+  if(!measuredActivity(a)){for(let t=Math.floor(a.start/15)*15;t<a.end&&t<1440;t+=15)legacy.add(t);continue}
+  if(a.id&&seen.has(a.id))continue;
+  if(a.id)seen.add(a.id);
+  const d=device(a);
+  quarters.add(a.start);
+  const journal=a.basis?.journal===a.seconds&&a.projectId;
+  const direct=journal&&rules.journal!==false&&known.has(a.projectId)?a.projectId:'';
+  const key=JSON.stringify([a.app,a.projectId||'']);
+  if(!d.tracks.has(key))d.tracks.set(key,new Map());
+  const track=d.tracks.get(key);
+  a.minuteSeconds.forEach((seconds,i)=>{
+   const t=a.start+i;
+   if(!seconds||t>=nowEnd)return;
+   d.active.set(t,Math.min(60,(d.active.get(t)||0)+seconds));
+   if((journal||a.app==='项目手记')&&!direct)return;
+   track.set(t,{app:a.app,seconds,direct,boundary:!!(a.boundaryMask&(1<<i)),votes:rules.vision===false?[]:minuteVotes(a,i)});
+  });
+ }
+ const idleAnywhere=new Set();
+ for(const a of idle)for(let i=0;i<15;i++)if(a.mask&(1<<i)){
+  device(a).blocked.add(a.start+i);
+  idleAnywhere.add(a.start+i);
+ }
+ for(const f of files)device(f).files.push(f);
+ // Keep the legacy estimator for a partially upgraded quarter.
+ for(const q of legacy)quarters.delete(q);
+ const byMinute=new Map();
+ const reserved=(t,id)=>blocks.some(b=>b.start<=t&&t<b.end)||
+  dismissed.some(b=>b.projectId===id&&b.start<=t&&t<b.end);
+ for(const d of devices.values()){
+  const hints=fileHints(d.files,Math.min(120,gapMinutes),rules,known,d.blocked,nowEnd);
+  const totals=new Map();
+  for(const track of d.tracks.values()){
+   const claims=appClaims(track,rules,known,label);
+   for(const [t,x] of track){
+    const q=Math.floor(t/15)*15;
+    if(!quarters.has(q))continue;
+    const claim=claims.get(t);
+    if(!totals.has(t))totals.set(t,{amounts:new Map(),unknown:0,issues:[]});
+    const row=totals.get(t);
+    if(!claim){row.unknown+=x.seconds;continue}
+    if(!claim.id){row.issues.push(claim);continue}
+    const id=claim.id;
+    const p=row.amounts.get(id)||{seconds:0,reasons:[],confidence:'strong'};
+    p.seconds+=x.seconds;
+    p.reasons.push(claim.reason);
+    if(claim.mixed)p.mixed=true;
+    if(claim.confidence==='medium')p.confidence='medium';
+    row.amounts.set(id,p);
+   }
+  }
+  for(const [t,h] of hints){
+   const q=Math.floor(t/15)*15;
+   if(h.size!==1||legacy.has(q)||d.blocked.has(t))continue;
+   const [[id,{at,repeated}]]=h;
+   if(legacy.has(Math.floor(at/15)*15))continue;
+   const row=totals.get(t);
+   if(row?.issues.length)continue;
+   if(d.active.has(t)&&!row)continue;
+   if(!row&&(!allowFileOnly||rules.fileOnly===false||quarters.has(q)||idleAnywhere.has(t)))continue;
+   // Never cross an unrelated direct claim or a known gap when looking back.
+   let stop=false,match=false;
+   for(let k=t;k<=at;k++){
+    const other=totals.get(k);
+    const bucket=Math.floor(k/15)*15;
+    if(d.blocked.has(k)||legacy.has(bucket)||other?.issues.length||
+       other?.amounts.size&&(!other.amounts.has(id)||other.amounts.size>1)||
+       !d.active.has(k)&&(quarters.has(bucket)||idleAnywhere.has(k))){stop=true;break}
+    const same=other?.amounts.get(id);
+    if(same&&!same.fromFile&&!same.mixed)match=true;
+   }
+   if(stop)continue;
+   const direct=row?.amounts.get(id);
+   if(direct){
+    if(!direct.mixed){
+     direct.reasons.push('同一设备该项目的文件修改与项目线索一致');
+     direct.confidence='strong';
+    }
+    continue;
+   }
+   const seconds=row?row.unknown:60;
+   if(!seconds)continue;
+   const reasons=[(repeated?'连续保存':'文件修改')+(match&&row?'，同一段前台另有该项目识别支持':row?'，未找到独立的项目佐证':'，缺少前台记录，仅估算')];
+   totals.set(t,{amounts:new Map([[id,{seconds,reasons,confidence:match&&row?'medium':'low',estimated:!row,fromFile:true}]]),issues:[]});
+  }
+  for(const [t,row] of totals){
+   if(!row.amounts.size&&!row.issues.length)continue;
+   if(!byMinute.has(t))byMinute.set(t,[]);
+   byMinute.get(t).push({...row,d});
+  }
+ }
+ const result=[],carry=new Map();
+ for(const [t,all] of [...byMinute].sort((a,b)=>a[0]-b[0])){
+  const rows=all.some(x=>!x.amounts.values().next().value?.estimated)?all.filter(x=>!x.amounts.values().next().value?.estimated):all;
+  const ids=new Set(rows.flatMap(r=>[...r.amounts.keys(),...r.issues.flatMap(x=>x.ids)]));
+  const ranked=rows.flatMap(r=>[...r.amounts].map(([id,p])=>({...p,id,d:r.d}))).sort((a,b)=>b.seconds-a.seconds||minuteRank[b.confidence]-minuteRank[a.confidence]);
+  const p=ranked[0];
+  if(!p||ids.size>1&&(rows.length>1||ranked[1]?.seconds===p.seconds||rules.majority===false)){
+   const reasons=[...rows.flatMap(r=>r.issues.map(x=>x.reason)),rows.length>1?'设备间归属不同':'项目线索并列，请核对'];
+   if(ids.size&&details)details.set(t,{minute:true,ids:[...ids],winner:'',mixed:true,reasons});
+   continue;
+  }
+  if(ids.size>1){
+   p.confidence='medium';
+   p.reasons.push('同一分钟多个项目，按活跃秒数最多的项目建议');
+  }
+  const key=JSON.stringify([p.d.id,p.id,p.estimated||false,p.confidence==='low']);
+  const prior=carry.get(key);
+  const usable=rules.carry!==false&&prior&&t-prior.t<=15?prior.remainder:0;
+  const seconds=Math.min(60,p.seconds)+usable;
+  // An already covered minute consumes its credit. Do not lend its
+  // incomplete foreground seconds to another suggestion.
+  if(reserved(t,p.id)&&seconds<60)carry.delete(key);
+  else if(p.seconds<60)carry.set(key,{t,remainder:seconds%60,confidence:
+   seconds<60&&usable&&prior.confidence==='medium'?'medium':p.confidence});
+  if(seconds<60)continue;
+  if(p.seconds<60){
+   if(prior.confidence==='medium')p.confidence='medium';
+   p.reasons.push('累计同项目的活跃余秒满一分钟');
+  }
+  const reasons=[...new Set(p.reasons)];
+  const last=result.at(-1);
+  if(last&&last.end===t&&last.projectId===p.id&&last.confidence===p.confidence&&last.devices[0]===p.d.name&&last.estimated===p.estimated&&t%15!==0){
+   last.end++;last.observedMinutes++;
+   last.reasons=[...new Set([...last.reasons,...reasons])];
+  }else result.push({start:t,end:t+1,projectId:p.id,confidence:p.confidence,reasons,devices:[p.d.name],observedMinutes:1,estimated:p.estimated,minute:true});
+ }
+ return [...coarse.filter(s=>!quarters.has(Math.floor(s.start/15)*15)),...result].sort((a,b)=>a.start-b.start);
+}

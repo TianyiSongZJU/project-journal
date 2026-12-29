@@ -48,12 +48,20 @@ func (a *AutoCollector) reconcileActivityIdleLocked(lastInput time.Time, confirm
 			}
 			preserved := int64(0)
 			if lastInput.After(time.Unix(0, part.Start)) {
-				preserved = int64(lastInput.Sub(time.Unix(0, part.Start)) / time.Second)
+				preserved = lastInput.Unix() - time.Unix(0, part.Start).Unix()
 			}
 			remove := part.Seconds - min(part.Seconds, preserved)
 			if remove > 0 {
 				usage.Slots[part.Bucket] = max(int64(0), usage.Slots[part.Bucket]-remove)
+				if cells, ok := usage.Parts[part.Bucket]; ok {
+					i := (time.Unix(0, part.Start).Unix() - part.Bucket) / 60
+					if i >= 0 && i < int64(len(cells)) {
+						cells[i] = byte(max(int64(0), int64(cells[i])-remove))
+						usage.Parts[part.Bucket] = cells
+					}
+				}
 				if usage.Slots[part.Bucket] == 0 {
+					delete(usage.Parts, part.Bucket)
 					delete(usage.Slots, part.Bucket)
 				}
 			}

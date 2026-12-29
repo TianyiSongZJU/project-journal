@@ -5,6 +5,27 @@ export function projectDistribution(run){
  const add=(id,seconds)=>{if(seconds>0)totals.set(id,(totals.get(id)||0)+seconds)};
  let hasData=false;
  for(const slot of run.slots){
+  if(slot.measured){
+   let assigned=0;
+   for(let i=0;i<15;i++){
+    const ids=new Set();
+    for(const a of slot.measured){
+     const seconds=a.minuteSeconds[i];
+     if(!seconds)continue;
+     const marks=a.visionClues?.[Math.floor(i/5)]?.minutes||[];
+     const matches=new Set(marks.filter(m=>m.at===i%5).map(m=>m.project));
+     const id=a.basis?.journal?a.projectId:matches.size===1?[...matches][0]:'';
+     if(!id)continue;
+     ids.add(id);
+     const amount=Math.min(seconds,slot.seconds-assigned);
+     add(id,amount);assigned+=amount;
+    }
+    if(ids.size)hasData=true;
+    minutes.push(ids.size===1?[...ids][0]:ids.size?'':null);
+   }
+   add('',slot.seconds-assigned);
+   continue;
+  }
   const cells=Array.from({length:15},()=>new Set());
   const clues=slot.clues||[];
   const mark=(at,id)=>cells[at]?.add(id||'');
@@ -54,5 +75,5 @@ export function distributionHTML(run,{esc,fmt,project,color}){
  const bars=spans.map(s=>`<i style="flex:${s.end-s.start};background:${ink(s.id)}" title="${fmt(s.start)}–${fmt(s.end)} ${esc(label(s.id))}"></i>`).join('');
  const amounts=roundedMinutes(totals);
  const rows=totals.map(([id],i)=>`<div class="dt-evidence-row"><i style="background:${ink(id)}"></i><span>${esc(label(id))}</span><b>${amounts[i]||'&lt;1'} 分钟</b></div>`).join('');
- return `<section class="dt-distribution"><strong>预估项目时间</strong><div class="dt-distribution-track">${bars}</div>${rows}<small>按识别覆盖范围估算，未计入工时</small></section>`;
+ return `<section class="dt-distribution"><strong>预估项目时间</strong><div class="dt-distribution-track">${bars}</div>${rows}<small>仅显示线索对应的前台时间，未计入工时</small></section>`;
 }

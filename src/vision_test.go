@@ -149,9 +149,9 @@ func TestVisionFiveMinuteCluesAreIndependentOfAccounting(t *testing.T) {
 	s.vote(1180, "Excel", "other", 180)
 	parts := visionClues(e, s.Votes)
 	want := []visionClue{
-		{Project: "a", Count: 2, First: 21, Last: 300, Minutes: []visionMinute{{0, "a", 1}, {4, "a", 1}}},
-		{Project: "b", Count: 1, First: 1, Last: 1, Minutes: []visionMinute{{0, "b", 1}}},
-		{Count: 3, Conflict: true, First: 1, Last: 106, Minutes: []visionMinute{{0, "a", 1}, {0, "b", 1}, {1, "a", 1}}},
+		{Project: "a", Count: 2, First: 21, Last: 300, Minutes: []visionMinute{{At: 0, Project: "a", Count: 1}, {At: 4, Project: "a", Count: 1}}},
+		{Project: "b", Count: 1, First: 1, Last: 1, Minutes: []visionMinute{{At: 0, Project: "b", Count: 1}}},
+		{Count: 3, Conflict: true, First: 1, Last: 106, Minutes: []visionMinute{{At: 0, Project: "a", Count: 1}, {At: 0, Project: "b", Count: 1}, {At: 1, Project: "a", Count: 1}}},
 	}
 	if !reflect.DeepEqual(parts, want) {
 		t.Fatal(parts)

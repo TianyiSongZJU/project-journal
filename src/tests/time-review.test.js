@@ -88,3 +88,14 @@ test('a partial overlap cannot hide confirmed projects or add duplicate minutes'
  assert.deepEqual(m.summary[4].parts,[{projectId:'a',minutes:8},{projectId:'!conflict',minutes:2},{projectId:'b',minutes:5}]);
  assert.deepEqual(m.averageSummary[4].parts,m.summary[4].parts);
 });
+test('minute totals include the short project and leave idle gaps out of the trend',()=>{
+ const state=fixture();
+ state.timelineDays[date].applied=[block(540,542),block(544,548,'b'),block(550,555)];
+ const m=buildTimeReview(state,options);
+ assert.equal(m.totalMinutes,11);
+ assert.equal(m.rows[0].cells[4].dominant,'a');
+ for(const summary of [m.summary,m.averageSummary]){
+  assert.deepEqual(summary[4].parts,[{projectId:'a',minutes:7},{projectId:'b',minutes:4}]);
+  assert.equal(summary[4].minutes,11);
+ }
+});

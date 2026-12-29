@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {suggestTimeSlots,availableSuggestions,adoptSuggestion} from '../web/time-suggestions.js';
+import {bulkEligible} from '../web/minute-suggestions.js';
+import {detailQuarters,fiveMinuteBands} from '../web/suggestion-rows.js';
+import {reviewRows} from '../web/minute-review.js';
+const projectIds=['a','b','c'];
+function usage(seconds,extra={}){
+ const minuteSeconds=Array.from({length:15},(_,i)=>seconds[i]||0);
+ return {start:540,end:555,deviceId:'one',app:'Editor',minuteSeconds,seconds:minuteSeconds.reduce((s,n)=>s+n,0),...extra};
+}
+const journal=(id,pattern)=>{const a=usage([...pattern].map(x=>x===id?60:0));return {...a,app:'项目手记',projectId:id,basis:{journal:a.seconds}}};
+const infer=(activities,options={})=>suggestTimeSlots({activities,projectIds,...options});
+const shape=xs=>xs.map(b=>[b.start,b.end,b.projectId]);
+const file=(at,id='a')=>({at,projectId:id,deviceId:'one',name:'file',stamp:String(at)});
+test('minute time survives grouping, display, adoption and partial dismissal',()=>{
+ const xs=infer(projectIds.map(id=>journal(id,'aa--bbbbccaaaaa')));
+ assert.deepEqual(shape(xs),[[540,542,'a'],[544,548,'b'],[548,550,'c'],[550,555,'a']]);
+ const [g]=availableSuggestions(xs,[],{group:true});
+ assert.deepEqual([g.start,g.end,g.projectId,g.otherProjectIds.length,g.observedMinutes],[540,555,'a',2,13]);
+ const bands=fiveMinuteBands(detailQuarters(xs)[0]);
+ assert.deepEqual(bands.map(x=>[x.projectId,x.others]),[['a',1],['b',1],['a',0]]);
+ assert.deepEqual(shape(bands[0].slices),[[540,542,'a'],[544,545,'b']]);
+ const {blocks}=adoptSuggestion([],g);
+ assert.deepEqual(shape(blocks),shape(xs));
+ assert.deepEqual(availableSuggestions(xs,blocks),[]);
+ const part=availableSuggestions(xs,[{start:545,end:546,projectId:'b'}],{dismissed:[{projectId:'b',start:546,end:547}]});
+ assert.deepEqual(shape(part.filter(b=>b.projectId==='b')),[[544,545,'b'],[547,548,'b']]);
+ assert.equal(reviewRows(xs).length,4);
+ assert.deepEqual(infer([journal('a','aaaa')],{rules:{journal:false}}),[]);
+});
+test('unmatched file activity is weak, never overrides a known gap or a direct claim',()=>{
+ const a=usage([60,60,0,60,60]),files=[file(544)];
+ const xs=infer([a],{files});
+ assert.deepEqual(shape(xs),[[543,545,'a']]);
+ assert.equal(xs[0].confidence,'low');
+ assert.equal(bulkEligible(xs[0]),false);
+ assert.equal(bulkEligible(xs[0],{batchLow:true}),true);
+ assert.deepEqual(infer([],{files,allowFileOnly:true,idle:[{start:540,mask:16,deviceId:'one'}]}),[]);
+ assert.deepEqual(infer([],{files,allowFileOnly:true,rules:{fileOnly:false}}),[]);
+ assert.deepEqual(shape(infer([],{files,allowFileOnly:true})),[[540,545,'a']]);
+ assert.deepEqual(infer([a],{files:[{...files[0],bulk:true}]}),[]);
+ assert.deepEqual(shape(infer([journal('b','bbbbb')],{files})),[[540,545,'b']]);
+});
+test('same project vision supports file attribution, app changes stop interpolation',()=>{
+ const clue={count:2,minutes:[{at:0,project:'a',count:1},{at:3,project:'a',count:1}]};
+ const a=usage([60,60,60,60],{visionClues:[clue]});
+ assert.deepEqual(shape(infer([a])),[[540,541,'a'],[541,543,'a'],[543,544,'a']]);
+ assert.deepEqual(shape(infer([{...a,boundaryMask:2}])),[[540,541,'a'],[543,544,'a']]);
+ const match=infer([{...a,boundaryMask:2}],{files:[file(543)]});
+ assert.equal(match.at(-1).confidence,'strong');
+ assert.equal(match.find(x=>x.start===541).confidence,'medium');
+ assert.deepEqual(infer([a],{rules:{vision:false}}),[]);
+});
+test('short seconds accumulate, overlapping devices do not double count, ties stay reviewable',()=>{
+ const a={...usage([40,50]),projectId:'a',basis:{journal:90}};
+ assert.deepEqual(shape(infer([a])),[[541,542,'a']]);
+ assert.deepEqual(infer([a],{rules:{carry:false}}),[]);
+ assert.deepEqual(shape(infer([a,{...a,deviceId:'two'}])),[[541,542,'a']]);
+ const details=new Map();
+ assert.deepEqual(infer([a,{...a,deviceId:'two',projectId:'b'}],{visionDetails:details}),[]);
+ assert.equal(details.size,2);
+ const x=usage([60],{visionClues:[{count:3,minutes:[{at:0,project:'b',count:1},{at:0,project:'a',count:2}]}]});
+ assert.equal(infer([x])[0].confidence,'medium');
+ assert.deepEqual(infer([x],{rules:{majority:false}}),[]);
+});
+test('independent confirmation cannot jump another project, missing time or known idle',()=>{
+ const first=usage([60,0,0],{visionClues:[{count:1,minutes:[{at:0,project:'a',count:1}]}]});
+ const last=usage([0,0,60],{app:'Other'});
+ const files=[file(542)];
+ for(const activities of [[first,last],[first,journal('b','-b'),last]]){
+  const xs=infer(activities,{files});
+  assert.equal(xs[0].confidence,'medium');
+  assert.equal(xs.at(-1).confidence,'low');
+ }
+ const idle=[{start:540,deviceId:'two',mask:4}];
+ assert.deepEqual(infer([],{files,allowFileOnly:true,idle}),[]);
+});
+test('reserved partial minutes do not finance other minutes or upgrade their evidence',()=>{
+ const vision=usage([35,0],{visionClues:[{count:1,minutes:[{at:0,project:'a',count:1}]}]});
+ const direct={...usage([0,35]),projectId:'a',basis:{journal:35}};
+ assert.equal(infer([vision,direct])[0].confidence,'medium');
+ const reserved=[{start:540,end:541,projectId:'a'}];
+ assert.deepEqual(infer([vision,direct],{blocks:reserved}),[]);
+ assert.deepEqual(infer([vision,direct],{dismissed:reserved}),[]);
+});
+test('accepting the first complete minute leaves the same unspent seconds',()=>{
+ const usageRow={...usage([40,50,30]),projectId:'a',basis:{journal:120}};
+ const blocks=[{start:541,end:542,projectId:'a'}];
+ const after=availableSuggestions(infer([usageRow],{blocks}),blocks);
+ assert.deepEqual(shape(after),[[542,543,'a']]);
+});

@@ -228,7 +228,14 @@ func captureWindowsActivity(a *AutoCollector) {
 	user.NewProc("GetLastInputInfo").Call(uintptr(unsafe.Pointer(&last)))
 	tick, _, _ := syscall.NewLazyDLL("kernel32.dll").NewProc("GetTickCount").Call()
 	idle := float64(uint32(tick)-last.Tick) / 1000
-	a.ingestActivity(AutoActivity{At: time.Now().UTC().Format(time.RFC3339Nano), App: app, Title: windows.UTF16ToString(title), IdleSeconds: idle, Paused: hwnd == 0, TitleAccess: true})
+	project := ""
+	if pid == uint32(os.Getpid()) {
+		app = "项目手记"
+		a.mu.Lock()
+		project = a.journalProject
+		a.mu.Unlock()
+	}
+	a.ingestActivity(AutoActivity{JournalProject: project, At: time.Now().UTC().Format(time.RFC3339Nano), App: app, Title: windows.UTF16ToString(title), IdleSeconds: idle, Paused: hwnd == 0, TitleAccess: true})
 }
 
 func watchParent(pid int, stop func()) func() { return func() {} }

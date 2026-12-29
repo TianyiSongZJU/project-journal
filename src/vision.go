@@ -76,9 +76,10 @@ func (s *visionResourceStats) add(day string, f visionFrame, elapsed time.Durati
 
 // Counts per project within an observed minute. Empty minutes mean unknown.
 type visionMinute struct {
-	At      int    `json:"at"`
-	Project string `json:"project"`
-	Count   int    `json:"count"`
+	Confidence int    `json:"confidence,omitempty"`
+	At         int    `json:"at"`
+	Project    string `json:"project"`
+	Count      int    `json:"count"`
 }
 
 // Per-app matches in each five-minute part of a quarter. These are counts,
@@ -448,7 +449,7 @@ func (a *AutoCollector) visionFrame(f visionFrame) {
 					record.Project = pid
 					v.state.Recognized++
 				}
-				v.state.vote(stamp.Unix(), f.Name, pid, c.Interval)
+				v.state.vote(stamp.Unix(), f.Name, pid, c.Interval, result.Confidence)
 			}
 			if c.KeepToday && stamp.After(v.cleared) {
 				record.Width, record.Height, record.Bytes = dim.Width, dim.Height, len(raw)
@@ -466,7 +467,7 @@ func (a *AutoCollector) visionFrame(f visionFrame) {
 func visionSlot(bucket int64, name string) string {
 	return shortHash(time.Unix(bucket, 0).UTC().Format(time.RFC3339) + "/" + strings.ToLower(name))
 }
-func (s *visionState) vote(t int64, name, pid string, interval int) {
+func (s *visionState) vote(t int64, name, pid string, interval int, confidence ...int) {
 	for k, v := range s.Votes {
 		if v.Bucket < t-30*86400 {
 			delete(s.Votes, k)
@@ -502,6 +503,14 @@ func (s *visionState) vote(t int64, name, pid string, interval int) {
 		} else {
 			part.Minutes[i].Count++
 		}
+		if len(confidence) > 0 {
+			if i < 0 {
+				i = len(part.Minutes) - 1
+			}
+			if old := part.Minutes[i].Confidence; old == 0 || confidence[0] < old {
+				part.Minutes[i].Confidence = confidence[0]
+			}
+		}
 		part.Count++
 	}
 	v.Bucket = bucket
@@ -526,7 +535,8 @@ func (a *AutoCollector) localVisionVotes() map[string]visionVote {
 	return m
 }
 
-// Keep fine clues out of AutoEvidence, sync data, review stamps and accounting.
+// Keep fine clues out of AutoEvidence, review stamps and accounting.
+// Optional cross-device summaries are attached separately by attachMinuteMatches.
 func visionClues(e AutoEvidence, votes map[string]visionVote) []visionClue {
 	if e.Kind != "activity" || e.BucketStart <= 0 || e.Seconds <= 0 || e.ProjectID != "" || len(votes) == 0 {
 		return nil

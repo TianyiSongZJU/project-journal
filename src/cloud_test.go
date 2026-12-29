@@ -406,8 +406,8 @@ func TestCloudNestedLayout(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if h.Format != cloudFormatFineTimeline {
-		t.Fatalf("new manifest format = %d, want %d", h.Format, cloudFormatFineTimeline)
+	if h.Format != cloudFormatMinutes {
+		t.Fatalf("new manifest format = %d, want %d", h.Format, cloudFormatMinutes)
 	}
 	snap := layerPath(0, 0, h.Layers[0])
 	if files["manifest/mac.json.bin"] == nil || files[snap] == nil || !strings.HasPrefix(snap, "snapshots/2026/") {

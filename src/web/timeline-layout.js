@@ -56,6 +56,10 @@ export function applicationRuns(activities,start,end){
   const vision=apps.flatMap(a=>a.items.filter(item=>item.projectId&&item.basis?.vision>0)
    .map(item=>({projectId:item.projectId,seconds:Math.min(item.basis.vision,item.seconds??a.seconds)})));
   const quarter=current.slots.at(-1);
+  const measured=apps.flatMap(a=>a.items);
+  if(measured.length&&measured.every(a=>a.minuteSeconds?.length===15)){
+   quarter.measured=measured;
+  }
   if(vision.length)quarter.vision=vision;
   // Five-minute observations are local display detail, never active seconds.
   const clues=apps.flatMap(a=>a.items.flatMap(item=>(item.visionClues||[]).flatMap((clue,i)=>

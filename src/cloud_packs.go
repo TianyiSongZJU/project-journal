@@ -19,6 +19,7 @@ type cloudLayer struct{ Period, Hash string }
 // five-minute timeline boundaries. Older clients ignore unknown JSON fields,
 // so this remains an additive compatibility marker.
 const cloudFormatFineTimeline = 2
+const cloudFormatMinutes = 3
 
 type cloudHead struct {
 	Version  int
@@ -90,15 +91,15 @@ func (d *cloudDAV) publish(ctx context.Context, slot int, id string, h cloudHead
 		if e != nil {
 			return h, e
 		}
-		if maps.Equal(previous, book) {
+		if maps.Equal(previous, book) && h.Format >= cloudFormatMinutes {
 			return h, nil
 		}
 	}
 	next := h
 	next.Device = id
 	next.Version = 1
-	if next.Format < cloudFormatFineTimeline {
-		next.Format = cloudFormatFineTimeline
+	if next.Format < cloudFormatMinutes {
+		next.Format = cloudFormatMinutes
 	}
 	next.Archives = maps.Clone(h.Archives)
 	if next.Archives == nil {
@@ -143,7 +144,7 @@ func (d *cloudDAV) publish(ctx context.Context, slot int, id string, h cloudHead
 		}
 		base = book
 	}
-	if next.Layers == h.Layers {
+	if next.Layers == h.Layers && h.Format == next.Format {
 		return h, nil
 	}
 	for k := range next.Archives {

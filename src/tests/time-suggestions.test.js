@@ -186,7 +186,9 @@ test('quarter limits use project-specific seconds, never another app or a second
  const xs=[fine([hit('a'),hit('a'),hit('a')],{seconds:420}),a(540,'','document',480)];
  assert.deepEqual(ranges(infer(xs)),[[540,545,'a']]);
  assert.deepEqual(ranges(infer([fine([hit('a'),hit('a'),hit('a')],{seconds:899})])),[[540,545,'a'],[545,550,'a']]);
- assert.deepEqual(infer([fine([hit('a'),hit('b')],{seconds:540})]),[]);
+ const short=infer([fine([hit('a'),hit('b')],{seconds:540})]);
+ assert.deepEqual(ranges(short),[[540,544,'a'],[545,549,'b']]);
+ assert(short.every(s=>s.estimated&&s.confidence==='medium'));
  assert.deepEqual(infer([fine([hit('a')],{seconds:299})]),[]);
  assert.deepEqual(ranges(infer([{...a(540),basis:{document:599}}])),[[540,545,'a']]);
  assert.deepEqual(infer([a(540,'','document',299)],[f(541),f(550)]),[]);

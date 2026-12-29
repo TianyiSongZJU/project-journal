@@ -10,7 +10,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   const page=await browser.newPage({viewport:{width:1240,height:850},deviceScaleFactor:2,timezoneId:'Asia/Shanghai'}),errors=[];page.on('pageerror',e=>errors.push(e.message));
 
   await page.clock.setFixedTime(new Date('2026-12-10T12:00:00+08:00'));
-  await page.addInitScript(()=>{window.journalMacHost=true;addEventListener('DOMContentLoaded',()=>{document.documentElement.classList.add('native-mac');const css=document.createElement('link');css.rel='stylesheet';css.href='macos.css';document.head.append(css)})});
+  await page.addInitScript(()=>{window.journalMacHost=true;window.journalSetProject=id=>window.lastJournalProject=id;addEventListener('DOMContentLoaded',()=>{document.documentElement.classList.add('native-mac');const css=document.createElement('link');css.rel='stylesheet';css.href='macos.css';document.head.append(css)})});
   await page.goto(session.url+'/?token='+session.token);await page.waitForFunction(()=>window.journalViewReady);
 
   const day='2026-12-10';
@@ -38,7 +38,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
    await route.fulfill({response,json});
   });
   if(process.env.JOURNAL_BROWSER==="webkit")await page.waitForLoadState("networkidle");
-  await page.reload();await page.waitForFunction(()=>window.journalViewReady);await page.locator('#auto-entry').click();
+  await page.evaluate(()=>window.journalFlush());await page.reload();await page.waitForFunction(()=>window.journalViewReady);await page.locator('#auto-entry').click();
   const ticks=page.locator('.dt-match-tick'),tick=ticks.nth(2);
   await tick.waitFor();assert.equal(await ticks.count(),8);
   assert.equal(await page.locator('.dt-app-area .dt-vision-mark').count(),0);
@@ -186,7 +186,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.setViewportSize({width:1120,height:720});
   evidence.splice(0,evidence.length,{...evidence[0],seconds:600,visionClues:[part('aaaaa'),part('bbbbb'),{}]});
   if(process.env.JOURNAL_BROWSER==="webkit")await page.waitForLoadState("networkidle");
-  await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.evaluate(()=>window.journalFlush());await page.reload();await page.waitForFunction(()=>window.journalViewReady);
   await page.locator('#auto-entry').click();
   await page.locator('#dt-visible-hours').evaluate(el=>{el.value='4';el.dispatchEvent(new Event('change'))});
   const combo=page.locator('.dt-suggestion.is-group').first();
@@ -257,6 +257,21 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   const checks=panel.locator('[data-frame-part]');
   await panel.waitFor();
   assert.equal(await checks.count(),2);
+  const alignedRows=()=>panel.locator('.dt-minute-line:visible').evaluateAll(lines=>lines.length>0&&lines.every(line=>{
+   const popup=line.closest('.dt-frame-tip'),box=popup.getBoundingClientRect();
+   for(const el of [popup,...popup.querySelectorAll('.dt-evidence-body,.dt-breakdown,.dt-minute-form')]){
+    if(el.scrollWidth>el.clientWidth+1)return false;
+   }
+   if(box.left<0||box.top<0||box.right>innerWidth+1||box.bottom>innerHeight+1)return false;
+   const cols=['.dt-group-segment small','[data-frame-part]','.dt-minute-edit'];
+   if(cols.some(s=>Math.abs(line.querySelector(s).getBoundingClientRect().right-lines[0].querySelector(s).getBoundingClientRect().right)>1))return false;
+   const rect=s=>line.querySelector(s).getBoundingClientRect(),center=s=>rect(s).top+rect(s).height/2;
+   const y=['.dt-group-segment small','[data-frame-part]','.dt-minute-edit'].map(center);
+   return Math.max(...y)-Math.min(...y)<=1&&rect('.dt-group-segment small').right+5<=rect('[data-frame-part]').left&&
+    rect('[data-frame-part]').right+5<=rect('.dt-minute-edit').left&&line.scrollWidth<=line.clientWidth+1;
+  }));
+  assert(await alignedRows());
+  if(process.env.JOURNAL_UI_SHOTS)await panel.screenshot({scale:'css',path:path.join(process.env.JOURNAL_UI_SHOTS,'details-panel.png')});
   await shot('details');
   await checks.first().uncheck();
   assert.match(await page.locator('#dt-selected-total').innerText(),/^5 *分/);
@@ -314,7 +329,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
    {...evidence[0],app:'ChatGPT',seconds:300,visionClues:[part('aaaaa'),{},{}]},
    {...evidence[0],app:'VSCode',id:'app/second',seconds:600,visionClues:[part('aaaaa'),part('aaaaa'),{}]});
   if(process.env.JOURNAL_BROWSER==='webkit')await page.waitForLoadState('networkidle');
-  await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.evaluate(()=>window.journalFlush());await page.reload();await page.waitForFunction(()=>window.journalViewReady);
   await page.locator('#auto-entry').click();
   await ticks.first().hover({position:{x:4,y:5}});
   await tip.locator('.is-current.with-lanes').waitFor({timeout:4500});
@@ -325,7 +340,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.equal(long.height,short.height*2);
   evidence.push({...evidence[0],app:'BROWSERALIAS.exe',id:'app/third',seconds:60,visionClues:[part('----a'),{},{}]},
    {...evidence[0],app:'msedge',id:'app/fourth',seconds:60,visionClues:[part('----a'),{},{}]});
-  await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.evaluate(()=>window.journalFlush());await page.reload();await page.waitForFunction(()=>window.journalViewReady);
   await page.locator('#auto-entry').click();
   await ticks.first().hover({position:{x:4,y:5}});
   await bars.nth(2).waitFor();
@@ -356,7 +371,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
    visionClues:Array.from({length:3},()=>start===675?{count:3,conflict:true}:part('aaaaa'))
   })));
   if(process.env.JOURNAL_BROWSER==='webkit')await page.waitForLoadState('networkidle');
-  await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.evaluate(()=>window.journalFlush());await page.reload();await page.waitForFunction(()=>window.journalViewReady);
   await page.locator('#auto-entry').click();
   await page.locator('.dt-blocks .dt-combo').first().waitFor();
   const merged=page.locator('.dt-allocation').first(),single=page.locator('.dt-allocation').last();
@@ -503,7 +518,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
    if(!res.ok)throw Error(await res.text());
   },day);
   if(process.env.JOURNAL_BROWSER==='webkit')await page.waitForLoadState('networkidle');
-  await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.evaluate(()=>window.journalFlush());await page.reload();await page.waitForFunction(()=>window.journalViewReady);
   await page.locator('#auto-entry').click();
   const old=page.locator('.dt-allocation[data-block=old1140]'),multi=page.locator('.dt-allocation.dt-combo');
   await page.locator('.dt-app-area').first().waitFor();
@@ -526,13 +541,13 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.match(await hover.innerText(),/项目 A\s*20 分钟/);
   await shot('evening-combo');
   assert.equal((await readDay()).blocks[2].end,1225);
-  // Clear a middle quarter of an old manual block, save, and put it back.
+  // Clear the pointed five-minute cell of an old manual block, save, and put it back.
   await point(old,.55, .42);
   await panel.waitFor();
   assert.match(await panel.innerText(),/19:30–19:45/);
   await checks.uncheck();await savedUI();
   const evening=async()=> (await readDay()).blocks.filter(b=>b.projectId==='c');
-  assert.deepEqual((await evening()).map(b=>[b.start,b.end]),[[1140,1170],[1185,1225]]);
+  assert.deepEqual((await evening()).map(b=>[b.start,b.end]),[[1140,1175],[1180,1225]]);
   assert(!await panel.locator('[data-skip-part]').isVisible());
   await checks.check();await savedUI();
   assert.deepEqual(await evening(),[{id:'old1140',projectId:'c',start:1140,end:1225}]);
@@ -553,7 +568,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
    const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
    if(!r.ok)throw Error(await r.text());
   },day);
-  await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.evaluate(()=>window.journalFlush());await page.reload();await page.waitForFunction(()=>window.journalViewReady);
   await page.locator('#auto-entry').click();
   const toggle=page.locator('#dt-toggle-suggestions');
   if(await toggle.getAttribute('aria-pressed')!=='true')await toggle.click();
@@ -617,7 +632,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
    const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
    if(!r.ok)throw Error(await r.text());
   },day);
-  await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.evaluate(()=>window.journalFlush());await page.reload();await page.waitForFunction(()=>window.journalViewReady);
   await page.locator('#auto-entry').click();
   const savedFrame=page.locator('.dt-allocation[data-block=saved]');
   await savedFrame.hover();
@@ -631,6 +646,109 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.equal((await readDay()).applied.reduce((n,b)=>n+b.end-b.start,0),10);
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.dt-suggestion').count(),0);
+  evidence.splice(0,evidence.length,...['a','b','c'].map((projectId,i)=>{
+   const minuteSeconds=Array.from('aa--bbbbccaaaaa',id=>id===projectId?60:0);
+   const seconds=minuteSeconds.reduce((n,v)=>n+v,0);
+   return {id:'app'+i,date:day,deviceId:'one',deviceName:'Mac',kind:'activity',app:'项目手记',projectId,seconds,attribution:{journal:seconds},bucketStart:base+540*60,minuteSeconds,cellSeconds:[0,5,10].map(t=>minuteSeconds.slice(t,t+5).reduce((n,v)=>n+v,0))};
+  }));
+  await page.evaluate(async()=>{
+   const d=await(await fetch('/api/state')).json();
+   d.state.timelineDays={};d.state.entries=[];
+   d.state.projects[1].name='星桥端边云协同组与移动设备的跨平台应用验证项目';
+   const r=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
+   if(!r.ok)throw Error(await r.text());
+  });
+  await page.evaluate(()=>window.journalFlush());await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  await page.locator('#auto-entry').click();
+  const minGroup=page.locator('.dt-suggestion.is-group');
+  await minGroup.waitFor({timeout:5500});
+  assert.equal(await minGroup.locator('[data-frame-details]').innerText(),'+2');
+  await minGroup.hover({position:{x:48,y:12}});
+  assert.equal(await minGroup.locator('.dt-bands i').count(),3);
+  assert(await minGroup.evaluate(el=>{
+   const x=el.querySelector('[data-frame-details]').getBoundingClientRect().left;
+   return [...el.querySelectorAll('.dt-bands em')].every(n=>n.getBoundingClientRect().right+5<=x);
+  }));
+  await shot('minute-bands');
+  await point(minGroup,.53,.14);await panel.waitFor();
+  assert.equal(await checks.count(),2);
+  await shot('minute-cell');
+  await page.keyboard.press('Escape');
+  await minGroup.locator('[data-frame-details]').click();
+  assert.equal(await panel.locator('.dt-minute-project').count(),3);
+  await shot('minute-summary');
+  await panel.locator('summary').first().click();
+  await panel.locator('.dt-minute-edit').first().click();
+  assert(await alignedRows());
+  await shot('minute-edit');
+  await page.keyboard.press('Escape');
+  await minGroup.locator('[data-adopt-suggestion]').click();
+  await savedUI();
+  assert.equal((await readDay()).applied.reduce((n,b)=>n+b.end-b.start,0),13);
+  await page.emulateMedia({colorScheme:'light'});
+  await page.setViewportSize({width:940,height:710});
+  const narrow=page.locator('.dt-allocation [data-frame-details]');
+  await narrow.click();await panel.waitFor();
+  await panel.locator('summary').nth(1).click();
+  await panel.locator('.dt-minute-edit:visible').click();
+  const form=panel.locator('form');
+  const choose=form.locator('[aria-label="分配项目"]');
+  await choose.selectOption('c');
+  assert.match(await form.locator('.dt-minute-choice>span').textContent(),/项目 C/);
+  await choose.selectOption('b');
+  await form.locator('[aria-label="结束时间"]').fill('09:07');
+  assert(await alignedRows());
+  if(process.env.JOURNAL_UI_SHOTS)await panel.screenshot({scale:'css',path:path.join(process.env.JOURNAL_UI_SHOTS,'minute-light-panel.png')});
+  await shot('minute-light');
+  assert(await alignedRows());
+  await form.locator('button').click();await savedUI();
+  assert.equal((await readDay()).applied.reduce((n,b)=>n+b.end-b.start,0),12);
+  await page.locator('[data-page="projects"]').first().click();
+  await page.locator('[data-select-project="b"]').click();
+  await page.waitForFunction(()=>window.lastJournalProject==='b',null,{timeout:3500});
+  await page.locator('[data-select-project="a"]').click();
+  await page.waitForFunction(()=>window.lastJournalProject==='a',null,{timeout:3500});
+  await page.locator('#auto-entry').click();
+  await page.waitForFunction(()=>window.lastJournalProject==='',null,{timeout:3500});
+  await page.locator('#auto-open-settings').click();
+  const settings=page.locator('#auto-settings-dialog');
+  await settings.waitFor();
+  const rules=settings.locator('.dt-rule-list');
+  assert.equal(await rules.count(),3);
+  assert.equal(await settings.locator('[data-suggestion-rule=autoStrong]').isChecked(),false);
+  assert.equal(await settings.locator('[data-suggestion-rule=batchLow]').isChecked(),false);
+  await rules.nth(1).locator('summary').click();
+  await rules.nth(1).evaluate(el=>el.closest('section').scrollIntoView({block:'start'}));
+  if(process.env.JOURNAL_UI_SHOTS)await settings.screenshot({scale:'css',path:path.join(process.env.JOURNAL_UI_SHOTS,'minute-settings.png')});
+  await settings.locator('[data-suggestion-rule=fileOnly]').uncheck();
+  await settings.locator('#auto-display-gap').fill('7');
+  await settings.locator('#auto-save-config').click();
+  await settings.waitFor({state:'hidden',timeout:5000});
+  const config=await page.evaluate(async()=>(await(await fetch('/api/auto/status')).json()).config);
+  assert.equal(config.suggestionRules.fileOnly,false);
+  assert.equal(config.displayGapMinutes,7);
+  // Simulated host and clock, without enabling the real system observer.
+  await page.route('**/api/auto/status',async route=>{
+   const response=await route.fetch(),json=await response.json();
+   Object.assign(json.config,{enabled:true,activity:true,idleMinutes:5});
+   json.config.suggestionRules.autoStrong=true;
+   await route.fulfill({response,json});
+  });
+  evidence.push({...evidence[0],id:'after-opt-in',bucketStart:base+720*60});
+  const refreshAt=async time=>{
+   await page.clock.setFixedTime(new Date('2026-12-10T'+time+':00+08:00'));
+   await page.locator('#auto-refresh').evaluate(el=>el.onclick());
+  };
+  const total=async()=>(await readDay()).applied.reduce((n,b)=>n+b.end-b.start,0);
+  await refreshAt('12:00');
+  await refreshAt('12:20');
+  assert.equal(await total(),12);
+  await refreshAt('12:21');
+  assert.equal(await total(),19);
+  await page.locator('#undo-action').click();
+  await page.waitForFunction(()=>document.querySelector('#dt-selected-total')?.textContent.includes('12'));
+  await refreshAt('12:22');
+  assert.equal(await total(),12);
   assert.deepEqual(errors,[]);
   console.log('PASS guide, quarter overview/detail hit testing, exact rail clicks, aligned headers and controls, full-day adoption and undo, legend spans, light/dark and keyboard');
  }finally{if(browser)await browser.close();if(server.exitCode===null){server.kill();await new Promise(r=>server.once('exit',r))}fs.rmSync(dir,{recursive:true,force:true})}
