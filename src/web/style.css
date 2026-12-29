@@ -1930,7 +1930,7 @@ html[data-scheme=dark] .dt-peek{--white:rgb(255 255 255 / .19)}
 .dt-suggestions .dt-suggestion.shows-parts::before{border-color:color-mix(in srgb,var(--green) 68%,var(--panel))}
 .dt-suggestion.shows-parts .is-current:only-child::after{display:none}
 .dt-suggestion.shows-parts .is-current::after{inset:1px 2px}
-.dt-bands i strong{flex:none;margin-inline:0 4px;font-weight:550;font-variant-numeric:tabular-nums}
+.dt-bands i strong{flex:0 0 12px;margin-right:2px;text-align:left;font:400 6.5px/8px system-ui;font-variant-numeric:tabular-nums;opacity:.65}
 .dt-suggestions .dt-suggestion button[data-adopt-suggestion]:not(:hover,:focus-visible){background:transparent}
 .dt-suggestions .dt-suggestion.is-dismissed{padding:0 4px 0 7px;border-radius:5px;color:var(--muted)}
 .dt-suggestions .is-dismissed [data-adopt-suggestion] svg{stroke-width:1.5}

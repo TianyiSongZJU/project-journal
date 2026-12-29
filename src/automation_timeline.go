@@ -72,6 +72,13 @@ func timelineTotals(blocks []TimelineBlock) map[string]int {
 	}
 	return totals
 }
+
+// These errors need a human decision. A later quarter must not be blocked
+// indefinitely by an unconfigured estimate or a manually changed total.
+type timelineAccountingError string
+
+func (e timelineAccountingError) Error() string { return string(e) }
+
 func (a *AutoCollector) saveTimeline(req TimelineRequest) (State, string, error) {
 	if !validDate(req.Date) {
 		return State{}, "", errors.New("日期无效")
@@ -137,11 +144,11 @@ func (a *AutoCollector) saveTimeline(req TimelineRequest) (State, string, error)
 				var known bool
 				hours, known = autoEntryHours(st, st.Entries[index])
 				if !known {
-					return State{}, "", errors.New("已有五档未配置估算小时，请先配置再计入时间线")
+					return State{}, "", timelineAccountingError("已有五档未配置估算小时，请先配置再计入时间线")
 				}
 			}
 			if hours+1e-8 < float64(before[pid])/60 {
-				return State{}, "", errors.New("当天时长已小于原先计入的时间线，请先核对手动记录，再调整选区")
+				return State{}, "", timelineAccountingError("当天时长已小于原先计入的时间线，请先核对手动记录，再调整选区")
 			}
 
 			other := Entry{Kind: "none"}
@@ -150,11 +157,11 @@ func (a *AutoCollector) saveTimeline(req TimelineRequest) (State, string, error)
 			}
 			base, known := autoEntryHours(st, other)
 			if !known {
-				return State{}, "", errors.New("请先配置其他已记的五档估算小时")
+				return State{}, "", timelineAccountingError("请先配置其他已记的五档估算小时")
 			}
 			next := base + float64(after[pid])/60
 			if next > 24+1e-8 {
-				return State{}, "", errors.New("计入后超过 24 小时，请核对已有记录")
+				return State{}, "", timelineAccountingError("计入后超过 24 小时，请核对已有记录")
 			}
 			if index < 0 && next > 0 {
 				st.Entries = append(st.Entries, Entry{ProjectID: pid, Date: req.Date})
@@ -193,72 +200,99 @@ func (a *AutoCollector) saveTimeline(req TimelineRequest) (State, string, error)
 	st, _, err = a.store.read()
 	return st, rev, err
 }
+
+type timelineEvidence struct {
+	VisionClues []visionClue `json:"visionClues,omitempty"`
+	AutoEvidence
+	DeviceName string `json:"deviceName"`
+	DeviceID   string `json:"deviceId"`
+}
+
+var suggestionEngine = func() string {
+	var engine strings.Builder
+	for _, file := range []string{"auto-timeline.js", "minute-suggestions.js", "time-suggestions.js", "suggestion-history.js"} {
+		source, err := assets.ReadFile("web/" + file)
+		if err != nil {
+			panic(err)
+		}
+		for _, line := range strings.Split(string(source), "\n") {
+			if strings.HasPrefix(line, "import ") {
+				continue
+			}
+			engine.WriteString(strings.ReplaceAll(line, "export ", ""))
+			engine.WriteByte('\n')
+		}
+	}
+
+	return engine.String()
+}()
+
+func (a *AutoCollector) timelineEvidence(c AutoConfig, date string) ([]timelineEvidence, map[string]string, []string) {
+	// Include confirmed evidence too: it remains useful when adjusting the evening allocation.
+	logs, warnings := a.collectLogsForDate(true, date)
+
+	originalPaths := map[string]string{}
+	for _, log := range logs {
+		for id, e := range log.Evidence {
+			originalPaths[id] = e.Path
+		}
+	}
+	logs = currentBindingLogs(logs, c, a.log.DeviceID)
+	votes := a.localVisionVotes()
+	clues := map[string][]visionClue{}
+	merged := map[string]AutoEvidence{}
+	devices := map[string]string{}
+	deviceIDs := map[string]string{}
+	for _, log := range logs {
+		remote := map[string][3]visionClue{}
+		for _, u := range log.AppUsage {
+			for bucket, mask := range u.Idle {
+				id := log.DeviceID + "/idle/" + fmt.Sprint(bucket)
+				merged[id] = AutoEvidence{ID: id, Date: u.Date, Kind: "idle", BucketStart: bucket, IdleMask: mask}
+				devices[id], deviceIDs[id] = log.DeviceName, log.DeviceID
+			}
+			if log.DeviceID != a.log.DeviceID {
+				for bucket, parts := range u.Matches {
+					remote[visionSlot(bucket, u.App)] = parts
+				}
+			}
+		}
+		for id, e := range log.Evidence {
+			if p, ok := remote[visionSlot(e.BucketStart, e.App)]; ok && e.Kind == "activity" && e.ProjectID == "" {
+				clues[id] = p[:]
+			}
+			if log.DeviceID == a.log.DeviceID {
+				if parts := visionClues(e, votes); parts != nil {
+					clues[id] = parts
+				} else {
+					e = visionMatch(e, votes)
+				}
+			}
+			merged[id] = e
+			devices[id] = log.DeviceName
+			deviceIDs[id] = log.DeviceID
+		}
+	}
+	merged = classifyFileBursts(merged, c)
+	list := []timelineEvidence{}
+	for _, e := range merged {
+		if validDate(e.Date) {
+			list = append(list, timelineEvidence{AutoEvidence: e, DeviceName: devices[e.ID], DeviceID: deviceIDs[e.ID], VisionClues: clues[e.ID]})
+		}
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].Date == list[j].Date {
+			return list[i].ID < list[j].ID
+		}
+		return list[i].Date < list[j].Date
+	})
+
+	return list, originalPaths, warnings
+}
 func (a *AutoCollector) handleTimeline(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "GET" {
-		// Include confirmed evidence too: it remains useful when adjusting the evening allocation.
-		logs, warnings := a.logsChecked()
 		c, _ := a.configSnapshot()
-		originalPaths := map[string]string{}
-		for _, log := range logs {
-			for id, e := range log.Evidence {
-				originalPaths[id] = e.Path
-			}
-		}
-		logs = currentBindingLogs(logs, c, a.log.DeviceID)
-		votes := a.localVisionVotes()
-		clues := map[string][]visionClue{}
-		merged := map[string]AutoEvidence{}
-		devices := map[string]string{}
-		deviceIDs := map[string]string{}
-		for _, log := range logs {
-			remote := map[string][3]visionClue{}
-			for _, u := range log.AppUsage {
-				for bucket, mask := range u.Idle {
-					id := log.DeviceID + "/idle/" + fmt.Sprint(bucket)
-					merged[id] = AutoEvidence{ID: id, Date: u.Date, Kind: "idle", BucketStart: bucket, IdleMask: mask}
-					devices[id], deviceIDs[id] = log.DeviceName, log.DeviceID
-				}
-				if log.DeviceID != a.log.DeviceID {
-					for bucket, parts := range u.Matches {
-						remote[visionSlot(bucket, u.App)] = parts
-					}
-				}
-			}
-			for id, e := range log.Evidence {
-				if p, ok := remote[visionSlot(e.BucketStart, e.App)]; ok && e.Kind == "activity" && e.ProjectID == "" {
-					clues[id] = p[:]
-				}
-				if log.DeviceID == a.log.DeviceID {
-					if parts := visionClues(e, votes); parts != nil {
-						clues[id] = parts
-					} else {
-						e = visionMatch(e, votes)
-					}
-				}
-				merged[id] = e
-				devices[id] = log.DeviceName
-				deviceIDs[id] = log.DeviceID
-			}
-		}
-		merged = classifyFileBursts(merged, c)
-		type timelineEvidence struct {
-			VisionClues []visionClue `json:"visionClues,omitempty"`
-			AutoEvidence
-			DeviceName string `json:"deviceName"`
-			DeviceID   string `json:"deviceId"`
-		}
-		list := []timelineEvidence{}
-		for _, e := range merged {
-			if validDate(e.Date) {
-				list = append(list, timelineEvidence{AutoEvidence: e, DeviceName: devices[e.ID], DeviceID: deviceIDs[e.ID], VisionClues: clues[e.ID]})
-			}
-		}
-		sort.Slice(list, func(i, j int) bool {
-			if list[i].Date == list[j].Date {
-				return list[i].ID < list[j].ID
-			}
-			return list[i].Date < list[j].Date
-		})
+		list, originalPaths, warnings := a.timelineEvidence(c, "")
 		stamps := map[string]string{}
 		grouped := map[string][]AutoEvidence{}
 		for _, e := range list {
@@ -309,22 +343,7 @@ func (a *AutoCollector) handleTimeline(w http.ResponseWriter, r *http.Request) {
 				ids = append(ids, project.ID)
 				names[project.ID] = project.Name
 			}
-			var engine strings.Builder
-			for _, file := range []string{"auto-timeline.js", "minute-suggestions.js", "time-suggestions.js", "suggestion-history.js"} {
-				source, err := assets.ReadFile("web/" + file)
-				if err != nil {
-					autoFail(w, err, 500)
-					return
-				}
-				for _, line := range strings.Split(string(source), "\n") {
-					if strings.HasPrefix(line, "import ") {
-						continue
-					}
-					engine.WriteString(strings.ReplaceAll(line, "export ", ""))
-					engine.WriteByte('\n')
-				}
-			}
-			autoJSON(w, map[string]any{"evidence": recent, "timelineDays": days, "timelineRead": read, "dateStamps": recentStamps, "projectIds": ids, "projectNames": names, "rules": c.SuggestionRules, "gapMinutes": c.FileGapMinutes, "start": start, "end": today, "engine": engine.String(), "warnings": warnings})
+			autoJSON(w, map[string]any{"evidence": recent, "timelineDays": days, "timelineRead": read, "dateStamps": recentStamps, "projectIds": ids, "projectNames": names, "rules": c.SuggestionRules, "gapMinutes": c.FileGapMinutes, "start": start, "end": today, "engine": suggestionEngine, "warnings": warnings})
 			return
 		}
 		autoJSON(w, map[string]any{"evidence": list, "dateStamps": stamps, "warnings": warnings})

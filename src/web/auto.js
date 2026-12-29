@@ -1,9 +1,10 @@
 import {uiPreferences,bindPreferencePanel} from './ui-preferences.js';
 import {sortProjects} from './model.js';
 import {projectLabel,projectGroup,projectGroups,mountProjectSelect} from './projects.js';
+import {quarterDecision} from './suggestion-history.js';
 import {setupDayTimeline} from './day-timeline.js';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
-export function setupAutomation({getState,flushMain,applyEnvelope,toast,esc,getSelectedDate,onSelectedDateChange,initialView={},onViewChange}){
+export function setupAutomation({getState,getRevision,flushMain,applyEnvelope,toast,esc,getSelectedDate,onSelectedDateChange,initialView={},onViewChange}){
  let data=null,active=false,loading=false,refreshPromise=null,refreshTimer=null,config=null,settingsProject='',foldersGrouped=uiPreferences.flag('foldersGrouped',true),foldersCompleted=uiPreferences.flag('foldersCompleted');
  const orderedAutoProjects=()=>sortProjects(getState().projects,getState().settings.projectSort||'manual',getState().entries);
  const requests=new Map();window.journalNativeReply=(id,result)=>{requests.get(id)?.(result);requests.delete(id)};
@@ -16,6 +17,30 @@ export function setupAutomation({getState,flushMain,applyEnvelope,toast,esc,getS
  }
  const timelineUI=setupDayTimeline({getState,flushMain,applyEnvelope,toast,esc,getSelectedDate,onSelectedDateChange,initialView,onViewChange});
  async function api(path,body,method='POST'){const res=await fetch('/api/auto'+path,{method,headers:{'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})}),value=await res.json();if(!res.ok)throw Error(value.error||'自动记录暂时不可用');return value}
+ let processing=false;
+ // Avoid re-rendering a live editor. A deferred tick remains due in the collector.
+ const occupied=()=>timelineUI.isBusy()||window.journalHasUnsaved?.()||window.journalQuitting||
+  document.querySelector('dialog[open]')||document.hasFocus()&&document.activeElement?.matches('textarea,input:not([type=checkbox]),[contenteditable=true]');
+ window.journalRunQuarter=async()=>{
+  if(processing||occupied())return;
+  processing=true;
+  try{
+   const res=await fetch('/api/auto/quarter',{cache:'no-store'});
+   if(!res.ok||res.status===204)return;
+   const job=await res.json();
+   if(occupied()||job.revision!==getRevision())return;
+   const update=await fetch('/api/auto/quarter',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(quarterDecision(job))});
+   if(update.ok&&update.status!==204){
+    const saved=await update.json();
+    if(getRevision()===job.revision){
+     applyEnvelope(saved,!occupied());
+     await timelineUI.stateChanged();
+    }
+   }
+  }catch(error){console.warn('自动记录将在下一次检查时重试',error)}
+  finally{processing=false}
+ };
+ if(window.journalWindowsHost)setInterval(window.journalRunQuarter,60000);
  const flush=()=>timelineUI.flush();
  const draftConfig=value=>{const draft=structuredClone(value);draft.bindings.forEach(b=>b._savedPath=b.path);return draft};
  window.addEventListener('journal-timeline-change',()=>badge());
@@ -42,8 +67,8 @@ export function setupAutomation({getState,flushMain,applyEnvelope,toast,esc,getS
    ['batchStrong','批量采纳强证据','整组和全天采纳时纳入。'],
    ['batchMedium','批量采纳中等证据','点击采纳时纳入有可用时长的中等建议，包括旧版估算。'],
    ['batchLow','批量采纳弱证据','包含根据文件修改推测的活跃时间，建议逐段核对。',false],
-   ['autoStrong','自动记录强证据','仅在今日记录页刷新时计入开启后新结束的完整刻钟，保留人工选区。',false],
-   ['autoMedium','自动记录中等证据','今日记录页刷新时，仅计入开启后完整刻钟内的分钟建议。跳过旧版估算、待核对和已忽略的时段。',false],
+   ['autoStrong','自动记录强证据','每 15 分钟处理一段，等待后续识别、文件和空闲回扣后计入。关闭主窗口仍生效。',false],
+   ['autoMedium','自动记录中等证据','同样在后台生效。仅采纳开启后完整刻钟的分钟建议，跳过旧版估算和待核对项。',false],
    ['shareMatches','同步视觉归属摘要','随新采集的前台记录加密同步项目、分钟、次数及置信度，不含截图或原文。']]]
  ];
  function ruleSettings(){
@@ -89,7 +114,7 @@ export function setupAutomation({getState,flushMain,applyEnvelope,toast,esc,getS
   return [...ids].filter(id=>id===preferred||paths(previous,id)!==paths(next,id));
  }
  async function saveConfig(close=true,rescan=true){for(const id of ['auto-display-gap','auto-file-gap','auto-burst-window','auto-burst-count'])if(!$('#'+id).reportValidity())return false;try{const previous=data.config,preferred=settingsProject;const value=await api('/config',{config:readConfig(),revision:data.configRevision},'PUT');const rescanProjects=bindingRescanProjects(previous,value.config,preferred);Object.assign(data,value);config=draftConfig(value.config);const result=await native('refreshAuto');if(result.ok===false)throw Error('设置已保存，但监听未启动：'+(result.error||'请重新打开软件'));if(rescan&&rescanProjects.length){try{await api('/scan',{projectIds:rescanProjects})}catch(error){toast('设置已保存，文件线索核对暂未完成：'+error.message,true)}}if(close)$('#auto-settings-dialog').close();await refresh(true,true);$('#auto-settings-status').textContent='已保存';$('#auto-config-live-state').textContent='当前：'+data.stats.status;return true}catch(e){$('#auto-settings-status').textContent=e.message;toast(e.message,true);return false}}
- $('#auto-reset-rules').onclick=()=>{$('#auto-display-gap').value=10;$('#auto-file-gap').value=15;$('#auto-burst-window').value=30;$('#auto-burst-count').value=12;settingChanged()};$('#auto-open-settings').onclick=()=>openSettings();$('#auto-refresh').onclick=async()=>{if(await flush()){await refresh();draw()}};$('#auto-save-config').onclick=()=>saveConfig();$('#auto-title-permission').onclick=()=>native('titlePermission');$('#auto-scan-history').onclick=async()=>{if(!await saveConfig(false,false))return;try{await api('/scan',{replaceRunning:true});toast('正在核对文件日期，完成后将按日期列出待确认记录');$('#auto-settings-dialog').close();await refresh();draw()}catch(e){toast(e.message,true)}};
+ $('#auto-reset-rules').onclick=()=>{$('#auto-display-gap').value=10;$('#auto-file-gap').value=15;$('#auto-burst-window').value=30;$('#auto-burst-count').value=12;settingChanged()};$('#auto-open-settings').onclick=()=>openSettings();$('#auto-refresh').onclick=async()=>{if(await flush()){await window.journalRunQuarter();await refresh();draw()}};$('#auto-save-config').onclick=()=>saveConfig();$('#auto-title-permission').onclick=()=>native('titlePermission');$('#auto-scan-history').onclick=async()=>{if(!await saveConfig(false,false))return;try{await api('/scan',{replaceRunning:true});toast('正在核对文件日期，完成后将按日期列出待确认记录');$('#auto-settings-dialog').close();await refresh();draw()}catch(e){toast(e.message,true)}};
  $('#auto-settings-dialog').addEventListener('input',e=>{if(!e.target.classList.contains('project-search')&&e.target.id!=='auto-folder-completed')settingChanged()});$('#auto-enabled').onchange=settingChanged;$('#auto-activity').onchange=settingChanged;
  $('#auto-folder-grouped').onclick=()=>{foldersGrouped=!foldersGrouped;uiPreferences.setFlag('foldersGrouped',foldersGrouped);$('#auto-folder-grouped').classList.toggle('active',foldersGrouped);$('#auto-folder-grouped').setAttribute('aria-pressed',String(foldersGrouped));renderFolders()};$('#auto-folder-completed').onchange=e=>{foldersCompleted=e.target.checked;uiPreferences.setFlag('foldersCompleted',foldersCompleted);renderFolders()};
  window.addEventListener('focus',()=>{if(!timelineUI.isBusy())refresh(active);scheduleRefresh()});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&active)refresh();scheduleRefresh()});$('#auto-settings-dialog').addEventListener('close',()=>{config=null});

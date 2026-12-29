@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"golang.org/x/sys/windows"
 	"os"
 	"os/exec"
@@ -201,6 +202,9 @@ func runWindow(address string) {
 		}
 		trayUser.NewProc("PostMessageW").Call(hwnd, 0x10, 0, 0)
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go trayQuarterLoop(ctx, &mu, &child)
 	if !backgroundOnly {
 		open()
 	}

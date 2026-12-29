@@ -2,7 +2,7 @@
 
 项目手记是一款本地优先的 macOS 和 Windows 桌面应用。它帮助用户记下长期项目今天做了什么、花了多少时间，以及下次从哪里继续。无需登录即可离线使用，采集与云同步均可选。
 
-- **记录**用于核对活动和文件变化。手动按 15 分钟划分，新建议按分钟推测，展开按 5 分钟查看。默认人工确认，自动记录强证据需主动开启。
+- **记录**用于核对活动和文件变化。手动按 15 分钟划分，新建议按分钟推测，展开按 5 分钟查看。默认人工确认，强、中等证据自动记录分别主动开启。
 - **项目**汇总总体笔记、每日记录、截止节点和工作入口。工作入口用链接、文件路径与进度备注帮助用户继续上次的工作。
 - **回顾**按年、月或时段查看投入，点选日期或周可继续补记。没有起止时间的记录不应凭空分配到时间轴。
 
@@ -11,6 +11,8 @@
 时间线选区、已计入时段和忽略记录支持整分钟边界。云同步格式 3 支持分钟，格式 2 支持 5 分钟。采集器按刻钟保留总秒数，另用 15 字节保存各分钟活跃秒数。明确空闲与窗口变化使用位掩码。视觉依据仅附加到分离的加密活动副本，可在本机关闭。
 
 记录页和菜单共用 `src/web/time-suggestions.js`、`minute-suggestions.js` 与 `suggestion-history.js`。同一刻钟存在旧汇总时走兼容估算。已有时间、忽略区间与批量规则共同决定待处理建议。展示聚合在 `suggestion-rows.js`，明细在 `minute-review.js`，刻度展开在 `vision-rail.js`。回顾仅汇总实际已计入时段。修改后运行 `automation_minutes_test.go`、`tests/minute-suggestions.test.js`、`tests/time-review.test.js` 和 `tests/vision-rail.browser.cjs` 等回归测试，验收场景见[实施计划](minute-timeline-plan.md)。
+
+后台时钟在 `src/automation_quarter.go`，界面与原生宿主共享 `quarterDecision`。每分钟轻量检查到期状态，每次只处理一个已结束的刻钟。默认在结束后 26 分钟结算。Mac 关闭主窗口使用 JavaScriptCore，Windows 托盘按需启动短时 WebView2 子进程。尚无分钟采集的空段直接跳过。采用设置版本和手记版本双重校验，复用时间线差额保存和撤销。时钟只在内存中，不随撤销回滚，也不跨进程续算。请在 `src/` 运行 `go test -run TestQuarter -v .` 和 `node --test tests/quarter-clock.test.js`。后者按刻钟模拟并与全天复算比较，前者使用隔离存储，安装 Node 后还会执行内嵌判定代码。Mac 上用 `JOURNAL_TEST_JSC=1 go test -run TestQuarterMacDay -count=1 -v .` 另跑 96 轮 JavaScriptCore 判定与工时写入。
 
 ## 从哪里改
 

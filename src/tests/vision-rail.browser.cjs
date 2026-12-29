@@ -731,6 +731,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.equal(await minGroup.locator('[data-frame-details]').innerText(),'+2');
   await minGroup.hover({position:{x:48,y:12}});
   assert.equal(await minGroup.locator('.dt-bands i').count(),3);
+  assert.deepEqual(await minGroup.locator('.dt-bands i strong').allTextContents(),['2分','3分','5分']);
   assert(await minGroup.evaluate(el=>{
    const x=el.querySelector('[data-frame-details]').getBoundingClientRect().left;
    return [...el.querySelectorAll('.dt-bands em')].every(n=>n.getBoundingClientRect().right+5<=x);
@@ -822,25 +823,49 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
    await route.fulfill({response,json});
   });
   evidence.push({...evidence[0],id:'after-opt-in',bucketStart:base+720*60});
+  // Fake only the clock/collector handoff. PUT still goes to the real timeline
+  // store so revision checks, undo and the window refresh run end to end.
+  let minute=0,job;
+  const due=[720,750,765];
+  await page.route('**/api/auto/quarter',async route=>{
+   const start=due[0],end=start+15;
+   if(!due.length||minute<end+26)return route.fulfill({status:204});
+   if(route.request().method()==='GET'){
+    const live=await (await route.fetch({url:new URL('/api/state',route.request().url()).href})).json();
+    job={start,end,nowEnd:minute,date:day,revision:live.revision,configRevision:'v1',projectIds:['a','b','c'],
+     day:live.state.timelineDays[day],rules:{autoStrong:true,autoMedium:includeMedium},evidence};
+    return route.fulfill({json:job});
+   }
+   const {additions,revision}=route.request().postDataJSON();
+   assert.equal(revision,job.revision);
+   due.shift();
+   if(!additions.length)return route.fulfill({status:204});
+   const blocks=[...job.day.blocks,...additions.map(({start,end,projectId})=>({start,end,projectId,id:crypto.randomUUID()}))];
+   const response=await route.fetch({url:new URL('/api/auto/timeline',route.request().url()).href,
+    postData:JSON.stringify({date:day,revision,blocks,apply:true})});
+   await route.fulfill({response});
+  });
   const refreshAt=async time=>{
+   const [hour,min]=time.split(':').map(Number);
+   minute=hour*60+min;
    await page.clock.setFixedTime(new Date('2026-12-10T'+time+':00+08:00'));
    await page.locator('#auto-refresh').evaluate(el=>el.onclick());
   };
   const total=async()=>(await readDay()).applied.reduce((n,b)=>n+b.end-b.start,0);
   await refreshAt('12:00');
-  await refreshAt('12:20');
+  await refreshAt('12:40');
   assert.equal(await total(),12);
-  await refreshAt('12:21');
+  await refreshAt('12:41');
   assert.equal(await total(),19);
   await page.locator('#undo-action').click();
   await page.waitForFunction(()=>document.querySelector('#dt-selected-total')?.textContent.includes('12'));
-  await refreshAt('12:22');
+  await refreshAt('12:42');
   assert.equal(await total(),12);
   {
   // Two isolated one-minute suggestions share one rail and never fill the gap.
   const oneMinute=Array.from('-----------a--a',id=>id==='a'?60:0);
   evidence.splice(0,evidence.length,{...evidence[0],id:'short',seconds:120,minuteSeconds:oneMinute,cellSeconds:[0,0,120],attribution:{journal:120},bucketStart:base+600*60});
-  await refreshAt('12:23');
+  await refreshAt('12:43');
   const short=page.locator('.dt-suggestion[data-start="600"]');
   await short.hover();
   assert.equal(await short.locator('.dt-bands i strong').innerText(),'2分');
@@ -874,12 +899,23 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   evidence.splice(0,evidence.length,{date:day,deviceId:'one',deviceName:'Mac',kind:'activity',app:'ChatGPT',id:'medium',
    bucketStart:base+750*60,seconds:60,minuteSeconds:[60,...Array(14).fill(0)],cellSeconds:[60,0,0],visionClues:[part('a'),{},{}]},
    {date:day,deviceId:'one',deviceName:'Mac',kind:'activity',app:'Code',id:'old-medium',bucketStart:base+765*60,seconds:300,visionClues:[part('aab'),{},{}]});
-  await refreshAt('12:24');
-  await refreshAt('12:50');
+  await refreshAt('12:44');
+  await refreshAt('13:10');
   assert.equal(await total(),12);
-  await refreshAt('12:51');
+  await page.locator('[data-page="projects"]').first().click();
+  minute=791;
+  await page.evaluate(async()=>{
+   const dialog=document.createElement('dialog');
+   document.body.append(dialog);dialog.showModal();
+   await window.journalRunQuarter();
+   dialog.close();dialog.remove();
+  });
+  assert.equal(due[0],750,'writing during editing');
+  await page.evaluate(()=>window.journalRunQuarter());
+  await page.locator('#auto-entry').click();
   assert.equal(await total(),13);
-  await refreshAt('13:06');
+  await refreshAt('13:26');
+  assert.equal(due.length,0);
   assert.equal(await total(),13);
   assert.deepEqual(errors,[]);
   console.log('PASS guide, quarter overview/detail hit testing, exact rail clicks, aligned headers and controls, full-day adoption and undo, legend spans, light/dark and keyboard');

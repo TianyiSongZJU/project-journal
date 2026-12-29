@@ -20,3 +20,18 @@ export function pendingSuggestionDays({evidence=[],timelineDays={},timelineRead=
   return suggestions.length?[{date,count:suggestions.length,minutes:suggestions.reduce((n,s)=>n+((s.group||s.displayBucket)?(s.segments||[]).reduce((m,x)=>m+x.end-x.start,0):s.end-s.start),0),slots:suggestions.map(s=>{const slot={start:s.start,end:s.end,projectId:s.projectId};if(s.group||s.displayBucket){if(s.group)slot.group=true;slot.displayBucket=!!s.displayBucket;slot.projectIds=s.projectIds;slot.otherProjectIds=s.otherProjectIds;slot.segments=(s.segments||[]).map(({start,end,projectId})=>({start,end,projectId}))}return slot})}]:[];
  });
 }
+
+// Native hosts and an open journal run exactly the same classifier. The
+// collector supplies one completed quarter plus evidence available at that tick.
+export function quarterDecision(job){
+ const {start,end,date,revision,configRevision}=job;
+ return {start,end,date,revision,configRevision,additions:automaticQuarter(job)};
+}
+export function automaticQuarter({date,start,end,nowEnd,evidence,day={},rules,projectIds,projectNames,gapMinutes}){
+ const blocks=day?.blocks||[],dismissed=day?.dismissed||[];
+ const slots=suggestTimeSlots({...evidenceGuides(evidence,date),projectIds,projectNames,gapMinutes,rules,blocks,dismissed,nowEnd});
+ const eligible=slots.filter(s=>s.minute&&!s.review&&!s.estimated&&s.projectId&&
+  (s.confidence==='strong'&&rules.autoStrong||s.confidence==='medium'&&rules.autoMedium));
+ return availableSuggestions(eligible,blocks,{start,end,nowEnd,dismissed,group:true})
+  .flatMap(group=>group.segments.map(({projectId,start,end,confidence})=>({projectId,start,end,confidence})));
+}

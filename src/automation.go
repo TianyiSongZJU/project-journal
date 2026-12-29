@@ -167,6 +167,7 @@ type AutoStats struct {
 	TitleAccess     bool   `json:"titleAccess"`
 }
 type AutoCollector struct {
+	quarters       quarterClock
 	journalProject string
 	vision         visionManager
 	mu             sync.Mutex
@@ -291,6 +292,7 @@ func newAutoCollector(store *Store, home string) (*AutoCollector, error) {
 			return nil, e
 		}
 	}
+	a.quarters.reset(time.Now())
 	return a, nil
 }
 func (a *AutoCollector) logPath() string {
@@ -470,6 +472,8 @@ func (a *AutoCollector) saveConfig(c AutoConfig, base string) error {
 			}
 		}
 	}
+	a.quarters.Lock()
+	defer a.quarters.Unlock()
 	a.mu.Lock()
 	if base != a.configRev {
 		a.mu.Unlock()
@@ -487,6 +491,9 @@ func (a *AutoCollector) saveConfig(c AutoConfig, base string) error {
 	if e = atomicWrite(filepath.Join(a.home, "自动记录设置.json"), b); e != nil {
 		a.mu.Unlock()
 		return e
+	}
+	if automaticEnabled(old) != automaticEnabled(c) || old.SuggestionRules["autoStrong"] != c.SuggestionRules["autoStrong"] || old.SuggestionRules["autoMedium"] != c.SuggestionRules["autoMedium"] {
+		a.quarters.reset(time.Now())
 	}
 	a.config = c
 	a.configRev = revision(b)
@@ -917,9 +924,33 @@ func (a *AutoCollector) ingestActivity(v AutoActivity) {
 func (a *AutoCollector) logs() []AutoLog                    { logs, _ := a.logsChecked(); return logs }
 func (a *AutoCollector) logsChecked() ([]AutoLog, []string) { return a.collectLogs(true) }
 func (a *AutoCollector) collectLogs(expand bool) ([]AutoLog, []string) {
+	return a.collectLogsForDate(expand, "")
+}
+
+// Only the background clock asks for a specific day. Trim before the deep
+// copy and expansion, preserving the full logs used for history and sync.
+func activityForDate(log AutoLog, date string) AutoLog {
+	if date == "" {
+		return log
+	}
+	day := emptyAutoLog(log.DeviceID, log.DeviceName)
+	day.UpdatedAt = log.UpdatedAt
+	for key, item := range log.Evidence {
+		if item.Date == date {
+			day.Evidence[key] = item
+		}
+	}
+	for key, item := range log.AppUsage {
+		if item.Date == date {
+			day.AppUsage[key] = item
+		}
+	}
+	return day
+}
+func (a *AutoCollector) collectLogsForDate(expand bool, date string) ([]AutoLog, []string) {
 	warnings := []string{}
 	a.mu.Lock()
-	b, _ := json.Marshal(a.log)
+	b, _ := json.Marshal(activityForDate(a.log, date))
 	a.mu.Unlock()
 	var own AutoLog
 	json.Unmarshal(b, &own)
@@ -936,6 +967,9 @@ func (a *AutoCollector) collectLogs(expand bool) ([]AutoLog, []string) {
 		}
 		name := strings.TrimSuffix(filepath.Base(p), ".json")
 		if filepath.Dir(p) != cacheRoot && filepath.Dir(p) != storagePath(a.store.dir, "自动记录") && name != "索引" && !validDate(name+"-01") {
+			continue
+		}
+		if date != "" && filepath.Dir(p) != cacheRoot && filepath.Dir(p) != storagePath(a.store.dir, "自动记录") && name != "索引" && !strings.HasPrefix(date, name+"-") {
 			continue
 		}
 		b, e := os.ReadFile(p)
@@ -974,7 +1008,7 @@ func (a *AutoCollector) collectLogs(expand bool) ([]AutoLog, []string) {
 		if v.DeviceID == a.log.DeviceID {
 			continue
 		}
-		logs = append(logs, v)
+		logs = append(logs, activityForDate(v, date))
 	}
 	merged := map[string]*AutoLog{}
 	for _, l := range logs {

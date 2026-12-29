@@ -23,7 +23,7 @@ const $=s=>document.querySelector(s),fmt=m=>`${String(Math.floor(m/60)).padStart
 export function setupDayTimeline({getState,flushMain,applyEnvelope,toast,esc,getSelectedDate,onSelectedDateChange,initialView={},onViewChange}){
  let SCALE=2.8,visibleHours=Math.max(1,Math.min(24,initialView.visibleHours||Number(localStorage.getItem('journal-visible-hours'))||4));
  let evidenceWarnings=[],dateStamps={},evidence=[],day=initialView.date||today(),blocks=[],applied=[],baseline=null,defaultProject=initialView.defaultProject||'',selectedID='',dirty=false,saving=null,saveTimer=null,drag=null,raf=0,scrollTop=null,fullDay=initialView.fullDay??false,active=false,loadGeneration=0,fileGap=15,displayGap=10;
- let reviewingSuggestion=false,collecting=false,autoCursor=null,autoIdleMinutes=5;
+ let reviewingSuggestion=false;
  let reminderRange=null,appLabelRuns=[];const nameMeasure=document.createElement('canvas').getContext('2d');
  let pendingNowJump=false,nowTimer=null,restoredScrollMinute=initialView.scrollMinute??null,viewMinute=initialView.scrollMinute??(fullDay?0:480);
  let showNoteChanges=initialView.showNoteChanges===true;
@@ -47,26 +47,7 @@ export function setupDayTimeline({getState,flushMain,applyEnvelope,toast,esc,get
  const allocationSnapshot=d=>JSON.stringify({blocks:d.blocks||[],applied:d.applied||[]});
  function adopt(){const d=stored();blocks=clone(d.blocks||[]);applied=clone(d.applied||[]);baseline=allocationSnapshot(d);dirty=false;if(defaultProject&&!project(defaultProject))defaultProject='';if(!defaultProject)defaultProject=[...blocks].reverse().find(b=>project(b.projectId))?.projectId||''}
  function status(text,error=false){const el=$('#auto-draft-status');el.textContent=text;el.classList.toggle('auto-error',error);const inline=root.querySelector('#dt-inline-save');if(inline){inline.textContent=error?'未保存':dirty?'保存中…':'已保存';inline.classList.toggle('auto-error',error)}}
- async function refresh(){const generation=++loadGeneration,res=await fetch('/api/auto/timeline');if(!res.ok)throw Error('活动线索读取失败');const data=await res.json();if(generation!==loadGeneration)return;evidence=data.evidence||[];evidenceWarnings=data.warnings||[];dateStamps=data.dateStamps||{};if(!dirty&&!saving&&!drag&&!framePopup&&!activityRange.isDragging()){adopt();await applyCompletedQuarters()}}
- // Opt-in, prospective only. Do not reapply a range after an undo, on
- // opening old dates or before idle reconciliation has had time to settle.
- async function applyCompletedQuarters(){
-  if(!active||day!==today()||(!suggestionRules.autoStrong&&!suggestionRules.autoMedium)||!collecting||reviewingSuggestion||framePopup||document.hidden||
-     document.querySelector('dialog[open]')||!root.querySelector('.dt-grid'))return;
-  const end=Math.floor((suggestionCutoff()-autoIdleMinutes-1)/15)*15;
-  if(!autoCursor||autoCursor.date!==day){autoCursor={date:day,at:Math.ceil(suggestionCutoff()/15)*15};return}
-  const start=autoCursor.at;
-  if(end<=start)return;
-  suggestionsFor(start,end);
-  const automatic=suggestionCache.slots.filter(s=>s.minute&&!s.estimated&&!s.review&&project(s.projectId)&&
-   (s.confidence==='strong'&&suggestionRules.autoStrong||s.confidence==='medium'&&suggestionRules.autoMedium));
-  const additions=availableSuggestions(automatic,blocks,{start,end,dismissed:stored().dismissed||[]});
-  autoCursor.at=end;
-  if(!additions.length)return;
-  for(const s of additions)blocks=adoptSuggestion(blocks,{...s,id:crypto.randomUUID()}).blocks;
-  mutated();
-  if(await persist())toast('已自动计入 '+minutes(additions)+' 分钟，可撤销');
- }
+ async function refresh(){const generation=++loadGeneration,res=await fetch('/api/auto/timeline');if(!res.ok)throw Error('活动线索读取失败');const data=await res.json();if(generation!==loadGeneration)return;evidence=data.evidence||[];evidenceWarnings=data.warnings||[];dateStamps=data.dateStamps||{};if(!dirty&&!saving&&!drag&&!framePopup&&!activityRange.isDragging()){adopt()}}
  const historyUI=setupTimelineHistory({getState,getStamps:()=>dateStamps,getDay:()=>day,changeDay,adoptDay,esc,review:async dates=>{try{if(!Object.keys(dates).length)return false;if(!await flush()||!await flushMain())return false;const live=await(await fetch('/api/state')).json();const res=await fetch('/api/auto/timeline/review',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:live.revision,dates})}),value=await res.json();if(!res.ok)throw Error(value.error||'已读状态保存失败');applyEnvelope(value);toast('已更新日期的已读状态');return true}catch(e){toast(e.message,true);return false}}});
  function renderDates(){historyUI.render();root.closest('#auto-layout').classList.remove('empty-inbox');$('#auto-overview-title').textContent='记录';$('#auto-date-title').textContent='';$('#auto-day-actions').hidden=true}
  function localMinute(ts){const d=new Date(ts*1000);return d.getHours()*60+d.getMinutes()+d.getSeconds()/60}
@@ -392,7 +373,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
  function detailBands(quarters){
   const bands=quarters.map(({start,bands:parts})=>`<section data-quarter="${start}">${parts.map(b=>{
    const actual=minutes(b.slices.filter(p=>p.projectId===b.projectId&&!!p.pending===!!b.pending&&!!p.dismissed===!!b.dismissed&&!p.review));
-   const amount=actual&&actual<5?'<strong>'+actual+'分</strong>':'';
+   const amount=actual?'<strong>'+actual+'分</strong>':'';
    const text=(b.end-b.start)*SCALE>=8?esc(b.review?'待核对':project(b.projectId)?.name||label(b.projectId)):'';
    return `<i class="${b.pending?'is-pending':''} ${b.dismissed?'is-skipped':''} ${b.review?'is-review':''}" data-part-start="${b.start}" style="top:${(b.start-start)/15*100}%;height:${(b.end-b.start)/15*100}%;--part:${esc(color(b.projectId))}">${text?amount:""}<span>${text}</span>${text&&b.others?`<em>+${b.others}</em>`:""}</i>`;
   }).join('')}</section>`).join('');
@@ -749,7 +730,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   const parts=quarter?.parts||b.items||[b];
   const measured=anchor?.frame?parts.filter(p=>!p.pending):parts.filter(p=>!p.dismissed&&!p.review);
   const unresolved=parts.filter(p=>p.review);
-  const medium=p=>(p.mixedVision||p.continuityBasis)&&p.projectId?' · 中等':'';
+  const medium=p=>!p.review&&p.confidence==='medium'?' · 中等':'';
   const suggestion=anchor?.matches('.dt-suggestion');
   const check=suggestion?minutes(measured.filter(p=>!bulkEligible(p,suggestionRules))):0;
   const status=suggestion?(check?'建议 ':'可计入 '):unresolved.length?'已计入 ':'';
@@ -763,7 +744,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
    const total=minutes(measured);
    rows=ranked.map(([id,n])=>`<div class="dt-share">${dot(id)}<b>${esc(label(id))}</b><span>${duration(n*60)}</span><i aria-hidden="true" style="--share:${n/total*100}%;--part:${esc(color(id))}"></i></div>`).join('');
   }else rows=parts.map(p=>{
-   if(p.review)return `<div class="is-pending">${dot('')}<time>${fmt(p.start)}–${fmt(p.end)}</time><b>${p.projectId?esc(label(p.projectId))+medium(p)+' · 待核对':p.review}</b></div>`;
+   if(p.review)return `<div class="is-pending">${dot('')}<time>${fmt(p.start)}–${fmt(p.end)}</time><b>${p.projectId?esc(label(p.projectId))+' · 时长不足，待核对':p.review}</b></div>`;
    const exact=parts.length>1||p.start!==start||p.end!==end;
    return `<div class="${p.pending?'is-pending':''}">${dot(p.projectId)}${exact?`<time>${fmt(p.start)}–${fmt(p.end)}</time>`:''}<b>${esc(label(p.projectId))}${p.pending?(p.dismissed?' · 已忽略':' · 建议'+medium(p)):''}</b>${parts.length>1?`<span>${duration((p.end-p.start)*60)}</span>`:''}</div>`;
   }).join('');
@@ -803,5 +784,5 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   lane.onpointermove=e=>{if(drag)update(e)};lane.onpointerup=e=>{if(!drag)return;update(e);const d=drag;cancelDrag();if(d.bad){toast(`与 ${label(d.bad.projectId)} 的已有选区重叠，请调整边界`,true);return}if(!valid(d.next))return;if(d.original&&d.next[d.edge]===d.original[d.edge]){selectSegment(d.original.id);return}if(d.original)Object.assign(blocks.find(b=>b.id===d.original.id),d.next);else blocks.push(d.next);selectedID=d.next.id;mutated();if(!d.original||d.next[d.edge]!==d.original[d.edge])sweepBlock(d.next,e)};lane.onpointercancel=cancelDrag;lane.onlostpointercapture=()=>{if(drag)cancelDrag()};
  }
  document.addEventListener('keydown',e=>{if(e.key==='Escape')hideEvidence();if(e.key==='Escape'&&drag){e.preventDefault();cancelDrag()}if(active&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();persist()}});window.addEventListener('blur',()=>{cancelDrag();if(tip)tip.hidden=true});root.addEventListener('scroll',()=>{if(!drag&&tip)tip.hidden=true},true);
- return {openDate:changeDay,getView(){return {date:day,fullDay,visibleHours,showSuggestions,showNoteChanges,defaultProject,...(windowsClients?.getView()||{}),scrollMinute:Math.min(1440,viewMinute)}},cancelSelection(){if(!active)return;hideEvidence();if(activityRange.cancelSelection())return;if(drag){cancelDrag();return}selectedID='';paintBlocks();renderList();document.activeElement?.blur()},setRules(c){displayGap=c.displayGapMinutes??10;collecting=c.enabled&&c.activity;fileGap=c.fileGapMinutes||15;autoIdleMinutes=c.idleMinutes||5;const next=c.suggestionRules||{};if(['autoStrong','autoMedium'].some(k=>!!next[k]!==!!suggestionRules[k])||!c.enabled||!c.activity)autoCursor=null;suggestionRules=next},refresh,render,flush,async setActive(value){active=value;if(!active){clearTimeout(nowTimer);hideEvidence();if(tip)tip.hidden=true;activityRange.hide();cancelDrag();return flush()}const selectedDate=getSelectedDate?.();if(selectedDate&&selectedDate!==day){day=selectedDate;selectedID='';scrollTop=null}if(!dirty&&!saving)adopt();render();return true},async stateChanged(){if(dirty||saving||drag||activityRange.isDragging())return;adopt();if(active){await refresh();render()}},isBusy:()=>!!drag||!!framePopup||activityRange.isDragging()||dirty||!!saving};
+ return {openDate:changeDay,getView(){return {date:day,fullDay,visibleHours,showSuggestions,showNoteChanges,defaultProject,...(windowsClients?.getView()||{}),scrollMinute:Math.min(1440,viewMinute)}},cancelSelection(){if(!active)return;hideEvidence();if(activityRange.cancelSelection())return;if(drag){cancelDrag();return}selectedID='';paintBlocks();renderList();document.activeElement?.blur()},setRules(c){displayGap=c.displayGapMinutes??10;fileGap=c.fileGapMinutes||15;suggestionRules=c.suggestionRules||{}},refresh,render,flush,async setActive(value){active=value;if(!active){clearTimeout(nowTimer);hideEvidence();if(tip)tip.hidden=true;activityRange.hide();cancelDrag();return flush()}const selectedDate=getSelectedDate?.();if(selectedDate&&selectedDate!==day){day=selectedDate;selectedID='';scrollTop=null}if(!dirty&&!saving)adopt();render();return true},async stateChanged(){if(dirty||saving||drag||activityRange.isDragging())return;adopt();if(active){await refresh();render()}},isBusy:()=>!!drag||!!framePopup||activityRange.isDragging()||dirty||!!saving};
 }
