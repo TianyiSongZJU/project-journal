@@ -3,6 +3,7 @@ package main
 import (
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // Only explicitly confirmed terms can enter requests. Suggestions stay local.
@@ -12,6 +13,18 @@ var unsafeWord = regexp.MustCompile(`(?i)([0-9]{5}|^sk[-_]|密码|密钥|令牌|
 func validFeature(s string) bool {
 	return featureWord.MatchString(s) && !unsafeWord.MatchString(s)
 }
+func validDescriptions(descriptions map[string]string) bool {
+	if len(descriptions) > 10000 {
+		return false
+	}
+	for id, description := range descriptions {
+		if id == "" || len(id) > 128 || utf8.RuneCountInString(description) > 80 {
+			return false
+		}
+	}
+	return true
+}
+
 func validFeatures(groups map[string][]string) bool {
 	if len(groups) > 500 {
 		return false
@@ -76,6 +89,7 @@ func (s *visionState) recommend(id string, words []string) {
 
 func (c *visionConfig) attachFeatures(ids []string) {
 	c.hints = map[int][]string{}
+	c.descriptionsByIndex = map[int]string{}
 	c.leisureIndex, c.dailyIndex = 0, 0
 	for i, id := range ids {
 		if id != "" && id == c.Leisure {
@@ -83,6 +97,9 @@ func (c *visionConfig) attachFeatures(ids []string) {
 		}
 		if id != "" && id == c.Daily {
 			c.dailyIndex = i + 1
+		}
+		if description := strings.TrimSpace(c.Descriptions[id]); description != "" {
+			c.descriptionsByIndex[i+1] = description
 		}
 		if words := c.Features[id]; len(words) > 0 {
 			c.hints[i+1] = words

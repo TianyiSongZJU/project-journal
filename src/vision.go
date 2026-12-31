@@ -23,6 +23,8 @@ type visionConfig struct {
 	Leisure                  string `json:"leisure,omitempty"`
 	Daily                    string `json:"daily,omitempty"`
 	leisureIndex, dailyIndex int
+	Descriptions             map[string]string `json:"descriptions,omitempty"`
+	descriptionsByIndex      map[int]string
 	Features                 map[string][]string `json:"features,omitempty"`
 	SuggestFeatures          bool                `json:"suggestFeatures,omitempty"`
 	hints                    map[int][]string
@@ -159,7 +161,7 @@ func visionApps() map[string]string {
 	return nil
 }
 func (c visionConfig) valid() bool {
-	if !validFeatures(c.Features) || !c.validInstructions() {
+	if !validDescriptions(c.Descriptions) || !validFeatures(c.Features) || !c.validInstructions() {
 		return false
 	}
 	if !slices.Contains([]int{0, 960, 1200, 1440, 1920, 2400, 2880}, c.MaxWidth) || (c.Quality != 0 && (c.Quality < 40 || c.Quality > 95)) {
@@ -319,6 +321,10 @@ func (a *AutoCollector) handleVision(w http.ResponseWriter, r *http.Request) {
 			autoFail(w, errors.New("请检查提示词和休闲项目"), 400)
 			return
 		}
+		if !validDescriptions(draft.Descriptions) {
+			autoFail(w, errors.New("请检查项目描述，每个项目最多 80 字"), 400)
+			return
+		}
 		a.store.mu.Lock()
 		st, _, err := a.store.read()
 		a.store.mu.Unlock()
@@ -335,7 +341,12 @@ func (a *AutoCollector) handleVision(w http.ResponseWriter, r *http.Request) {
 			Config visionConfig
 			Key    string
 		}
-		if !decode(&req) || !req.Config.valid() {
+		decoded := decode(&req)
+		if decoded && !validDescriptions(req.Config.Descriptions) {
+			autoFail(w, errors.New("请检查项目描述，每个项目最多 80 字"), 400)
+			return
+		}
+		if !decoded || !req.Config.valid() {
 			autoFail(w, errors.New("请选择应用和 1 至 60 个项目，并检查预算"), 400)
 			return
 		}

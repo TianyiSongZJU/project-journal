@@ -75,6 +75,18 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   const features=page.locator('#vision-features');
   await features.locator('summary').click();
   await features.locator('select').selectOption('demo');
+  const description=features.locator('#vision-description');
+  const demoDescription='追踪观测数据、整理实验结果，准备研究进展汇报。';
+  await description.fill('测'.repeat(79)+'🌿尾');
+  assert.equal(await description.inputValue(),'测'.repeat(79)+'🌿');
+  assert.equal(await features.locator('[data-description-count]').innerText(),'80 / 80 字');
+  await description.fill(demoDescription);
+  await features.locator('select').selectOption('demo2');
+  assert.equal(await description.inputValue(),'');
+  await description.fill('草稿');
+  await description.fill('  ');
+  await features.locator('select').selectOption('demo');
+  assert.equal(await description.inputValue(),demoDescription);
   await features.locator('input[type=checkbox]').check();
   assert.match(await features.locator('[data-add]').first().innerText(),/协同训练/);
   await features.locator('[data-add]').first().click();
@@ -96,6 +108,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.equal(preview.messages[1].content[1].image_url.url,'data:image/jpeg;base64,…');
   const candidates=JSON.parse(preview.messages[1].content[0].text);
   assert.deepEqual(candidates.features,{'1':['云端训练']});
+  assert.deepEqual(candidates.descriptions,{'1':demoDescription});
   assert.deepEqual(candidates.personal,{'娱乐':3});
   assert.equal(JSON.stringify(preview).includes('协同训练'),false);
   await page.click('[data-prompt-view=prompt]');
@@ -109,6 +122,10 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   for(const [scheme,width] of [['light',1240],['dark',830]]){
    await page.setViewportSize({width,height:860});
    await page.evaluate(scheme=>window.JournalAppearance.apply({accent:'iris',scheme}),scheme);
+   await features.locator('summary').click();
+   assert(await features.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+   if(process.env.JOURNAL_UI_SHOTS)await features.screenshot({path:process.env.JOURNAL_UI_SHOTS+'/description-'+scheme+'.png',scale:'css'});
+   await features.locator('summary').click();
    if(process.env.JOURNAL_UI_SHOTS)await page.locator('#vision-prompt').screenshot({path:process.env.JOURNAL_UI_SHOTS+'/prompt-'+scheme+'.png',scale:'css'});
    assert(await page.locator('#vision-panel').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   }
@@ -120,6 +137,8 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.waitForFunction(async()=>(await (await fetch('/api/auto/vision/settings')).json()).config.projects?.length===2);
   await page.waitForFunction(()=>!document.querySelector('#vision-save').disabled);
   assert.deepEqual(await page.evaluate(async()=>(await (await fetch('/api/auto/vision/settings')).json()).config.features),{demo:['云端训练']});
+  assert.deepEqual(await page.evaluate(async()=>(await (await fetch('/api/auto/vision/settings')).json()).config.descriptions),{demo:demoDescription});
+  assert.equal(await description.inputValue(),demoDescription);
   assert.equal(await page.inputValue('[name=interval]'),'custom');
   assert.equal(await page.inputValue('[name=intervalSeconds]'),'75');
   assert.equal(await page.evaluate(async()=>(await fetch('/api/auto/vision/native',{headers:{'X-Journal-Token':'bad'}})).status),403);
@@ -145,6 +164,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
    await page.click('#vision-preview');
    await page.waitForSelector('#vision-request:visible');
    assert.match(await page.locator('#vision-request pre').textContent(),/星桥手记/);
+   assert(!(await page.locator('#vision-request pre').textContent()).includes(demoDescription));
    assert.equal(sent,0)
   }
   if(process.env.JOURNAL_SHOTS)await page.locator('#vision-test').screenshot({path:process.env.JOURNAL_SHOTS+'/preview.png',scale:'css'});
@@ -157,6 +177,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.click('#vision-preview');
   await page.waitForSelector('#vision-request:visible').catch(async e=>{console.log(await page.locator('#vision-test output').textContent(),errors);throw e});
   assert.match(await page.locator('#vision-request pre').textContent(),/研究进展/);
+  assert((await page.locator('#vision-request pre').textContent()).includes(demoDescription));
   assert.equal(sent,1);
   await page.fill('[name=quality]','60');
   await page.click('#vision-preview');

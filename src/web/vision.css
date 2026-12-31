@@ -151,13 +151,14 @@
 #vision-panel .vision-section:has(+.vision-field){margin-bottom:10px}
 #vision-panel .vision-section .vision-term-input input{width:0;flex:1}
 #vision-panel .vision-term-note{display:flex;gap:5px 12px;align-items:baseline;justify-content:space-between;flex-wrap:wrap;margin-top:5px}
-#vision-panel .vision-term-note [data-limit]{white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--green)}
-#vision-panel #vision-instructions,#vision-panel #vision-payload{width:100%;display:block;box-sizing:border-box;color:var(--ink);padding:8px 10px;border-radius:7px;line-height:1.65;font-size:var(--settings-body);user-select:text;white-space:pre-wrap;overflow-wrap:anywhere}
-#vision-panel #vision-instructions{font-family:inherit;border:1px solid var(--line);background:var(--panel);resize:vertical;min-height:86px}
+#vision-panel .vision-term-note :is([data-limit],[data-description-count]){white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--green)}
+#vision-panel :is(#vision-instructions,#vision-description),#vision-panel #vision-payload{width:100%;display:block;box-sizing:border-box;color:var(--ink);padding:8px 10px;border-radius:7px;line-height:1.65;font-size:var(--settings-body);user-select:text;white-space:pre-wrap;overflow-wrap:anywhere}
+#vision-panel :is(#vision-instructions,#vision-description){font-family:inherit;border:1px solid var(--line);background:var(--panel);resize:vertical;min-height:86px}
 #vision-panel #vision-payload{max-height:210px;overflow:auto;background:var(--editor-bg);margin:6px 0;font-family:inherit}
 #vision-panel [data-prompt-view]{padding:4px 9px;border-radius:6px;color:var(--muted)}
 #vision-panel [data-prompt-view][aria-pressed=true]{color:var(--green);background:color-mix(in srgb,var(--green) 10%,var(--panel))}
 #vision-panel [data-prompt-reset]{font-size:var(--settings-caption);min-height:20px;padding:0;color:var(--green)}
+#vision-panel #vision-description{min-height:58px}
 #vision-panel #vision-features label{min-height:32px;display:flex;align-items:center}
 #vision-panel #vision-features [data-enter]{color:var(--green);padding-inline:10px;background:var(--editor-bg);border-radius:7px}
 #vision-panel #vision-features [data-words]:empty{display:none}

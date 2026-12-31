@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -67,7 +69,7 @@ func TestPersonalClassification(t *testing.T) {
 }
 
 func TestVisionPromptSectionsAndOptions(t *testing.T) {
-	for n := 0; n < 16; n++ {
+	for n := 0; n < 32; n++ {
 		c := visionConfig{Unfinished: true, SuggestFeatures: n&8 != 0}
 		if n&1 != 0 {
 			c.Leisure = "p2"
@@ -77,6 +79,9 @@ func TestVisionPromptSectionsAndOptions(t *testing.T) {
 		}
 		if n&4 != 0 {
 			c.Features = map[string][]string{"p1": {"小星桥"}}
+		}
+		if n&16 != 0 {
+			c.Descriptions = map[string]string{"p1": "观测城市温度"}
 		}
 		items, ids := c.candidates([]Project{{ID: "p1", Name: "星桥"}, {ID: "p2", Name: "娱乐"}, {ID: "p3", Name: "日常"}})
 		c.attachFeatures(ids)
@@ -97,7 +102,7 @@ func TestVisionPromptSectionsAndOptions(t *testing.T) {
 			}
 			prev = pos
 		}
-		for key, want := range map[string]bool{"【判断个人活动】": n&3 != 0, "娱乐": n&1 != 0, "日常": n&2 != 0, "features": n&4 != 0, "keywords": n&8 != 0} {
+		for key, want := range map[string]bool{"【判断个人活动】": n&3 != 0, "娱乐": n&1 != 0, "日常": n&2 != 0, "features": n&4 != 0, "keywords": n&8 != 0, "descriptions": n&16 != 0} {
 			if strings.Contains(prompt, key) != want {
 				t.Fatalf("case %d: %s", n, key)
 			}
@@ -108,6 +113,67 @@ func TestVisionPromptSectionsAndOptions(t *testing.T) {
 		last := prompt[strings.LastIndex(prompt, "\n")+1:]
 		if r, ok := parseVision(last, len(items)); !ok || r.Choice != 0 || r.Basis != "unknown" {
 			t.Fatal("example must match parser", last)
+		}
+	}
+}
+
+func TestVisionProjectDescriptions(t *testing.T) {
+	const first = "private-id-1"
+	const second = "private-id-2"
+	full := strings.Repeat("字", 79) + "🌿"
+	c := visionConfig{Model: "qwen3.5-flash", Budget: 10, Interval: 60, Descriptions: map[string]string{first: full, second: "温度观测"}}
+	if !c.valid() {
+		t.Fatal("80 characters")
+	}
+	c.Descriptions[first] += "字"
+	if c.valid() {
+		t.Fatal("accepted 81 characters")
+	}
+	c.Descriptions[first] = full
+	items := []visionCandidate{{1, "示例", "测试"}}
+	// Demo requests do not call attachFeatures. Reusing a draft must drop stale indices.
+	for _, tc := range []struct {
+		ids  []string
+		want string
+	}{
+		{nil, ""}, {[]string{first}, full}, {[]string{second}, "温度观测"}, {[]string{"other"}, ""},
+	} {
+		if tc.ids != nil {
+			c.attachFeatures(tc.ids)
+		}
+		body := visionPayload(c, "Tester", "", items)
+		var request struct{ Messages []json.RawMessage }
+		var user struct{ Content []struct{ Text string } }
+		var input struct{ Descriptions map[int]string }
+		if json.Unmarshal(body, &request) != nil || json.Unmarshal(request.Messages[1], &user) != nil || json.Unmarshal([]byte(user.Content[0].Text), &input) != nil {
+			t.Fatal("invalid payload")
+		}
+		if input.Descriptions[1] != tc.want || len(input.Descriptions) > 1 || strings.Contains(string(body), "private-id") || strings.Contains(string(body), "descriptions") != (tc.want != "") {
+			t.Fatal("unexpected scope")
+		}
+	}
+	c.Descriptions[second] = "  "
+	c.attachFeatures([]string{second})
+	if len(c.descriptionsByIndex) != 0 {
+		t.Fatal("empty descriptions should not be sent")
+	}
+}
+
+func TestVisionDescriptionAPILimit(t *testing.T) {
+	a := AutoCollector{home: t.TempDir()}
+	c := visionConfig{Model: "qwen3.5-flash", Budget: 10, Interval: 60, Descriptions: map[string]string{"project": strings.Repeat("字", 81)}}
+	for _, method := range []string{"PUT", "POST"} {
+		path := "/api/auto/vision/settings"
+		var draft any = map[string]any{"config": c}
+		if method == "POST" {
+			path += "?preview=1"
+			draft = c
+		}
+		body, _ := json.Marshal(draft)
+		w := httptest.NewRecorder()
+		a.handleVision(w, httptest.NewRequest(method, path, bytes.NewReader(body)))
+		if w.Code != 400 || !strings.Contains(w.Body.String(), "80") {
+			t.Fatalf("%s: %d %s", method, w.Code, w.Body)
 		}
 	}
 }

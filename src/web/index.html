@@ -65,7 +65,7 @@
 </section><section id="vision-panel" class="paper-panel settings-panel">
 <details data-ui-panel="vision-options" id="vision-options">
 <summary><h2>窗口识别 <small id="vision-status"></small><small id="vision-usage" class="service-stats"></small></h2></summary>
-<p class="hint">开启后，前台窗口截图（含正文和侧栏）、应用名及候选项目名称和分组会发往所选服务。处理敏感资料前请暂停。</p>
+<p class="hint">开启后，前台窗口截图（含正文和侧栏）、应用名及候选项目的名称、分组、描述和识别词会发往所选服务。处理敏感资料前请暂停。</p>
 <form hidden autocomplete="off">
 <div class="vision-field"><span>模型服务</span><div class="vision-inputs"><select name="provider" aria-label="模型服务"><option value="qwen">千问 · 北京区</option><option value="custom">自定义接口</option></select><small data-custom>需支持 OpenAI 兼容的图文 Chat Completions</small></div></div>
 <div class="vision-field" data-custom><label for="vision-url">接口地址</label><input name="endpoint" id="vision-url" type="url" required maxlength="512" placeholder="https://api.example.com/v1"></div>
@@ -83,8 +83,11 @@
 <div class="vision-field"><span>娱乐</span><div class="vision-inputs"><select aria-label="娱乐归属项目" name="leisure"></select></div></div>
 <div class="vision-field"><span>日常</span><div class="vision-inputs"><select aria-label="日常归属项目" name="daily"></select></div></div>
 <div class="vision-field"><span></span><small>选择后加入识别候选，已完成项目也会随截图发送名称和分组。是否计入回顾由「管理分组」决定。</small></div></details>
-<details id="vision-features" data-ui-panel="vision-features" class="vision-section"><summary>项目识别词 <small>可选</small></summary>
+<details id="vision-features" data-ui-panel="vision-features" class="vision-section"><summary>项目描述与识别词 <small>可选</small></summary>
 <div class="vision-field"><span>对应项目</span><div class="vision-inputs"><select aria-label="识别词对应项目"></select></div></div>
+<div class="vision-field"><label for="vision-description">项目描述</label><div>
+<textarea data-plain-text id="vision-description" rows="2" aria-describedby="vision-description-note" placeholder="简述项目用途或独有线索，例如「整理观测数据，绘制城市温度分布图」。"></textarea>
+<div class="vision-term-note" id="vision-description-note"><small>保存在本机，仅作为候选时发送。请勿填写敏感信息。</small><small data-description-count></small></div></div></div>
 <div class="vision-field"><span>识别词</span><div><div class="vision-inputs" data-words></div>
 <div class="vision-inputs vision-term-input"><input type="text" placeholder="项目简称、专用术语" aria-label="项目识别词" maxlength="18"><button class="quiet" type="button" data-enter>添加</button></div>
 <div class="vision-term-note"><small>点词条修改，保存后仅发送候选项目的已确认词。</small><small data-limit aria-live="polite"></small></div></div></div>
