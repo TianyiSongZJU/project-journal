@@ -1,0 +1,73 @@
+const {chromium,webkit}=require(process.env.JOURNAL_PLAYWRIGHT_MODULE||'playwright');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict'),{spawn}=require('node:child_process');
+(async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'journal-sync-review-')),data=path.join(dir,'data'),local=path.join(dir,'local');fs.mkdirSync(data);fs.mkdirSync(local);
+ const server=spawn(process.env.JOURNAL_CORE,['--ui-only','--no-open','--data-dir',data,'--auto-home',local],{stdio:'ignore'});let browser;
+ try{
+  const sessionFile=path.join(os.tmpdir(),'project-journal-'+crypto.createHash('sha256').update(data).digest('hex').slice(0,24)+'.json');for(let i=0;i<150&&!fs.existsSync(sessionFile);i++)await new Promise(r=>setTimeout(r,100));const session=JSON.parse(fs.readFileSync(sessionFile));
+  browser=await(process.env.JOURNAL_BROWSER==='webkit'?webkit.launch({headless:true}):chromium.launch({channel:'msedge',headless:true}));
+  const page=await browser.newPage({viewport:{width:1240,height:850},deviceScaleFactor:2}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+
+  await page.addInitScript(()=>{window.journalMacHost=true;addEventListener('DOMContentLoaded',()=>{document.documentElement.classList.add('native-mac');const css=document.createElement('link');css.rel='stylesheet';css.href='macos.css';document.head.append(css)})});
+  await page.goto(session.url+'/?token='+session.token);await page.waitForFunction(()=>window.journalViewReady);
+  page.setDefaultTimeout(5500);
+  await page.evaluate(async()=>{
+   const data=await(await fetch('/api/state')).json(),now=new Date(),date=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-01';
+   data.state.projects=['论文研究','娱乐','日常'].map((name,i)=>({id:'p'+i,name,group:i?'休闲':'科研',color:'#799b98',note:'',completed:i===1,deadlines:[]}));
+   data.state.settings.projectGroups=['科研','休闲'];
+   data.state.entries=[1,2,4].map((hours,i)=>({date,projectId:'p'+i,kind:'hours',hours}));
+   const res=await fetch('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+   if(!res.ok)throw Error(await res.text());
+  });
+  await page.reload();await page.waitForFunction(()=>window.journalViewReady);
+  const snap=async(selector,name)=>{if(process.env.JOURNAL_UI_SHOTS)await page.locator(selector).screenshot({path:process.env.JOURNAL_UI_SHOTS+'/'+name+'.png',scale:'css'})};
+  const hours=()=>page.locator('#review-stats-breakdown strong').first().textContent();
+  assert.equal(await hours(),'1 小时');
+  assert.equal(await page.innerText('#project-filter>summary'),'项目筛选');
+  await snap('#project-filter>summary','label');
+  await page.click('#project-filter>summary');
+  const filter=page.locator('#filter-project-list');
+  await filter.locator('.project-list-status-toggle').click();
+  await filter.locator('[data-select-project-group*="休闲"]').check();
+  assert.equal(await hours(),'6 小时');
+  assert.equal(await page.innerText('#project-filter>summary'),'已选 2 项');
+  await snap('#filter-options','filter');
+  await page.click('#all-projects-filter');
+  assert.equal(await hours(),'1 小时');
+  await page.click('#mode-month');
+  assert.equal(await hours(),'1 小时');
+  const monday=await page.evaluate(()=>{
+   const d=new Date();d.setDate(1);d.setDate(1-(d.getDay()+6)%7);
+   return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+  });
+  await page.locator('#month-calendar [data-open-week="'+monday+'"]').first().evaluate(el=>el.click());
+  await page.waitForSelector('.weekly-hours-number');
+  assert.equal(await page.locator('.weekly-hours-number').textContent(),'1');
+  await page.click('#mode-year');
+  await page.click('[data-page=projects]');
+  await page.click('#manage-groups');
+  const row=page.locator('[data-original="休闲"]');
+  assert(!(await row.locator('input[type=checkbox]').isChecked()));
+  await snap('#groups-dialog','groups');
+  await row.locator('.group-name-input').fill('个人时间');
+  await page.locator('#groups-form').evaluate(form=>form.requestSubmit());
+  await page.waitForSelector('#groups-dialog',{state:'hidden'});
+  const settings=await page.evaluate(async()=>(await(await fetch('/api/state')).json()).state.settings);
+  assert.equal(settings.groupInvestment['个人时间'],false);
+  await page.click('[data-page=review]');
+  assert.equal(await hours(),'1 小时');
+  await page.click('#auto-entry');
+  await page.click('#auto-open-settings');
+  await page.locator('.dt-rule-list summary').first().click();
+  await page.locator('[data-suggestion-rule=context]').check();
+  await page.selectOption('#auto-context','3');
+  await page.selectOption('#auto-context-bridge','10');
+  await snap('.dt-rule-list:has([data-suggestion-rule=context])','rules');
+  await page.click('#auto-save-config');
+  await page.waitForSelector('#auto-settings-dialog',{state:'hidden'});
+  const c=await page.evaluate(async()=>(await(await fetch('/api/auto/status')).json()).config);
+  assert.equal(c.contextMinutes,3);assert.equal(c.contextBridge,10);assert.equal(c.suggestionRules.context,true);
+  assert.deepEqual(errors,[]);
+  console.log('PASS default review, manual selection, group rename and rule settings');
+ }finally{await browser?.close();server.kill();fs.rmSync(dir,{recursive:true,force:true})}
+})().catch(err=>{console.error(err);process.exitCode=1});

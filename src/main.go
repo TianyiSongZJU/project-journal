@@ -86,6 +86,7 @@ type Settings struct {
 	ProjectPaletteVersion  int                 `json:"projectPaletteVersion,omitempty"`
 	DistributionGroupYear  *bool               `json:"distributionGroupYear,omitempty"`
 	DistributionGroupMonth *bool               `json:"distributionGroupMonth,omitempty"`
+	GroupInvestment        map[string]bool     `json:"groupInvestment,omitempty"`
 	ProjectGroups          []string            `json:"projectGroups,omitempty"`
 	Estimates              map[string]*float64 `json:"estimates"`
 	ShowMonthProjects      bool                `json:"showMonthProjects,omitempty"`
@@ -195,6 +196,11 @@ func validate(s State) error {
 			return errors.New("分组名称不能为空、重复或过长")
 		}
 		groups[g] = true
+	}
+	for group := range s.Settings.GroupInvestment {
+		if !groups[group] {
+			return errors.New("投入设置包含未知分组")
+		}
 	}
 	if s.Settings.AppAliases != nil {
 		if len(*s.Settings.AppAliases) > 100 {

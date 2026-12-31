@@ -505,7 +505,7 @@ private func journalPendingMenuTitle(_ count:Int)->NSAttributedString {
  }
  let attachment=NSTextAttachment();attachment.image=image;attachment.bounds=NSRect(x:0,y:-5,width:20,height:20)
  let text=NSMutableAttributedString(attachment:attachment)
- text.append(NSAttributedString(string:"  可采纳建议",attributes:[.font:NSFont.systemFont(ofSize:12,weight:.medium),.foregroundColor:NSColor.labelColor]))
+ text.append(NSAttributedString(string:"  待核对时间",attributes:[.font:NSFont.systemFont(ofSize:12,weight:.medium),.foregroundColor:NSColor.labelColor]))
  text.append(NSAttributedString(string:"\t\(count) 天",attributes:[.font:NSFont.systemFont(ofSize:10),.foregroundColor:journalMenuGreen]))
  let paragraph=NSMutableParagraphStyle();paragraph.tabStops=[NSTextTab(textAlignment:.right,location:195)];paragraph.defaultTabInterval=195
  text.addAttribute(.paragraphStyle,value:paragraph,range:NSRange(location:0,length:text.length));return text
@@ -707,7 +707,7 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
   menu.autoenablesItems=false
   let heading=NSMenuItem();let summary=JournalMenuSummaryView(frame:NSRect(x:0,y:0,width:260,height:72));heading.view=summary;menuSummary=summary;menu.addItem(heading);menu.addItem(journalMenuDivider())
   let deadlineItem=NSMenuItem();let deadlineInfo=JournalMenuInfoView();deadlineInfo.update(title:"今日截止",detail:"读取中…",symbol:"flag",color:journalMenuMuted);deadlineInfo.makeAction(target:self,action:#selector(openTodayDeadlines));deadlineItem.view=deadlineInfo;deadlineItem.isEnabled=true;menuDeadlineInfo=deadlineInfo;menu.addItem(deadlineItem)
-  let reminder=NSMenuItem(title:"可采纳建议",action:nil,keyEquivalent:"");let reminderInfo=JournalMenuInfoView();reminderInfo.update(title:"可采纳建议",detail:"准备中…",symbol:"clock.arrow.circlepath",color:.secondaryLabelColor);reminder.view=reminderInfo;reminder.isEnabled=false;menuReminderInfo=reminderInfo;menu.addItem(reminder);reminderItem=reminder
+  let reminder=NSMenuItem(title:"待核对时间",action:nil,keyEquivalent:"");let reminderInfo=JournalMenuInfoView();reminderInfo.update(title:"待核对时间",detail:"准备中…",symbol:"clock.arrow.circlepath",color:.secondaryLabelColor);reminder.view=reminderInfo;reminder.isEnabled=false;menuReminderInfo=reminderInfo;menu.addItem(reminder);reminderItem=reminder
   let state=NSMenuItem();let trackingInfo=JournalMenuInfoView();trackingInfo.update(title:"自动记录",detail:"读取中…",symbol:"record.circle",color:.secondaryLabelColor);state.view=trackingInfo;state.isEnabled=false;menuTrackingInfo=trackingInfo;menu.addItem(state);trackingStatusItem=state
   trackingInfo.makeToggle(target:self,action:#selector(toggleTracking));trackingInfo.control.isEnabled=false;trackingToggleItem=state
 
@@ -791,7 +791,7 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
  func refreshPendingSuggestions(){
   guard let observer=observer,!pendingCheckInFlight else{return}
   pendingCheckInFlight=true;reminderGeneration += 1;let generation=reminderGeneration
-  if !pendingHasResult{menuReminderInfo?.update(title:"可采纳建议",detail:"准备中…",symbol:"clock.arrow.circlepath",color:.secondaryLabelColor);reminderItem?.isEnabled=false}
+  if !pendingHasResult{menuReminderInfo?.update(title:"待核对时间",detail:"准备中…",symbol:"clock.arrow.circlepath",color:.secondaryLabelColor);reminderItem?.isEnabled=false}
 
   let formatter=DateFormatter();formatter.locale=Locale(identifier:"en_US_POSIX");formatter.dateFormat="yyyy-MM-dd"
   var parts=URLComponents(url:observer.server.appendingPathComponent("api/auto/timeline"),resolvingAgainstBaseURL:false)!;parts.queryItems=[URLQueryItem(name:"reminders",value:formatter.string(from:Date()))]
@@ -806,14 +806,14 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
    DispatchQueue.main.async{
     guard let self=self,generation==self.reminderGeneration,let item=self.reminderItem else{return}
     self.pendingCheckInFlight=false
-    guard let days=result else{if !self.pendingHasResult{self.menuReminderInfo?.update(title:"可采纳建议",detail:"稍后重试",symbol:"exclamationmark.circle",color:.systemOrange);item.isEnabled=false};return}
+    guard let days=result else{if !self.pendingHasResult{self.menuReminderInfo?.update(title:"待核对时间",detail:"稍后重试",symbol:"exclamationmark.circle",color:.systemOrange);item.isEnabled=false};return}
     self.pendingHasResult=true;item.representedObject=days.count;item.submenu=nil
-    if days.isEmpty{item.attributedTitle=nil;item.setAccessibilityLabel(nil);item.view=self.menuReminderInfo;item.title="可采纳建议";self.menuReminderInfo?.update(title:"可采纳建议",detail:incomplete ? "部分线索待同步":"暂无",symbol:incomplete ? "arrow.triangle.2.circlepath":"tray",color:journalMenuMuted);item.isEnabled=false;return}
-    item.view=nil;item.title="可采纳建议";item.image=nil;item.attributedTitle=journalPendingMenuTitle(days.count);item.setAccessibilityLabel("可采纳建议，\(days.count)天");item.toolTip="过去7天（不含今天）有\(days.count)天有可采纳建议"+(incomplete ? "，部分线索待同步":"");item.isEnabled=true
+    if days.isEmpty{item.attributedTitle=nil;item.setAccessibilityLabel(nil);item.view=self.menuReminderInfo;item.title="待核对时间";self.menuReminderInfo?.update(title:"待核对时间",detail:incomplete ? "部分线索待同步":"暂无",symbol:incomplete ? "arrow.triangle.2.circlepath":"tray",color:journalMenuMuted);item.isEnabled=false;return}
+    item.view=nil;item.title="待核对时间";item.image=nil;item.attributedTitle=journalPendingMenuTitle(days.count);item.setAccessibilityLabel("待核对时间，\(days.count)天");item.toolTip="过去7天（不含今天）有\(days.count)天有待核对时间"+(incomplete ? "，部分线索待同步":"");item.isEnabled=true
     let dates=NSMenu();dates.autoenablesItems=false
     for day in days {
      guard let date=day["date"] as? String,let minutes=day["minutes"] as? Int,minutes>0 else{continue}
-     let title="\(date.suffix(5).replacingOccurrences(of:"-",with:"/")) · 可采纳 \(minutes) 分钟"
+     let title="\(date.suffix(5).replacingOccurrences(of:"-",with:"/")) · 待核对 \(minutes) 分钟"
      let entry=dates.addItem(withTitle:title,action:#selector(self.openReminderDate(_:)),keyEquivalent:"")
      entry.target=self
      entry.representedObject=date
@@ -830,7 +830,7 @@ final class JournalApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNav
  func navigatePendingReminder(){
   guard let date=pendingReminderDate else{return}
   pendingReminderDate=nil
-  webView?.callAsyncJavaScript("return await window.journalOpenTimelineDate(date);",arguments:["date":date],in:nil,in:.page,completionHandler:nil)
+  webView?.callAsyncJavaScript("return await window.journalOpenTimelineDate(date,null,true);",arguments:["date":date],in:nil,in:.page,completionHandler:nil)
  }
  func updateTrackingMenu(_ state:[String:Any]){
   let enabled=state["enabled"]as?Bool ?? false,activity=state["activityEnabled"]as?Bool ?? false,status=state["status"]as?String ?? "正在读取"

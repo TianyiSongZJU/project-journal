@@ -30,3 +30,55 @@ func TestDailyMenuDeadlineCount(t *testing.T) {
 		t.Fatalf("expected no deadlines, got %d", got)
 	}
 }
+
+func TestLeisureDefaultOverrideAndCloudRoundTrip(t *testing.T) {
+	st := fixture()
+	st.Settings.ProjectGroups = []string{"休闲"}
+	st.Projects = append(st.Projects, Project{ID: "p2", Group: "休闲", Name: "娱乐", Completed: true, Color: "#557799"})
+	st.Entries = append(st.Entries, Entry{ProjectID: "p2", Date: "2026-10-22", Kind: "hours", Hours: 2})
+	check := func(s State, want float64) {
+		t.Helper()
+		if got, _, _ := dailyMenuHours(s, "2026-10-22"); got != want {
+			t.Fatalf("hours %v, want %v", got, want)
+		}
+	}
+	check(st, 1.5)
+	for _, include := range []bool{false, true} {
+		st.Settings.GroupInvestment = map[string]bool{"休闲": include}
+		store := &Store{dir: t.TempDir()}
+		if _, err := store.save(st, "new"); err != nil {
+			t.Fatal(err)
+		}
+		local, _, err := store.read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := cloudRecords(local, nil).unpack()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if val, ok := got.Settings.GroupInvestment["休闲"]; !ok || val != include || len(got.Entries) != 2 {
+			t.Fatal("lost setting or entries")
+		}
+		if include {
+			check(got, 3.5)
+		} else {
+			check(got, 1.5)
+		}
+	}
+	st.Settings.ProjectGroups = nil
+	if validate(st) == nil {
+		t.Fatal("orphan setting accepted")
+	}
+}
+
+func TestExplicitPersonalMatchStillStopsContextAfterOptIn(t *testing.T) {
+	a := &AutoCollector{home: t.TempDir()}
+	v := a.visionLocked()
+	v.state.Config.Leisure = "p1"
+	v.Unlock()
+	st := fixture()
+	if st.excludedProjects()["p1"] || !a.contextOptions(st, AutoConfig{})["excluded"].(map[string]bool)["p1"] {
+		t.Fatal("personal boundary must be independent of review settings")
+	}
+}

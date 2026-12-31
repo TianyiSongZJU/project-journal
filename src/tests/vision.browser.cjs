@@ -28,7 +28,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.evaluate(()=>{window.journalVisionPermission=async check=>({supported:true,accessibility:check==='accessibility',granted:true})});
   await page.route('**/api/auto/vision/settings',async route=>{
    const response=await route.fetch(),data=await response.json();
-   await route.fulfill({response,json:{...data,resources:{samples:4,captureMs:192,cpuMs:46,maxRSSBytes:125468672,modelMs:2350}}})
+   await route.fulfill({response,json:{...data,recommendations:{demo:{'推理加速':2,'协同训练':5}},resources:{samples:4,captureMs:192,cpuMs:46,maxRSSBytes:125468672,modelMs:2350}}})
   });
   await page.click('[data-section=vision-panel]');
   await page.waitForSelector('#vision-options form:visible').catch(async e=>{console.log(errors,await page.locator('#vision-panel').innerText());throw e});
@@ -72,9 +72,54 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.check('[name=unfinished]');
   assert.equal(await page.innerText('#vision-count'),'合计 2 项');
   await page.check('#vision-apps input:first-of-type >> nth=0');
+  const features=page.locator('#vision-features');
+  await features.locator('summary').click();
+  await features.locator('select').selectOption('demo');
+  await features.locator('input[type=checkbox]').check();
+  assert.match(await features.locator('[data-add]').first().innerText(),/协同训练/);
+  await features.locator('[data-add]').first().click();
+  await features.locator('[data-edit]').click();
+  await features.locator('input[type=text]').fill('云端训练');
+  await features.locator('[data-enter]').click();
+  if(process.env.JOURNAL_UI_SHOTS)await features.screenshot({path:process.env.JOURNAL_UI_SHOTS+'/features.png'});
+  assert.match(await features.locator('[data-limit]').innerText(),/本项目 1 个词，最多 5 个/);
+  await features.locator('summary').click();
+  await page.click('#vision-personal>summary');
+  await page.selectOption('[name=leisure]','demo3');
+  assert.equal(await page.innerText('#vision-count'),'合计 3 项');
+  await page.click('#vision-prompt>summary');
+  await page.fill('#vision-instructions','先看当前选中的文档标题。');
+  await page.waitForFunction(()=>document.querySelector('#vision-payload').textContent.includes('先看当前选中'));
+  await page.click('[data-prompt-view=body]');
+  await page.waitForFunction(()=>document.querySelector('#vision-payload').textContent.includes('data:image/jpeg'));
+  const preview=JSON.parse(await page.innerText('#vision-payload'));
+  assert.equal(preview.messages[1].content[1].image_url.url,'data:image/jpeg;base64,…');
+  const candidates=JSON.parse(preview.messages[1].content[0].text);
+  assert.deepEqual(candidates.features,{'1':['云端训练']});
+  assert.deepEqual(candidates.personal,{'娱乐':3});
+  assert.equal(JSON.stringify(preview).includes('协同训练'),false);
+  await page.click('[data-prompt-view=prompt]');
+  await page.click('[data-prompt-reset]');
+  await page.waitForFunction(()=>document.querySelector('#vision-payload').textContent.includes('【定位当前活动】'));
+  const finalPrompt=await page.innerText('#vision-payload');
+  assert.match(finalPrompt,/【匹配项目】[\s\S]*features[\s\S]*【判断个人活动】[\s\S]*娱乐：[\s\S]*【无法确定】[\s\S]*【输出】/);
+  assert(!finalPrompt.includes('日常'));
+  assert(finalPrompt.includes('没有完整名称时'));
+  assert(finalPrompt.includes('多条线索相互印证'));
+  for(const [scheme,width] of [['light',1240],['dark',830]]){
+   await page.setViewportSize({width,height:860});
+   await page.evaluate(scheme=>window.JournalAppearance.apply({accent:'iris',scheme}),scheme);
+   if(process.env.JOURNAL_UI_SHOTS)await page.locator('#vision-prompt').screenshot({path:process.env.JOURNAL_UI_SHOTS+'/prompt-'+scheme+'.png',scale:'css'});
+   assert(await page.locator('#vision-panel').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  }
+  await page.setViewportSize({width:1240,height:850});
+  await page.click('#vision-prompt>summary');
+  await page.selectOption('[name=leisure]','');
+  await page.click('#vision-personal>summary');
   await page.click('#vision-save');
   await page.waitForFunction(async()=>(await (await fetch('/api/auto/vision/settings')).json()).config.projects?.length===2);
   await page.waitForFunction(()=>!document.querySelector('#vision-save').disabled);
+  assert.deepEqual(await page.evaluate(async()=>(await (await fetch('/api/auto/vision/settings')).json()).config.features),{demo:['云端训练']});
   assert.equal(await page.inputValue('[name=interval]'),'custom');
   assert.equal(await page.inputValue('[name=intervalSeconds]'),'75');
   assert.equal(await page.evaluate(async()=>(await fetch('/api/auto/vision/native',{headers:{'X-Journal-Token':'bad'}})).status),403);

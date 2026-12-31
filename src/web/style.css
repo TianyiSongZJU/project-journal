@@ -1834,7 +1834,7 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
 @container (max-width:220px){
  .dt-match-label{grid-template-columns:8px minmax(0,1fr);gap:1px 6px}
  .dt-match-time{grid-column:2}
- .dt-match-label>i{grid-column:1;grid-row:2}
+ .dt-match-label>i{grid-column:1;grid-row:1 / span 2}
  .dt-match-row::before{left:3px}
 }
 @media(prefers-reduced-motion:no-preference){
@@ -1865,6 +1865,8 @@ html .sliding-choice.workspace-nav>button.active,html body .sliding-choice>butto
 /* The expanded band meets the original grid only along the right edge. */
 .dt-match-panel::after{content:"";position:absolute;left:10px;right:var(--join-width);top:var(--focus-top);height:var(--focus-height);background:color-mix(in srgb,var(--green) 3%,transparent);border-radius:6px 0 0 6px;pointer-events:none}
 .dt-match-row{z-index:1}
+.dt-match-panel .dt-unmatched{position:absolute;left:53px;width:5px;height:5px;box-sizing:border-box;border:1px solid var(--muted);border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
+@container (max-width:220px){.dt-match-panel .dt-unmatched{left:14px}}
 .dt-match-row.is-current{right:var(--join-width)}
 .dt-match-cursor{display:none;position:absolute;right:0;height:1px;transform:translateY(-50%);z-index:15;pointer-events:none;background:linear-gradient(90deg,color-mix(in srgb,var(--green) 45%,transparent) var(--panel-width),color-mix(in srgb,var(--green) 26%,transparent))}
 .dt-grid:has(.dt-match-rail.is-expanded)>.dt-match-cursor{display:block}
@@ -2051,3 +2053,13 @@ html[data-scheme=dark] .dt-peek{--white:rgb(255 255 255 / .19)}
 .dt-frame-tip .dt-minute-form button[type=submit]{color:var(--panel);background:var(--green);border:0;padding-inline:10px;font-weight:550;white-space:nowrap}
 .dt-minute-form small{grid-column:1/-1;color:var(--muted)}
 .dt-minute-form small:empty{display:none}
+#groups-dialog{width:min(540px,95vw)}
+#groups-list .group-edit-row{grid-template-columns:minmax(0,1fr) 60px 78px 48px 24px!important;gap:8px}
+#groups-list .group-investment{display:inline-flex;gap:5px;align-items:center;justify-content:center;font-size:11px;color:var(--muted);margin:0;cursor:pointer;white-space:nowrap}
+#groups-list .group-investment:has(:checked){color:var(--green)}
+#groups-list .group-investment input{margin:0;min-height:0;width:13px;height:13px;accent-color:var(--green)}
+#filter-project-list .review-excluded{margin-left:auto;color:var(--muted);font-size:10px;white-space:nowrap}
+@media(max-width:480px){#groups-list .group-edit-row{grid-template-columns:minmax(0,1fr) 72px 48px 24px!important;gap:4px}#groups-list .group-edit-row>small{display:none}}
+.context-limits:not([hidden]){display:flex;align-items:center;gap:10px 20px;flex-wrap:wrap;padding:6px 0 10px}
+.context-limits label{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:11px;margin:0}
+.context-limits select{width:auto;min-height:28px;font:inherit;padding-block:3px}

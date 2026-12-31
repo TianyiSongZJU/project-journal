@@ -477,10 +477,23 @@ func effectiveAutoStats(c AutoConfig, s AutoStats) AutoStats {
 	return s
 }
 
-// Match the all-project daily total in the UI; entries already include applied timelines.
+// Mirror the default review filter. Explicit project queries still see all entries.
+func (st State) excludedProjects() map[string]bool {
+	excluded := map[string]bool{}
+	for _, p := range st.Projects {
+		group := strings.TrimSpace(p.Group)
+		include, ok := st.Settings.GroupInvestment[group]
+		if (!ok && group == "休闲") || (ok && !include) {
+			excluded[p.ID] = true
+		}
+	}
+	return excluded
+}
+
 func dailyMenuHours(st State, date string) (total, estimated float64, missing int) {
+	excluded := st.excludedProjects()
 	for _, entry := range st.Entries {
-		if entry.Date != date {
+		if entry.Date != date || excluded[entry.ProjectID] {
 			continue
 		}
 		hours, ok := autoEntryHours(st, entry)

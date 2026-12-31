@@ -352,7 +352,7 @@ function limitForeground(slots,candidates,gapMinutes,{blocks,dismissed,nowEnd}){
  return out.sort((a,b)=>a.start-b.start);
 }
 
-export function suggestTimeSlots({activities=[],files=[],idle=[],projectIds=[],projectNames={},gapMinutes=15,rules={},projectLabel=id=>id,visionDetails,blocks=[],dismissed=[],nowEnd=1440}){
+export function suggestTimeSlots({activities=[],files=[],idle=[],projectIds=[],projectNames={},context,gapMinutes=15,rules={},projectLabel=id=>id,visionDetails,reviewSignals,blocks=[],dismissed=[],nowEnd=1440}){
  const exact=new Set(activities.filter(measuredActivity).map(a=>a.start));
  for(const a of activities)if(!measuredActivity(a))exact.delete(Math.floor(a.start/15)*15);
  const known=new Set(projectIds),slots=Array.from({length:96},(_,i)=>({start:i*15,end:(i+1)*15,active:0,projects:new Map(),files:[],nearFiles:[],intervals:[],legacyOnly:true}));
@@ -420,7 +420,7 @@ export function suggestTimeSlots({activities=[],files=[],idle=[],projectIds=[],p
    devices:[...new Set([...(devices||[]),...(files||[]).flatMap(f=>f.devices||[])])]};
  });
  if(!exact.size&&!idle.length)return coarse;
- return minuteSuggestions({activities,files:fileChanges,idle,blocks,dismissed,known,rules,label:projectLabel,gapMinutes,nowEnd,details:visionDetails,coarse});
+ return minuteSuggestions({activities,context,files:fileChanges,idle,blocks,dismissed,known,rules,label:projectLabel,gapMinutes,nowEnd,details:visionDetails,coarse,reviewSignals});
 }
 // A shorter saved selection or dismissal can cut through older, coarser evidence.
 function splitCoveredSlots(slots,blocks,dismissed){

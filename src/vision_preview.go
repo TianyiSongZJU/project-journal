@@ -50,6 +50,9 @@ func (a *AutoCollector) testVision(w http.ResponseWriter, r *http.Request) {
 	items := []visionCandidate{{1, "星桥手记", "开发"}, {2, "端云推理", "科研"}, {3, "中期答辩", "山谷"}, {4, "中期答辩", "海风"}}
 	var projects []Project
 	app := "Demo"
+	if req.Demo {
+		c.Instructions = ""
+	}
 	if !req.Demo {
 		app = "Manual"
 		a.store.mu.Lock()
@@ -60,7 +63,9 @@ func (a *AutoCollector) testVision(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		projects = st.Projects
-		items, _ = c.candidates(projects)
+		var ids []string
+		items, ids = c.candidates(projects)
+		c.attachFeatures(ids)
 	}
 	text, _ := json.Marshal(items)
 	if len(items) == 0 || len(items) > 60 || len(text) > 12000 {
@@ -116,7 +121,7 @@ func (a *AutoCollector) testVision(w http.ResponseWriter, r *http.Request) {
 	a.persistVision()
 	v.Unlock()
 	decision := "证据不足，跳过"
-	if n := result.pick(items); status == "ok" && n > 0 {
+	if n := c.pick(result, items); status == "ok" && n > 0 {
 		decision = items[n-1].Name
 		if req.Demo {
 			for _, item := range items {

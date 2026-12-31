@@ -16,7 +16,7 @@ func TestVisionStrict(t *testing.T) {
 			t.Fatal(bad)
 		}
 	}
-	for _, r := range []visionResult{{1, 84, "title", ""}, {1, 100, "content", ""}, {0, 99, "title", ""}} {
+	for _, r := range []visionResult{{Choice: 1, Confidence: 84, Basis: "title"}, {Choice: 1, Confidence: 100, Basis: "content"}, {Confidence: 99, Basis: "title"}} {
 		if r.trusted() {
 			t.Fatal(r)
 		}

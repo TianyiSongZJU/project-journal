@@ -1,3 +1,4 @@
+import {reviewIncludes} from './investment.js';
 import {allocationSummary} from './suggestion-rows.js';
 import {addDays,dateKey,parseDate,entryHours,otherEntry} from './model.js';
 
@@ -30,7 +31,7 @@ export function sanitizeTimeReview(raw={},today){
 export function buildTimeReview(state,{start,end,startHour=8,projectIds=[],highlightWeekends=false}){
  if(!validTimeDate(start)||!validTimeDate(end)||start>end)throw Error('请选择有效的起止日期。');
  const dates=[];for(let d=start;d<=end;d=addDays(d,1)){dates.push(d);if(dates.length>TIME_REVIEW_LIMIT)throw Error('一次最多查看 366 天，请缩小日期范围。')}
- const selected=new Set(projectIds),projects=state.projects.filter(p=>!selected.size||selected.has(p.id)),known=new Set(projects.map(p=>p.id));
+ const include=reviewIncludes(state,new Set(projectIds)),projects=state.projects.filter(p=>include(p.id)),known=new Set(projects.map(p=>p.id));
  const first=startHour===0?0:32,summary=Array.from({length:96-first},(_,i)=>({start:(first+i)*15,minutes:0,days:0,parts:new Map()}));
  let totalMinutes=0,visibleMinutes=0,unlocatedHours=0,estimatedHours=0,missingEstimates=0,conflictMinutes=0;
  const usedProjects=new Set(),rows=[];

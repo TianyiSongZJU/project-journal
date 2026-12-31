@@ -20,7 +20,7 @@ function minuteVotes(a,i){
  return (p.minutes||[]).filter(m=>m.at===i%5&&m.count>0&&m.project);
 }
 
-function appClaims(track,rules,known,label){
+function appClaims(track,rules,known,label,blocked){
  const claims=new Map();
  for(const [t,x] of track){
   if(x.direct){claims.set(t,{id:x.direct,confidence:'strong',reason:'项目手记前台打开该项目'});continue}
@@ -42,11 +42,11 @@ function appClaims(track,rules,known,label){
   const x=claims.get(t);
   if(prev&&prev.x.id&&prev.x.id===x.id&&!prev.x.mixed&&!x.mixed&&t-prev.t<=5){
    let continuous=true;
-   for(let k=prev.t;k<=t;k++)if(!track.has(k)||track.get(k).boundary)continuous=false;
+   for(let k=prev.t;k<=t;k++)if(!track.has(k)||track.get(k).boundary||blocked.has(k))continuous=false;
    if(continuous){
     prev.x.confidence=x.confidence='strong';
     if(rules.interpolate!==false)for(let k=prev.t+1;k<t;k++)
-     claims.set(k,{id:x.id,confidence:'medium',reason:'同一应用连续活跃，前后识别到同一项目'});
+     claims.set(k,{id:x.id,confidence:'medium',from:prev.t,to:t,reason:'同一应用连续活跃，前后识别到同一项目'});
    }
   }
   prev={t,x};
@@ -97,11 +97,58 @@ function linkHelpers(d,totals,anchors,quarters,blocks,rules){
    const row=totals.get(t)||{amounts:new Map(),unknown:0,issues:[]};
    const p=row.amounts.get(id)||{seconds:0,reasons:[]};
    p.seconds=Math.min(d.active.get(t),p.seconds+seconds);
-   p.confidence='medium';p.linked=true;
+   p.confidence='medium';p.linked=true;p.link={from,to,apps};
    p.reasons.push('跨应用关联 · 前后同一项目，计入 '+apps.join('、')+' 的活跃时间');
    row.amounts.set(id,p);totals.set(t,row);credited.add(t);
   }
  }
+}
+
+// Only a real match or an actual save anchors a run. A newly inferred
+// minute cannot renew the window or bridge a gap on a different device.
+function extendContext(d,totals,anchors,hints,quarters,blocks,dismissed,rules,context){
+ const limit=context.minutes||5,bridge=context.bridge||15;
+ const excluded=id=>context.excluded?.[id]===true;
+ let previous=null;
+ const run=[];
+ function finish(next){
+  if(previous){
+   const paired=next&&next.id===previous.id&&next.t-previous.t<=bridge;
+   for(const {t,row} of run){
+    if(!paired&&(t-previous.t>limit||previous.file))break;
+    const apps=[...row.unassigned.keys()];
+    const compatible=anchor=>rules.crossApp!==false||!anchor.file&&apps.every(app=>app===anchor.app);
+    if(!compatible(previous)||paired&&!compatible(next))break;
+    const seconds=Math.min(d.active.get(t),[...row.unassigned.values()].reduce((sum,s)=>sum+s,0));
+    const why=paired?'前后同项目，关联中间的活跃时间':'沿用最近识别的项目，仅计入前台活跃时间';
+    const link={from:previous.t,fromFile:previous.file,to:paired?next.t:null,toFile:paired&&next.file,apps};
+    const confidence=paired&&!previous.file&&!next.file?'strong':'medium';
+    row.amounts.set(previous.id,{seconds,confidence,linked:true,link,reasons:[why+' · '+apps.join('、')]});
+   }
+  }
+  previous=next;run.length=0;
+ }
+ for(const t of [...d.active.keys()].sort((a,b)=>a-b)){
+  if(!d.active.has(t-1))finish(null);
+  const row=totals.get(t),anchor=anchors.get(t),files=hints.get(t);
+  const saves=files?[...files].filter(([,f])=>f.at===t).map(([id])=>id):[];
+  if(!row||!quarters.has(t-t%15)||d.blocked.has(t)||row.issues.length||row.amounts.size>1||
+     [...row.amounts].some(([id,p])=>excluded(id)||p.mixed)||
+     dismissed.some(b=>b.start<=t&&t<b.end)||blocks.some(b=>b.start<=t&&t<b.end&&b.projectId!==(anchor?.id||previous?.id))||
+     saves.length>1||saves.some(id=>excluded(id)||anchor&&anchor.id!==id)){
+   finish(null);continue;
+  }
+  if(anchor){finish({...anchor,t});continue}
+  if(saves.length){finish({t,id:saves[0],file:true});continue}
+  if(!previous)continue;
+  if(row.amounts.size){
+   if(!row.amounts.has(previous.id))finish(null);
+   continue;
+  }
+  if(!row.unassigned?.size||files&&(!files.has(previous.id)||files.size>1)){finish(null);continue}
+  run.push({t,row});
+ }
+ finish(null);
 }
 
 // Return file hints separately. Never let a save become its own corroboration.
@@ -121,14 +168,14 @@ function fileHints(files,gap,rules,known,blocked,nowEnd){
    const from=rules.fileBack===false?at:repeated?last:Math.max(0,at-Math.min(4,gap));
    for(let t=at;t>=from&&!blocked.has(t);t--){
     if(!hints.has(t))hints.set(t,new Map());
-    hints.get(t).set(id,{at,repeated});
+    hints.get(t).set(id,{at,repeated,previous:repeated&&from<at?last:null});
    }
   }
  }
  return hints;
 }
 
-export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],known,rules,label,gapMinutes,nowEnd,details,coarse}){
+export function minuteSuggestions({activities,context={},files,idle,blocks=[],dismissed=[],known,rules,label,gapMinutes,nowEnd,details,coarse,reviewSignals}){
  const devices=new Map(),quarters=new Set(),seen=new Set(),legacy=new Set();
  const device=x=>{
   const id=minuteDevice(x);
@@ -155,7 +202,8 @@ export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],
     d.helpers.get(t).set(a.app,seconds);
    }
    if((journal||a.app==='项目手记')&&!direct)return;
-   track.set(t,{app:a.app,seconds,direct,boundary:!!(a.boundaryMask&(1<<i)),votes:rules.vision===false?[]:minuteVotes(a,i)});
+   const sampled=!!a.unmatchedMask||a.visionClues?.some(c=>c?.count>0);
+   track.set(t,{app:a.app,seconds,direct,sampled,boundary:!!(a.boundaryMask&(1<<i)),votes:rules.vision===false?[]:minuteVotes(a,i)});
   });
  }
  for(const a of idle)for(let i=0;i<15;i++)if(a.mask&(1<<i)){
@@ -168,23 +216,35 @@ export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],
  const reserved=(t,id)=>blocks.some(b=>b.start<=t&&t<b.end)||
   dismissed.some(b=>b.projectId===id&&b.start<=t&&t<b.end);
  for(const d of devices.values()){
+  // A personal match is a hard boundary even for the older interpolation
+  // and file-back rules. Keep its own measured seconds available.
+  if(context.excluded)for(const track of d.tracks.values())for(const [t,x] of track){
+   if(context.excluded[x.direct]===true||x.votes.some(v=>context.excluded[v.project]===true))d.blocked.add(t);
+  }
   const hints=fileHints(d.files,Math.min(120,gapMinutes),rules,known,d.blocked,nowEnd);
   const totals=new Map(),anchors=new Map();
   for(const track of d.tracks.values()){
-   const claims=appClaims(track,rules,known,label);
+   const claims=appClaims(track,rules,known,label,d.blocked);
    for(const [t,x] of track){
     const q=Math.floor(t/15)*15;
     if(!quarters.has(q))continue;
     const claim=claims.get(t);
     if(!totals.has(t))totals.set(t,{amounts:new Map(),unknown:0,issues:[]});
     const row=totals.get(t);
-    if(!claim){row.unknown+=x.seconds;continue}
+    if(!claim){
+     row.unknown+=x.seconds;
+     if(x.sampled)(row.unassigned??=new Map()).set(x.app,x.seconds);
+     continue;
+    }
     if(!claim.id){row.issues.push(claim);continue}
     const id=claim.id;
     if(!claim.mixed&&(x.direct||x.votes.length))anchors.set(t,{id,app:x.app});
     const p=row.amounts.get(id)||{seconds:0,reasons:[],confidence:'strong'};
     p.seconds+=x.seconds;
     p.reasons.push(claim.reason);
+    if(reviewSignals)(p.signals??=[]).push({kind:x.direct?'journal':claim.from!=null?'bridge':'vision',
+     app:x.app,at:t,from:claim.from,to:claim.to,count:claim.observations?.find(o=>o.id===id)?.count,
+     certainty:x.votes.length?Math.min(...x.votes.map(m=>m.confidence||0)):0});
     if(claim.observations)(p.observations??=[]).push(...claim.observations);
     if(claim.mixed)p.mixed=true;
     if(claim.confidence==='medium')p.confidence='medium';
@@ -192,10 +252,11 @@ export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],
    }
   }
   if(rules.crossApp!==false)linkHelpers(d,totals,anchors,quarters,blocks,rules);
+  if(rules.context&&rules.vision!==false)extendContext(d,totals,anchors,hints,quarters,blocks,dismissed,rules,context);
   for(const [t,h] of hints){
    const q=Math.floor(t/15)*15;
    if(h.size!==1||legacy.has(q)||d.blocked.has(t))continue;
-   const [[id,{at,repeated}]]=h;
+   const [[id,{at,repeated,previous}]]=h;
    if(legacy.has(Math.floor(at/15)*15))continue;
    const row=totals.get(t);
    if(!row||row.issues.length)continue;
@@ -216,13 +277,14 @@ export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],
     if(!direct.mixed&&!direct.linked){
      direct.reasons.push('同一设备该项目的文件修改与项目线索一致');
      direct.confidence='strong';
+     if(reviewSignals)direct.file={at,previous};
     }
     continue;
    }
    const seconds=row.unknown;
    if(!seconds)continue;
    const reasons=[(repeated?'连续保存':'文件修改')+(match?'，同一段前台另有该项目识别支持':'，未找到独立的项目佐证')];
-   totals.set(t,{amounts:new Map([[id,{seconds,reasons,confidence:match?'medium':'low',fromFile:true}]]),issues:[]});
+   totals.set(t,{amounts:new Map([[id,{seconds,reasons,confidence:match?'medium':'low',fromFile:true,file:{at,previous}}]]),issues:[]});
   }
   for(const [t,row] of totals){
    if(!row.amounts.size&&!row.issues.length)continue;
@@ -260,6 +322,8 @@ export function minuteSuggestions({activities,files,idle,blocks=[],dismissed=[],
    p.reasons.push('累计同项目的活跃余秒满一分钟');
   }
   const reasons=[...new Set(p.reasons)];
+  // Optional UI provenance only. Keep timestamps before adjacent minutes merge.
+  if(reviewSignals)reviewSignals.set(t,{id:p.id,signals:p.signals||[],link:p.link,file:p.file,carry:p.seconds<60,confidence:p.confidence});
   const mixedVision=!!(p.mixed||ids.size>1);
   if(mixedVision&&details){
    const notes=[];

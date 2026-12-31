@@ -81,7 +81,7 @@ func changeLabel(before, after State) string {
 	}
 	gb, _ := json.Marshal(before.Settings.ProjectGroups)
 	ga, _ := json.Marshal(after.Settings.ProjectGroups)
-	if !bytes.Equal(gb, ga) {
+	if !bytes.Equal(gb, ga) || !jsonEqual(before.Settings.GroupInvestment, after.Settings.GroupInvestment) {
 		return "管理项目分组"
 	}
 	for i, p := range after.Projects {

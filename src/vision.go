@@ -19,15 +19,22 @@ import (
 )
 
 type visionConfig struct {
-	SettleSeconds int      `json:"settleSeconds,omitempty"`
-	MaxWidth      int      `json:"maxWidth,omitempty"`
-	Quality       int      `json:"quality,omitempty"`
-	Unfinished    bool     `json:"unfinished,omitempty"`
-	KeepToday     bool     `json:"keepToday,omitempty"`
-	Endpoint      string   `json:"endpoint,omitempty"`
-	Limit         int      `json:"limit,omitempty"`
-	Blocked       []string `json:"blocked,omitempty"`
-	Exclude       bool     `json:"exclude,omitempty"`
+	Instructions             string `json:"instructions,omitempty"`
+	Leisure                  string `json:"leisure,omitempty"`
+	Daily                    string `json:"daily,omitempty"`
+	leisureIndex, dailyIndex int
+	Features                 map[string][]string `json:"features,omitempty"`
+	SuggestFeatures          bool                `json:"suggestFeatures,omitempty"`
+	hints                    map[int][]string
+	SettleSeconds            int      `json:"settleSeconds,omitempty"`
+	MaxWidth                 int      `json:"maxWidth,omitempty"`
+	Quality                  int      `json:"quality,omitempty"`
+	Unfinished               bool     `json:"unfinished,omitempty"`
+	KeepToday                bool     `json:"keepToday,omitempty"`
+	Endpoint                 string   `json:"endpoint,omitempty"`
+	Limit                    int      `json:"limit,omitempty"`
+	Blocked                  []string `json:"blocked,omitempty"`
+	Exclude                  bool     `json:"exclude,omitempty"`
 
 	Enabled  bool     `json:"enabled"`
 	Apps     []string `json:"apps"`
@@ -95,12 +102,15 @@ type visionClue struct {
 }
 
 type visionVote struct {
+	// Local rail and optional context matching. One bit per minute with an OK reply but no accepted project.
+	Unmatched             uint16        `json:"unmatched,omitempty"`
 	Clues                 [3]visionClue `json:"clues"`
 	Bucket, Last, Support int64
 	Project               string
 	Conflict              bool
 }
 type visionState struct {
+	Recommendations   map[string]map[string]int `json:"recommendations,omitempty"`
 	CustomCalls       int
 	Config            visionConfig
 	Month             string
@@ -110,6 +120,7 @@ type visionState struct {
 	Resources         visionResourceStats `json:"resources,omitempty"`
 }
 type visionManager struct {
+	checkedPriorFrames         bool
 	accessibility              *bool
 	cleanedDay                 string
 	seal                       cipher.AEAD
@@ -148,6 +159,9 @@ func visionApps() map[string]string {
 	return nil
 }
 func (c visionConfig) valid() bool {
+	if !validFeatures(c.Features) || !c.validInstructions() {
+		return false
+	}
 	if !slices.Contains([]int{0, 960, 1200, 1440, 1920, 2400, 2880}, c.MaxWidth) || (c.Quality != 0 && (c.Quality < 40 || c.Quality > 95)) {
 		return false
 	}
@@ -167,7 +181,7 @@ func (c visionConfig) valid() bool {
 			return false
 		}
 	}
-	return !c.Enabled || (c.Exclude || len(c.Apps) > 0) && (c.Unfinished || len(c.Projects) > 0)
+	return !c.Enabled || (c.Exclude || len(c.Apps) > 0) && (c.Unfinished || len(c.Projects) > 0 || c.Leisure != "" || c.Daily != "")
 }
 func (a *AutoCollector) visionKey(endpoint string) ([]byte, error) {
 	path := a.visionCredential(endpoint)
@@ -299,6 +313,23 @@ func (a *AutoCollector) handleVision(w http.ResponseWriter, r *http.Request) {
 		a.visionFrame(f)
 		w.WriteHeader(200)
 		return
+	case path == "settings" && r.Method == "POST" && r.URL.Query().Get("preview") == "1":
+		var draft visionConfig
+		if !decode(&draft) || !draft.validInstructions() || !validFeatures(draft.Features) {
+			autoFail(w, errors.New("请检查提示词和休闲项目"), 400)
+			return
+		}
+		a.store.mu.Lock()
+		st, _, err := a.store.read()
+		a.store.mu.Unlock()
+		if err != nil {
+			autoFail(w, errors.New("无法读取候选项目"), 500)
+			return
+		}
+		items, ids := draft.candidates(st.Projects)
+		draft.attachFeatures(ids)
+		autoJSON(w, map[string]any{"payload": json.RawMessage(visionPayload(draft, "〈前台应用名〉", "…", items))})
+		return
 	case path == "settings" && r.Method == "PUT":
 		var req struct {
 			Config visionConfig
@@ -325,6 +356,9 @@ func (a *AutoCollector) handleVision(w http.ResponseWriter, r *http.Request) {
 			v.cancel()
 		}
 		v.epoch++
+		if !req.Config.SuggestFeatures {
+			v.state.Recommendations = nil
+		}
 		v.state.Config = req.Config
 		v.next = time.Time{}
 		v.issue = ""
@@ -345,7 +379,7 @@ func (a *AutoCollector) handleVision(w http.ResponseWriter, r *http.Request) {
 	defer v.Unlock()
 	s := v.state
 	key, err := a.visionKey(s.Config.Endpoint)
-	autoJSON(w, map[string]any{"config": s.Config, "apps": visionApps(), "ready": err == nil && len(key) > 0, "activity": c.Enabled && c.Activity, "calls": s.Calls, "recognized": s.Recognized, "spend": s.Spend, "issue": v.issue, "accessibility": v.accessibility, "permission": v.granted, "platform": runtime.GOOS, "budgetReached": !s.withinLimit(), "customCalls": s.CustomCalls, "resources": s.Resources.forDay(time.Now().Format(time.DateOnly))})
+	autoJSON(w, map[string]any{"config": s.Config, "defaultInstructions": defaultVisionInstructions, "recommendations": s.Recommendations, "apps": visionApps(), "ready": err == nil && len(key) > 0, "activity": c.Enabled && c.Activity, "calls": s.Calls, "recognized": s.Recognized, "spend": s.Spend, "issue": v.issue, "accessibility": v.accessibility, "permission": v.granted, "platform": runtime.GOOS, "budgetReached": !s.withinLimit(), "customCalls": s.CustomCalls, "resources": s.Resources.forDay(time.Now().Format(time.DateOnly))})
 }
 func (a *AutoCollector) visionFrame(f visionFrame) {
 	stamp, e := time.Parse(time.RFC3339Nano, f.At)
@@ -388,6 +422,7 @@ func (a *AutoCollector) visionFrame(f visionFrame) {
 		state, _, err := a.store.read()
 		a.store.mu.Unlock()
 		items, ids := c.candidates(state.Projects)
+		c.attachFeatures(ids)
 		data, _ := json.Marshal(items)
 		key, ke := a.visionKey(c.Endpoint)
 		cfg, _ := a.configSnapshot()
@@ -444,10 +479,11 @@ func (a *AutoCollector) visionFrame(f visionFrame) {
 				v.issue = ""
 				v.failures = 0
 				pid := ""
-				if n := result.pick(items); n > 0 && uniqueVisionName(state.Projects, items[n-1].Name) {
+				if n := c.pick(result, items); n > 0 && uniqueVisionName(state.Projects, items[n-1].Name) {
 					pid = ids[n-1]
 					record.Project = pid
 					v.state.Recognized++
+					v.state.recommend(pid, result.Keywords)
 				}
 				v.state.vote(stamp.Unix(), f.Name, pid, c.Interval, result.Confidence)
 			}
@@ -519,6 +555,7 @@ func (s *visionState) vote(t int64, name, pid string, interval int, confidence .
 	}
 	v.Last = t
 	if pid == "" {
+		v.Unmatched |= 1 << ((t - bucket) / 60)
 		v.Last = 0
 	}
 	s.Votes[k] = v
@@ -580,7 +617,7 @@ func (c visionConfig) candidates(projects []Project) ([]visionCandidate, []strin
 	var items []visionCandidate
 	var ids []string
 	for _, p := range projects {
-		if (c.Unfinished && !p.Completed) || slices.Contains(c.Projects, p.ID) {
+		if (c.Unfinished && !p.Completed) || slices.Contains(c.Projects, p.ID) || p.ID != "" && (p.ID == c.Leisure || p.ID == c.Daily) {
 			ids = append(ids, p.ID)
 			items = append(items, visionCandidate{len(ids), p.Name, p.Group})
 		}

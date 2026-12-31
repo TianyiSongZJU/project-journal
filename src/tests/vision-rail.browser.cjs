@@ -206,6 +206,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await shot('combo-parts');
   // From a pending block the right side asks before allocating. Its
   // empty third must not fall through to the manual 15-minute gesture.
+  const quickReview=()=>page.locator('dialog.qr [data-quick]').click({timeout:3000});
   const edit=page.locator('.dt-frame-tip'),check=edit.locator('[data-frame-part]');
   const point=async (el,x,y)=>{
    await el.hover();
@@ -215,14 +216,14 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await point(combo,.52,.84);
   assert.equal(await edit.count(),0);
   assert.equal(await page.locator('.dt-block-row').count(),0);
-  await point(combo,.52,.5);
+  await point(combo,.52,.5);await quickReview();
   await edit.waitFor({timeout:3000});
   assert.equal(await check.count(),1);
   assert.equal(await check.isChecked(),false);
   assert.match(await edit.innerText(),/09:05–09:10/);
   assert(await edit.locator('[data-skip-part]').isVisible());
   await page.keyboard.press('Escape');
-  await combo.locator('[data-frame-details]').click();
+  await combo.locator('[data-frame-details]').click();await quickReview();
   assert.equal(await check.count(),2);
   await page.keyboard.press('Escape');
   await combo.hover({position:{x:quarter.width*.53,y:quarter.height/2}});
@@ -252,7 +253,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   const more=allocation.locator('[data-frame-details]');
   assert.equal(await allocation.locator('div>span').innerText(),'项目 A');
   assert.equal(await more.innerText(),'+1');
-  await more.click();
+  await more.click();await quickReview();
   const panel=page.locator('.dt-frame-tip');
   const checks=panel.locator('[data-frame-part]');
   await panel.waitFor();
@@ -283,7 +284,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await panel.waitFor({state:'hidden'});
   const savedUI=()=>page.waitForFunction(()=>document.querySelector('#dt-inline-save').textContent.includes('已保存'));
   await savedUI();
-  await point(allocation,.51,.5);
+  await point(allocation,.51,.5);await quickReview();
   await panel.waitFor({timeout:3000});
   assert.equal(await checks.count(),1);
   assert.match(await panel.innerText(),/09:05–09:10/);
@@ -297,12 +298,12 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.equal(await allocation.locator('.dt-bands .is-pending').evaluate(i=>getComputedStyle(i,'::before').borderLeftStyle),'none');
   assert.equal(await page.locator('.dt-block-row').count(),1);
   await shot('pending-one');
-  await more.click();
+  await more.click();await quickReview();
   assert.equal(await checks.count(),2);
   assert(await checks.first().isChecked());
   assert(!await checks.last().isChecked());
   await page.keyboard.press('Escape');
-  await point(allocation,.51,.5);
+  await point(allocation,.51,.5);await quickReview();
   await panel.locator('[data-skip-part]').click();
   await panel.waitFor({state:'hidden',timeout:4000});
   await allocation.hover();
@@ -312,7 +313,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.equal(declined.blocks.length,1);
   await page.locator('#undo-action').click();
   await page.waitForFunction(()=>!document.querySelector('.dt-allocation .is-skipped')&&document.querySelector('.dt-allocation .is-pending:not(.is-review)'));
-  await point(allocation,.51,.5);
+  await point(allocation,.51,.5);await quickReview();
   await checks.check();
   await savedUI();
   await page.keyboard.press('Escape');
@@ -435,7 +436,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await single.hover();
   assert.equal(await dots.evaluate(el=>getComputedStyle(el).opacity),'1');
   assert.equal(await merged.locator('.dt-bands:visible').count(),0);
-  await dots.click();await panel.waitFor();
+  await dots.click();await quickReview();await panel.waitFor();
   assert.equal(await checks.count(),2);
   await page.keyboard.press('Escape');
   const run=page.locator('.dt-project-run:has([data-segment=saved540])');
@@ -542,7 +543,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await shot('evening-combo');
   assert.equal((await readDay()).blocks[2].end,1225);
   // Clear the pointed five-minute cell of an old manual block, save, and put it back.
-  await point(old,.55, .42);
+  await point(old,.55, .42);await quickReview();
   await panel.waitFor();
   assert.match(await panel.innerText(),/19:30–19:45/);
   await checks.uncheck();await savedUI();
@@ -585,7 +586,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   assert.match(await hover.innerText(),/已计入 5 分钟/);
   assert.match(await hover.innerText(),/前台 14 分 6 秒/);
   await shot('mixed');
-  await sample.locator('[data-frame-details]').click();
+  await sample.locator('[data-frame-details]').click();await quickReview();
   await panel.waitFor();
   assert.equal(await checks.count(),3);
   await shot('pending-review');
@@ -643,7 +644,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   },day);
   await page.reload();await page.waitForFunction(()=>window.journalViewReady);
   await page.locator('#auto-entry').click();
-  await sample.hover();await sample.locator('[data-frame-details]').click();
+  await sample.hover();await sample.locator('[data-frame-details]').click();await quickReview();
   await panel.waitFor();
   const candidate=panel.locator('[data-candidate]:visible');
   assert.equal(await candidate.count(),2);
@@ -673,7 +674,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await panel.locator('[data-accept-frame]').click();await savedUI();
   assert.deepEqual((await readDay()).applied.map(b=>[b.projectId,b.start,b.end]),[['a',540,545],['a',550,554]]);
   const retained=page.locator('.dt-allocation').first();
-  await retained.hover();await retained.locator('[data-frame-details]').click();
+  await retained.hover();await retained.locator('[data-frame-details]').click();await quickReview();
   await panel.waitFor();
   assert.equal(await panel.locator('[data-accept-frame]').isVisible(),false);
   await panel.locator('[aria-label="下一段"]').click();
@@ -702,7 +703,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.locator('#auto-entry').click();
   const savedFrame=page.locator('.dt-allocation[data-block=saved]');
   await savedFrame.hover();
-  await savedFrame.locator('[data-frame-details]').click();
+  await savedFrame.locator('[data-frame-details]').click();await quickReview();
   await panel.waitFor();
   assert.equal(await checks.count(),2);
   assert.match(await panel.innerText(),/中等/);
@@ -737,11 +738,11 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
    return [...el.querySelectorAll('.dt-bands em')].every(n=>n.getBoundingClientRect().right+5<=x);
   }));
   await shot('minute-bands');
-  await point(minGroup,.53,.14);await panel.waitFor();
+  await point(minGroup,.53,.14);await quickReview();await panel.waitFor();
   assert.equal(await checks.count(),2);
   await shot('minute-cell');
   await page.keyboard.press('Escape');
-  await minGroup.locator('[data-frame-details]').click();
+  await minGroup.locator('[data-frame-details]').click();await quickReview();
   assert.equal(await panel.locator('.dt-minute-project').count(),3);
   await shot('minute-summary');
   const rail=panel.locator('.dt-minute-rail').first();
@@ -757,7 +758,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   await page.emulateMedia({colorScheme:'light'});
   await page.setViewportSize({width:940,height:710});
   const narrow=page.locator('.dt-allocation [data-frame-details]');
-  await narrow.click();await panel.waitFor();
+  await narrow.click();await quickReview();await panel.waitFor();
   await panel.locator('.dt-minute-edit:visible').nth(1).click();
   const form=panel.locator('form');
   const choose=form.locator('[aria-label="分配项目"]');
@@ -869,7 +870,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cryp
   const short=page.locator('.dt-suggestion[data-start="600"]');
   await short.hover();
   assert.equal(await short.locator('.dt-bands i strong').innerText(),'2分');
-  await point(short,.55,.86);
+  await point(short,.55,.86);await quickReview();
   await panel.waitFor();
   assert.equal(await panel.locator('.dt-minute-rail').count(),1);
   const pieces=panel.locator('.dt-minute-rail button');

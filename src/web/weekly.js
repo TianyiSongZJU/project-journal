@@ -2,6 +2,7 @@ import {toolbarIcon} from './toolbar-icons.js';
 import {setChecklistToggle,mountChecklistMenu} from './checklist-controls.js';
 import {uiPreferences} from './ui-preferences.js';
 import {renderDesktopSaveStatus} from './desktop-icons.js';
+import {excludedProjects} from './investment.js';
 import {addDays,dateKey,parseDate,summarize,fmt} from './model.js';
 export function weekStart(date){const d=parseDate(date);return addDays(date,-(d.getDay()+6)%7)}
 export function weekNumber(date){const d=new Date(date+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+3);const year=d.getUTCFullYear(),first=new Date(Date.UTC(year,0,4,12));first.setUTCDate(first.getUTCDate()-(first.getUTCDay()+6)%7);return {year,number:Math.round((d-first)/604800000)+1}}
@@ -53,7 +54,8 @@ export function createWeekly(host,{getState,commit,flush,schedule,onViewChange,o
   const {year,number}=weekNumber(selected);$('.weekly-week-number').textContent=number;$('.weekly-date-title').setAttribute('aria-label',`${year} 年第 ${number} 周`);const end=addDays(selected,6),startLabel=`${Number(selected.slice(5,7))}月${Number(selected.slice(8))}日`,endLabel=`${Number(end.slice(5,7))}月${Number(end.slice(8))}日`,years=selected.slice(0,4)===end.slice(0,4)?selected.slice(0,4):selected.slice(0,4)+'—'+end.slice(0,4);$('.weekly-range').innerHTML=`<span class="weekly-range-dates"><time datetime="${selected}" aria-label="开始日期：${selected}">${startLabel}</time><span aria-hidden="true">—</span><time datetime="${end}" aria-label="结束日期：${end}">${endLabel}</time></span><span class="weekly-range-year">${years}</span>`;
 
 
-  const rows=state.entries.filter(e=>e.date>=selected&&e.date<=addDays(selected,6)),summary=summarize(rows,state.settings.estimates||{});
+  const excluded=excludedProjects(state);
+  const rows=state.entries.filter(e=>!excluded.has(e.projectId)&&e.date>=selected&&e.date<=addDays(selected,6)),summary=summarize(rows,state.settings.estimates||{});
   $('.weekly-summary').innerHTML=`<span>投入 <strong><span class="weekly-hours-number">${fmt(summary.total)}</span><small>小时</small></strong>${summary.estimated?'<small>含估算</small>':''}</span>${summary.missing?`<span class="weekly-estimate-hint">${summary.missing} 条记录待配置估算</span>`:''}`;
   alignWeekHeader(host);
   host.querySelectorAll('[data-week-step]').forEach(b=>b.disabled=addDays(selected,Number(b.dataset.weekStep)*7)<'1900-01-01'||addDays(selected,Number(b.dataset.weekStep)*7)>'2200-12-31');

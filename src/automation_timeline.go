@@ -201,8 +201,29 @@ func (a *AutoCollector) saveTimeline(req TimelineRequest) (State, string, error)
 	return st, rev, err
 }
 
+func (a *AutoCollector) personalProjects() []string {
+	v := a.visionLocked()
+	defer v.Unlock()
+	ids := []string{}
+	for _, id := range []string{v.state.Config.Leisure, v.state.Config.Daily} {
+		if id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func (a *AutoCollector) contextOptions(st State, c AutoConfig) map[string]any {
+	excluded := st.excludedProjects()
+	for _, id := range a.personalProjects() {
+		excluded[id] = true
+	}
+	return map[string]any{"excluded": excluded, "minutes": c.ContextMinutes, "bridge": c.ContextBridge}
+}
+
 type timelineEvidence struct {
-	VisionClues []visionClue `json:"visionClues,omitempty"`
+	UnmatchedMask uint16       `json:"unmatchedMask,omitempty"`
+	VisionClues   []visionClue `json:"visionClues,omitempty"`
 	AutoEvidence
 	DeviceName string `json:"deviceName"`
 	DeviceID   string `json:"deviceId"`
@@ -277,7 +298,11 @@ func (a *AutoCollector) timelineEvidence(c AutoConfig, date string) ([]timelineE
 	list := []timelineEvidence{}
 	for _, e := range merged {
 		if validDate(e.Date) {
-			list = append(list, timelineEvidence{AutoEvidence: e, DeviceName: devices[e.ID], DeviceID: deviceIDs[e.ID], VisionClues: clues[e.ID]})
+			var unmatched uint16
+			if c.SuggestionRules["context"] && e.Kind == "activity" && deviceIDs[e.ID] == a.log.DeviceID && e.ProjectID == "" {
+				unmatched = votes[visionSlot(e.BucketStart, e.App)].Unmatched
+			}
+			list = append(list, timelineEvidence{UnmatchedMask: unmatched, AutoEvidence: e, DeviceName: devices[e.ID], DeviceID: deviceIDs[e.ID], VisionClues: clues[e.ID]})
 		}
 	}
 	sort.Slice(list, func(i, j int) bool {
@@ -343,10 +368,10 @@ func (a *AutoCollector) handleTimeline(w http.ResponseWriter, r *http.Request) {
 				ids = append(ids, project.ID)
 				names[project.ID] = project.Name
 			}
-			autoJSON(w, map[string]any{"evidence": recent, "timelineDays": days, "timelineRead": read, "dateStamps": recentStamps, "projectIds": ids, "projectNames": names, "rules": c.SuggestionRules, "gapMinutes": c.FileGapMinutes, "start": start, "end": today, "engine": suggestionEngine, "warnings": warnings})
+			autoJSON(w, map[string]any{"evidence": recent, "timelineDays": days, "timelineRead": read, "dateStamps": recentStamps, "projectIds": ids, "projectNames": names, "rules": c.SuggestionRules, "context": a.contextOptions(st, c), "gapMinutes": c.FileGapMinutes, "start": start, "end": today, "engine": suggestionEngine, "warnings": warnings})
 			return
 		}
-		autoJSON(w, map[string]any{"evidence": list, "dateStamps": stamps, "warnings": warnings})
+		autoJSON(w, map[string]any{"evidence": list, "dateStamps": stamps, "warnings": warnings, "unmatchedVision": a.unmatchedVision(), "personalProjects": a.personalProjects()})
 		return
 	}
 	if r.Method != "PUT" {

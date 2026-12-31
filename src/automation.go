@@ -25,6 +25,8 @@ type AutoBinding struct {
 	AddedAt      string `json:"addedAt,omitempty"`
 }
 type AutoConfig struct {
+	ContextMinutes           int                 `json:"contextMinutes,omitempty"`
+	ContextBridge            int                 `json:"contextBridge,omitempty"`
 	DisplayGapMinutes        *int                `json:"displayGapMinutes,omitempty"`
 	SuggestionRules          map[string]bool     `json:"suggestionRules,omitempty"`
 	FileTypesDefaultsVersion int                 `json:"fileTypesDefaultsVersion,omitempty"`
@@ -292,7 +294,7 @@ func newAutoCollector(store *Store, home string) (*AutoCollector, error) {
 			return nil, e
 		}
 	}
-	a.quarters.reset(time.Now())
+	a.resumeQuarters(time.Now())
 	return a, nil
 }
 func (a *AutoCollector) logPath() string {
@@ -353,10 +355,13 @@ func (a *AutoCollector) saveConfig(c AutoConfig, base string) error {
 	c = autoRules(c)
 	for key := range c.SuggestionRules {
 		switch key {
-		case "document", "filename", "folder", "vision", "files", "gap", "ignoreBulk", "journal", "majority", "fileBack", "fileOnly", "crossApp", "interpolate", "carry", "batchStrong", "batchMedium", "batchLow", "autoStrong", "autoMedium", "shareMatches":
+		case "document", "filename", "folder", "vision", "files", "gap", "ignoreBulk", "journal", "majority", "fileBack", "fileOnly", "context", "crossApp", "interpolate", "carry", "batchStrong", "batchMedium", "batchLow", "autoStrong", "autoMedium", "shareMatches":
 		default:
 			return errors.New("未知的建议区间规则")
 		}
+	}
+	if c.ContextMinutes < 0 || c.ContextMinutes > 15 || c.ContextBridge < 0 || c.ContextBridge > 30 {
+		return errors.New("请检查上下文延续时长")
 	}
 	if c.DisplayGapMinutes != nil && (*c.DisplayGapMinutes < 0 || *c.DisplayGapMinutes > 60) {
 		return errors.New("项目显示合并间隔须在 0–60 分钟之间")
@@ -497,6 +502,12 @@ func (a *AutoCollector) saveConfig(c AutoConfig, base string) error {
 	}
 	a.config = c
 	a.configRev = revision(b)
+	// Bind the cursor to the newly saved settings, including pauses. Unrelated
+	// edits (e.g. a folder rename) must not reset the pending time.
+	if automaticEnabled(old) || automaticEnabled(c) {
+		a.quarters.retryLoad = false
+		a.persistQuarterLocked()
+	}
 	a.log.DeviceName = c.DeviceName
 	a.activity = nil
 	a.mu.Unlock()

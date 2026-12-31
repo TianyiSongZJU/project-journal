@@ -1,3 +1,5 @@
+import {excludedProjects} from './investment.js';
+import {quarterReview,reviewChange,reviewQueue} from './quarter-review.js';
 import {fiveMinuteBands,allocationFrames,detailQuarters,visionReviewParts,coveredSlices,removeSlices,projectRuns,suggestionRows} from './suggestion-rows.js';
 import {distributionHTML} from './vision-distribution.js';
 import {visionRail,wireVisionRail} from './vision-rail.js';
@@ -22,12 +24,12 @@ const dateKey=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-$
 const $=s=>document.querySelector(s),fmt=m=>`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`,today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`},same=(a,b)=>JSON.stringify(a||[])===JSON.stringify(b||[]);
 export function setupDayTimeline({getState,flushMain,applyEnvelope,toast,esc,getSelectedDate,onSelectedDateChange,initialView={},onViewChange}){
  let SCALE=2.8,visibleHours=Math.max(1,Math.min(24,initialView.visibleHours||Number(localStorage.getItem('journal-visible-hours'))||4));
- let evidenceWarnings=[],dateStamps={},evidence=[],day=initialView.date||today(),blocks=[],applied=[],baseline=null,defaultProject=initialView.defaultProject||'',selectedID='',dirty=false,saving=null,saveTimer=null,drag=null,raf=0,scrollTop=null,fullDay=initialView.fullDay??false,active=false,loadGeneration=0,fileGap=15,displayGap=10;
+ let personalProjects=[],unmatchedVision=null,evidenceWarnings=[],dateStamps={},evidence=[],day=initialView.date||today(),blocks=[],applied=[],baseline=null,defaultProject=initialView.defaultProject||'',selectedID='',dirty=false,saving=null,saveTimer=null,drag=null,raf=0,scrollTop=null,fullDay=initialView.fullDay??false,active=false,loadGeneration=0,fileGap=15,displayGap=10;
  let reviewingSuggestion=false;
  let reminderRange=null,appLabelRuns=[];const nameMeasure=document.createElement('canvas').getContext('2d');
  let pendingNowJump=false,nowTimer=null,restoredScrollMinute=initialView.scrollMinute??null,viewMinute=initialView.scrollMinute??(fullDay?0:480);
  let showNoteChanges=initialView.showNoteChanges===true;
- let showSuggestions=initialView.showSuggestions??(localStorage.getItem('journal-time-suggestions')!=='off'),suggestionCache=null,suggestionList=[],suggestionRules={};
+ let showSuggestions=initialView.showSuggestions??(localStorage.getItem('journal-time-suggestions')!=='off'),suggestionCache=null,suggestionList=[],suggestionRules={},contextLimits={};
  const root=$('#auto-cards');const windowsClients=isDesktopHost()?setupClientTimeline({esc,initialView,onViewChange}):null;const clone=v=>structuredClone(v),stored=()=>getState().timelineDays?.[day]||{blocks:[],applied:[]};
  const project=id=>getState().projects.find(p=>p.id===id),color=id=>project(id)?.color||'#a19578',label=id=>project(id)?projectLabel(project(id)):'待分配';
  document.addEventListener('pointerdown',event=>{
@@ -47,7 +49,7 @@ export function setupDayTimeline({getState,flushMain,applyEnvelope,toast,esc,get
  const allocationSnapshot=d=>JSON.stringify({blocks:d.blocks||[],applied:d.applied||[]});
  function adopt(){const d=stored();blocks=clone(d.blocks||[]);applied=clone(d.applied||[]);baseline=allocationSnapshot(d);dirty=false;if(defaultProject&&!project(defaultProject))defaultProject='';if(!defaultProject)defaultProject=[...blocks].reverse().find(b=>project(b.projectId))?.projectId||''}
  function status(text,error=false){const el=$('#auto-draft-status');el.textContent=text;el.classList.toggle('auto-error',error);const inline=root.querySelector('#dt-inline-save');if(inline){inline.textContent=error?'未保存':dirty?'保存中…':'已保存';inline.classList.toggle('auto-error',error)}}
- async function refresh(){const generation=++loadGeneration,res=await fetch('/api/auto/timeline');if(!res.ok)throw Error('活动线索读取失败');const data=await res.json();if(generation!==loadGeneration)return;evidence=data.evidence||[];evidenceWarnings=data.warnings||[];dateStamps=data.dateStamps||{};if(!dirty&&!saving&&!drag&&!framePopup&&!activityRange.isDragging()){adopt()}}
+ async function refresh(){const generation=++loadGeneration,res=await fetch('/api/auto/timeline');if(!res.ok)throw Error('活动线索读取失败');const data=await res.json();if(generation!==loadGeneration)return;personalProjects=data.personalProjects||[];unmatchedVision=data.unmatchedVision;evidence=data.evidence||[];evidenceWarnings=data.warnings||[];dateStamps=data.dateStamps||{};if(!dirty&&!saving&&!drag&&!framePopup&&!activityRange.isDragging()){adopt()}}
  const historyUI=setupTimelineHistory({getState,getStamps:()=>dateStamps,getDay:()=>day,changeDay,adoptDay,esc,review:async dates=>{try{if(!Object.keys(dates).length)return false;if(!await flush()||!await flushMain())return false;const live=await(await fetch('/api/state')).json();const res=await fetch('/api/auto/timeline/review',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:live.revision,dates})}),value=await res.json();if(!res.ok)throw Error(value.error||'已读状态保存失败');applyEnvelope(value);toast('已更新日期的已读状态');return true}catch(e){toast(e.message,true);return false}}});
  function renderDates(){historyUI.render();root.closest('#auto-layout').classList.remove('empty-inbox');$('#auto-overview-title').textContent='记录';$('#auto-date-title').textContent='';$('#auto-day-actions').hidden=true}
  function localMinute(ts){const d=new Date(ts*1000);return d.getHours()*60+d.getMinutes()+d.getSeconds()/60}
@@ -66,7 +68,7 @@ export function setupDayTimeline({getState,flushMain,applyEnvelope,toast,esc,get
  function projectOptions(value){return `<option value="" ${!value?'selected':''}>待分配</option>`+projectOptionHTML(getState().projects,getState().settings.projectGroups||[]).replace(`value="${esc(value)}"`,`value="${esc(value)}" selected`)}
  function projectPicker(value,id,aria){return `<select id="${id}" aria-label="${aria}">${projectOptions(value)}</select>`}
  function changedBlock(b){return !applied.some(a=>key(a)===key(b))}
- function render(){if(!active||drag||activityRange.isDragging())return;onViewChange?.();hideEvidence();if(tip)tip.hidden=true;renderDates();const previous=root.querySelector('.dt-scroll'),anchor=previous&&scrollTop!==null?Number(previous.querySelector('.dt-grid').dataset.start)+previous.scrollTop/SCALE:null;const allGuides=guides(),g=windowsClients?guides(true):{...allGuides};if(!showNoteChanges)g.files=g.files.filter(file=>!file.note);const range=viewRange(g);visibleHours=Math.min(visibleHours,(range.end-range.start)/60);const panelHeight=Math.max(320,innerHeight-(root.querySelector('.dt-workspace')?.getBoundingClientRect().top??root.getBoundingClientRect().top)-18),viewport=previous?.clientHeight||panelHeight-115;SCALE=Math.max(.15,(viewport-36)/(visibleHours*60));const scale=SCALE,height=(range.end-range.start)*scale;appLabelRuns=[];root.innerHTML=`<div class="dt-workspace ${scale<1?'dt-overview-scale':''}"><section class="dt-surface"><div class="dt-toolbar"><div class="dt-navigation"><button type="button" id="dt-prev" aria-label="前一天"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg></button><input type="date" id="dt-date" aria-label="时间线日期" value="${day}"><button type="button" id="dt-next" aria-label="后一天"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button><button type="button" id="dt-today" class="quiet">${isDesktopHost()?'此刻':'今天'}</button></div><div class="dt-axis-meta"><button id="dt-full-day" type="button" title="显示全天" aria-label="显示全天" class="quiet ui-action ui-quiet dt-toolbar-toggle ${fullDay?'active':''}" aria-pressed="${fullDay}">${toolbarIcon('fullDay')}</button><button id="dt-toggle-suggestions" type="button" title="建议区间" aria-label="建议区间" class="quiet ui-action ui-quiet dt-toolbar-toggle ${showSuggestions?'active':''}" aria-pressed="${showSuggestions}">${toolbarIcon('suggestions')}</button><details class="dt-zoom-control"><summary class="ui-value" title="调整可见时长" aria-label="可见时长 ${visibleHours} 小时">${toolbarIcon('clock')}<span>${visibleHours}h</span></summary><div><label for="dt-visible-hours">可见时长 <output>${visibleHours} 小时</output></label><input id="dt-visible-hours" type="range" min="1" max="${(range.end-range.start)/60}" step="1" value="${visibleHours}" aria-label="页面显示小时数"><div class="dt-zoom-extents"><span>1 小时</span><span>${(range.end-range.start)/60} 小时</span></div></div></details><span id="dt-inline-save">${dirty?'待保存':'已保存'}</span><span class="dt-range-caption">${fullDay?'00:00':'08:00'}—24:00</span></div></div><div class="dt-axis-caption"><span>时间</span><div><span class="dt-legend-activity">前台活动</span><details class="dt-file-picker"><summary>文件修改 <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg></summary><div class="dt-file-menu"><label><input type="checkbox" id="dt-show-note-changes" ${showNoteChanges?'checked':''}><span>显示项目手记笔记修改</span><i aria-hidden="true"></i></label></div></details></div><div><strong>选时间</strong></div></div><div class="dt-scroll" tabindex="0" aria-label="可滚动的每日时间线"><div class="dt-grid" style="height:${height}px;--dt-height:${height}px;--dt-hour:${scale*60}px;--dt-quarter:${scale*15}px" data-start="${range.start}" data-end="${range.end}" data-scale="${scale}"><div class="dt-clock">${Array.from({length:(range.end-range.start)/60+1},(_,i)=>`<time style="top:${i*60*scale}px">${fmt(range.start+i*60)}</time>`).join('')}${visionRail(displayActivities(g.activities,getState().settings),range,scale,{esc,fmt,project,color,appColor})}</div><div class="dt-guides" aria-label="前台活动和文件修改线索，仅供参考"><div class="dt-guide-lines"></div>${activityGuides(g,range,scale)}${fileNodes(g.files,range,scale)}${!g.activities.length&&!g.files.length?'<p class="dt-no-evidence">'+(windowsClients&&(allGuides.activities.length||allGuides.files.some(file=>showNoteChanges||!file.note))?'所选客户端当天暂无线索':'这一天暂无线索')+'<br><small>仍可在右侧划定投入时间</small></p>':''}</div><div class="dt-select-lane" role="region" aria-label="拖拽选择投入时间，15分钟一格"><div class="dt-selection-hint">在此拖拽选时间</div><div class="dt-now" hidden></div><div class="dt-suggestions" aria-label="规则建议区间，采纳后自动计入所选项目"></div><div class="dt-blocks"></div><div class="dt-preview" hidden></div></div></div></div></section><aside class="dt-allocations" aria-label="已选时间段"><div class="dt-list-heading"><h3>项目与时间</h3><span id="dt-count"></span></div><div class="dt-default-project"><span>接下来记给</span>${projectPicker(defaultProject,'dt-default-project','新选区默认项目')}<button id="dt-clear-default" class="quiet" aria-label="新选区改为待分配" title="新选区改为待分配" ${!defaultProject?'hidden':''}>×</button></div><p class="dt-editor-hint">点击时间轴上的选区，在这里调整。</p><div class="dt-editor-content"><div id="dt-block-list"></div></div><div class="dt-selection-total"><strong id="dt-selected-total"></strong></div><div class="dt-apply-row"><div id="dt-project-totals" hidden></div><span id="dt-persist-note"></span><button id="dt-retry-save" hidden>重试保存</button></div></aside></div>`;
+ function render(){if(!active||drag||activityRange.isDragging())return;onViewChange?.();hideEvidence();if(tip)tip.hidden=true;renderDates();const previous=root.querySelector('.dt-scroll'),anchor=previous&&scrollTop!==null?Number(previous.querySelector('.dt-grid').dataset.start)+previous.scrollTop/SCALE:null;const allGuides=guides(),g=windowsClients?guides(true):{...allGuides};if(!showNoteChanges)g.files=g.files.filter(file=>!file.note);const range=viewRange(g);visibleHours=Math.min(visibleHours,(range.end-range.start)/60);const panelHeight=Math.max(320,innerHeight-(root.querySelector('.dt-workspace')?.getBoundingClientRect().top??root.getBoundingClientRect().top)-18),viewport=previous?.clientHeight||panelHeight-115;SCALE=Math.max(.15,(viewport-36)/(visibleHours*60));const scale=SCALE,height=(range.end-range.start)*scale;appLabelRuns=[];root.innerHTML=`<div class="dt-workspace ${scale<1?'dt-overview-scale':''}"><section class="dt-surface"><div class="dt-toolbar"><div class="dt-navigation"><button type="button" id="dt-prev" aria-label="前一天"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12 5-5 5 5 5"/></svg></button><input type="date" id="dt-date" aria-label="时间线日期" value="${day}"><button type="button" id="dt-next" aria-label="后一天"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button><button type="button" id="dt-today" class="quiet">${isDesktopHost()?'此刻':'今天'}</button></div><div class="dt-axis-meta"><button id="dt-full-day" type="button" title="显示全天" aria-label="显示全天" class="quiet ui-action ui-quiet dt-toolbar-toggle ${fullDay?'active':''}" aria-pressed="${fullDay}">${toolbarIcon('fullDay')}</button><button id="dt-toggle-suggestions" type="button" title="建议区间" aria-label="建议区间" class="quiet ui-action ui-quiet dt-toolbar-toggle ${showSuggestions?'active':''}" aria-pressed="${showSuggestions}">${toolbarIcon('suggestions')}</button><details class="dt-zoom-control"><summary class="ui-value" title="调整可见时长" aria-label="可见时长 ${visibleHours} 小时">${toolbarIcon('clock')}<span>${visibleHours}h</span></summary><div><label for="dt-visible-hours">可见时长 <output>${visibleHours} 小时</output></label><input id="dt-visible-hours" type="range" min="1" max="${(range.end-range.start)/60}" step="1" value="${visibleHours}" aria-label="页面显示小时数"><div class="dt-zoom-extents"><span>1 小时</span><span>${(range.end-range.start)/60} 小时</span></div></div></details><span id="dt-inline-save">${dirty?'待保存':'已保存'}</span><span class="dt-range-caption">${fullDay?'00:00':'08:00'}—24:00</span></div></div><div class="dt-axis-caption"><span>时间</span><div><span class="dt-legend-activity">前台活动</span><details class="dt-file-picker"><summary>文件修改 <svg viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3"/></svg></summary><div class="dt-file-menu"><label><input type="checkbox" id="dt-show-note-changes" ${showNoteChanges?'checked':''}><span>显示项目手记笔记修改</span><i aria-hidden="true"></i></label></div></details></div><div><strong>选时间</strong></div></div><div class="dt-scroll" tabindex="0" aria-label="可滚动的每日时间线"><div class="dt-grid" style="height:${height}px;--dt-height:${height}px;--dt-hour:${scale*60}px;--dt-quarter:${scale*15}px" data-start="${range.start}" data-end="${range.end}" data-scale="${scale}"><div class="dt-clock">${Array.from({length:(range.end-range.start)/60+1},(_,i)=>`<time style="top:${i*60*scale}px">${fmt(range.start+i*60)}</time>`).join('')}${visionRail(displayActivities(g.activities,getState().settings),range,scale,{esc,fmt,project,color,appColor,unmatched:unmatchedVision&&(!windowsClients||windowsClients.includes(unmatchedVision))?unmatchedVision.days?.[day]:[]})}</div><div class="dt-guides" aria-label="前台活动和文件修改线索，仅供参考"><div class="dt-guide-lines"></div>${activityGuides(g,range,scale)}${fileNodes(g.files,range,scale)}${!g.activities.length&&!g.files.length?'<p class="dt-no-evidence">'+(windowsClients&&(allGuides.activities.length||allGuides.files.some(file=>showNoteChanges||!file.note))?'所选客户端当天暂无线索':'这一天暂无线索')+'<br><small>仍可在右侧划定投入时间</small></p>':''}</div><div class="dt-select-lane" role="region" aria-label="拖拽选择投入时间，15分钟一格"><div class="dt-selection-hint">在此拖拽选时间</div><div class="dt-now" hidden></div><div class="dt-suggestions" aria-label="规则建议区间，采纳后自动计入所选项目"></div><div class="dt-blocks"></div><div class="dt-preview" hidden></div></div></div></div></section><aside class="dt-allocations" aria-label="已选时间段"><div class="dt-list-heading"><h3>项目与时间</h3><button id="dt-queue" class="quiet" hidden></button><span id="dt-count"></span></div><div class="dt-default-project"><span>接下来记给</span>${projectPicker(defaultProject,'dt-default-project','新选区默认项目')}<button id="dt-clear-default" class="quiet" aria-label="新选区改为待分配" title="新选区改为待分配" ${!defaultProject?'hidden':''}>×</button></div><p class="dt-editor-hint">点击时间轴上的选区，在这里调整。</p><div class="dt-editor-content"><div id="dt-block-list"></div></div><div class="dt-selection-total"><strong id="dt-selected-total"></strong></div><div class="dt-apply-row"><div id="dt-project-totals" hidden></div><span id="dt-persist-note"></span><button id="dt-retry-save" hidden>重试保存</button></div></aside></div>`;
   root.querySelector('#dt-show-note-changes').onchange=event=>{
    showNoteChanges=event.target.checked;
    render();
@@ -95,23 +97,9 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
  function closeFramePopup(){
   framePopup?.remove();framePopup=null;
  }
- function openFramePopup(anchor,frame,part=null){
-  if(!part&&framePopup?.dataset.mode==='overview'&&framePopup.dataset.start===String(frame.displayStart)){closeFramePopup();return}
-  hideEvidence();
-  if(tip)tip.hidden=true;
-  const date=day,items=reviewRows(part?part.slices||[part]:frame.items);
-  const panel=framePopup=document.createElement('div');
-  panel.className='dt-evidence-tip dt-suggestion-tip dt-frame-tip';
-  panel.dataset.start=frame.displayStart;
-  panel.dataset.mode=part?'part':'overview';
-  // A single panel may span several autosaves. Keep just the sources cut by
-  // each checkbox so restoring one cannot undo a change in a different row.
-  const cuts=new Map();
-  panel.setAttribute('role','group');
-  panel.setAttribute('aria-label','调整时间段');
-  function basisFor(b){
+  function basisFor(b,diagram=false){
    const votes=[];
-   const details=showSuggestions&&suggestionCache?.visionDetails;
+   const details=suggestionCache?.visionDetails;
    const minute=b.minute||details&&details.get(b.start)?.minute;
    if(details)for(let at=minute?b.start:Math.floor(b.start/5)*5;at<b.end;at+=5){
     const v=details.get(at);
@@ -121,6 +109,11 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
    }
    const vote=votes.length===1?votes[0]:null;
    const reasons=new Set(b.reasons||[]);
+   if(!b.pending&&!b.draft){
+    const sources=suggestionCache?.slots.filter(s=>s.projectId===b.projectId&&s.start<b.end&&s.end>b.start)||[];
+    for(const source of sources)for(const reason of source.reasons||[])reasons.add(reason);
+    if(sources.length)reasons.add('当前线索，仅供对照');
+   }
    const rows=[];
    if(vote?.observations?.length&&vote.mixed&&b.end-b.start<=(vote.minute?1:5)){
     const byProject=new Map();
@@ -152,15 +145,112 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
     }
     reasons.add('旧版汇总估算，按整分钟计入');
    }
-   if(b.review&&b.projectId)reasons.add('剩余前台时间不足，确认实际工作后可手动计入');
-   if(b.review&&!b.projectId&&!rows.length)reasons.add('请在“调整”中选择项目');
-   if(b.pending&&!b.review&&!b.dismissed&&!bulkEligible(b,suggestionRules))reasons.add('当前批量规则不含此项，可单独勾选');
+   if(b.review==='需手动确认'&&b.projectId)reasons.add('剩余前台时间不足，确认实际工作后可手动计入');
+   if(b.review&&!b.projectId&&!rows.length)reasons.add('请选择归属项目');
+   if(b.pending&&!b.review&&!b.dismissed&&!bulkEligible(b,suggestionRules))reasons.add('当前批量规则不含此项，可单独计入');
    const strength=b.confidence||(vote?.winner?(vote.journal&&!vote.mixed?'strong':'medium'):'');
    const caption=rows.length?(vote.winner?(vote.minute?'候选项目 · 点击可调整':'按次数最多推荐 · 点击可调整'):'点击候选项目选择归属'):'';
    const heading=caption||strength?'<div class="dt-basis-heading">'+(strength?confidenceBadge(strength):'')+caption+'</div>':'';
+   if(diagram){
+    const signals=[];
+    for(let t=b.start;t<b.end;t++){
+     const hit=suggestionCache?.reviewSignals.get(t);
+     if(hit&&hit.id===b.projectId)signals.push(hit);
+    }
+    const levels=new Set(signals.map(s=>s.confidence));
+    const level=strength||(levels.size>1?'mixed':signals[0]?.confidence);
+    return {signals,rows,notes:[...reasons],badge:level?confidenceBadge(level,true):''};
+   }
    const notes=[...reasons].map(r=>'<div>'+esc(r)+'</div>').join('');
    return heading||notes?'<div class="dt-vote-basis">'+heading+rows.join('')+notes+'</div>':'';
   }
+ function reviewModel(){
+  const eligible=suggestionsFor(0,1440,{batch:true});
+  const pending=suggestionsFor(0,1440,{group:true}).filter(s=>!s.dismissed)
+   .flatMap(s=>(s.segments||[s]).filter(b=>b.projectId&&!b.dismissed).map(b=>({...b,pending:true})));
+  pending.push(...visionReviewParts(suggestionCache.visionDetails,[...blocks,...pending,...(stored().dismissed||[])],0,suggestionCutoff()));
+  const alternatives=[],cutoff=suggestionCutoff();
+  for(const [at,v] of suggestionCache.visionDetails){
+   if(!v.mixed)continue;
+   const end=at+(v.minute?1:5);
+   if(end>cutoff)continue;
+   // Old five-minute votes can have fewer allocatable minutes. Do not
+   // stretch the other candidates across the unused part of the bucket.
+   const primary=pending.find(b=>b.start<end&&b.end>at)||blocks.find(b=>b.start<end&&b.end>at);
+   if(!primary)continue;
+   for(const id of new Set([...(v.ids||[]),...(v.observations||[]).map(o=>o.id)])){
+    if(project(id)&&id!==primary.projectId)alternatives.push({start:Math.max(at,primary.start),end:Math.min(end,primary.end),projectId:id,minute:v.minute,review:'其他候选',confidence:'conflict'});
+   }
+  }
+  // A manual assignment can hide a recommendation from the adoption queue.
+  // Keep it available for comparison only, never add it to the batch.
+  const slots=suggestionCache.slots.filter(b=>b.end<=cutoff&&b.projectId&&project(b.projectId));
+  return {blocks:clone(blocks),pending,alternatives,slots,dismissed:stored().dismissed||[],eligible,queue:reviewQueue(eligible),stamp:dateStamps[day]};
+ }
+ function openFramePopup(anchor,frame,part=null){
+  if(document.querySelector('dialog.qr[open]')||drag||!active)return;
+  hideEvidence();
+  if(tip)tip.hidden=true;
+  const date=day,initial={at:Math.floor((part?.start??frame.displayStart)/15)*15,part,browsing:!!anchor};
+  quarterReview({date,initial,read:reviewModel,fmt,label,color,esc,projectOptions,basisFor,skip:dismissSuggestion,
+   mountChoice(select,related){
+    return mountProjectSelect(select,getState().projects,{
+     groups:getState().settings.projectGroups||[],pinnedLabel:'本时段相关',
+     pinnedIds:()=>new Set(related.keys()),entryFor:p=>related.get(p.id),entryLabel:value=>value||''
+    });
+   },
+   quick:anchor?()=>{
+    if(!anchor.isConnected||date!==day){toast('记录已更新，请重新选择时段');return}
+    quickReview(anchor,frame,part);
+   }:null,
+   focus(start,end){
+    const grid=root.querySelector('.dt-grid'),scroll=root.querySelector('.dt-scroll');
+    if(!grid||!scroll)return;
+    reminderRange={start,end};
+    root.querySelectorAll('.reminder-target').forEach(el=>el.classList.remove('reminder-target'));
+    root.querySelectorAll('.dt-suggestion,.dt-allocation').forEach(el=>{
+     const at=Number(el.dataset.start??el.frame?.displayStart);
+     if(at<end&&at+el.offsetHeight/SCALE>start)el.classList.add('reminder-target');
+    });
+    scroll.scrollTop=(start-Number(grid.dataset.start))*SCALE-scroll.clientHeight*.35;
+   },
+   async write(model,ranges,batch,replace){
+    if(!await flush()||!active||date!==day||drag||reviewingSuggestion||!same(blocks,model.blocks)||dateStamps[day]!==model.stamp)
+     throw Error('记录有更新，请重新打开核对');
+    // A resize replaces only the visible piece. Preserve both tails outside the chart.
+    let next=replace?reviewChange(blocks,{start:replace.start,end:replace.end,projectId:''}).next:blocks;
+    for(const r of ranges){
+     if(r.projectId&&!project(r.projectId))throw Error('项目已移除，请重新选择');
+     const change=reviewChange(next,r);
+     if(batch&&change.conflicts.length)throw Error('与已有记录重叠，请分段核对');
+     next=change.next;
+    }
+    blocks=next;selectedID='';mutated();
+    if(!await flush())throw Error('尚未保存，请关闭核对并重试保存');
+   }});
+ }
+ function openQueue(){
+  const first=reviewQueue(suggestionsFor(0,1440,{batch:true})).starts[0];
+  if(first==null){toast('当天没有符合规则的待核对建议');return}
+  showSuggestions=true;
+  if(first<480)fullDay=true;
+  render();
+  openFramePopup(null,{displayStart:first});
+ }
+ function quickReview(anchor,frame,part=null){
+  if(!part&&framePopup?.dataset.mode==='overview'&&framePopup.dataset.start===String(frame.displayStart)){closeFramePopup();return}
+  hideEvidence();
+  if(tip)tip.hidden=true;
+  const date=day,items=reviewRows(part?part.slices||[part]:frame.items);
+  const panel=framePopup=document.createElement('div');
+  panel.className='dt-evidence-tip dt-suggestion-tip dt-frame-tip';
+  panel.dataset.start=frame.displayStart;
+  panel.dataset.mode=part?'part':'overview';
+  // A single panel may span several autosaves. Keep just the sources cut by
+  // each checkbox so restoring one cannot undo a change in a different row.
+  const cuts=new Map();
+  panel.setAttribute('role','group');
+  panel.setAttribute('aria-label','调整时间段');
   function choicesFor(b){
    if(!b.review)return projectOptions(b.projectId);
    const choices=b.projectIds.filter(project);
@@ -336,7 +426,7 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
  }
  document.addEventListener('visibilitychange',()=>{clearTimeout(nowTimer);if(active&&!document.hidden){const grid=root.querySelector('.dt-grid');if(grid)showNow({start:Number(grid.dataset.start),end:Number(grid.dataset.end)},Number(grid.dataset.scale));}});
  const confidenceLabel={strong:'依据较强',medium:'依据中等',low:'依据较弱',mixed:'含多种依据',conflict:'项目待核对'};
- function confidenceBadge(level){const text={low:'较弱',medium:'中等',strong:'较强',mixed:'混合',conflict:'待判断'}[level]||'混合',count={low:1,medium:2,strong:3}[level],shape=count?`<svg class="dt-confidence-bars" viewBox="0 0 17 14" aria-hidden="true">${[0,1,2].map(i=>`<rect x="${i*6}" y="${10-i*4}" width="4" height="${4+i*4}" rx="1" class="${i<count?'on':''}"/>`).join('')}</svg>`:level==='conflict'?'<svg viewBox="0 0 17 14" aria-hidden="true"><path d="M8.5 1.5 16 12.5H1z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8.5 5v3M8.5 10v.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>':'<svg viewBox="0 0 17 14" aria-hidden="true"><rect x="1" y="5" width="8" height="8" rx="1.4" fill="none" stroke="currentColor"/><rect x="7" y="1" width="8" height="8" rx="1.4" fill="none" stroke="currentColor"/></svg>';return `<span class="dt-confidence ${level}" role="img" aria-label="${confidenceLabel[level]||'混合线索'}${count?'，'+count+'格，共三格':''}">${shape}<span>${text}</span></span>`}
+ function confidenceBadge(level,explicit=false){const text=(explicit&&confidenceLabel[level])||{low:'较弱',medium:'中等',strong:'较强',mixed:'混合',conflict:'待判断'}[level]||'混合',count={low:1,medium:2,strong:3}[level],shape=count?`<svg class="dt-confidence-bars" viewBox="0 0 17 14" aria-hidden="true">${[0,1,2].map(i=>`<rect x="${i*6}" y="${10-i*4}" width="4" height="${4+i*4}" rx="1" class="${i<count?'on':''}"/>`).join('')}</svg>`:level==='conflict'?'<svg viewBox="0 0 17 14" aria-hidden="true"><path d="M8.5 1.5 16 12.5H1z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M8.5 5v3M8.5 10v.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>':'<svg viewBox="0 0 17 14" aria-hidden="true"><rect x="1" y="5" width="8" height="8" rx="1.4" fill="none" stroke="currentColor"/><rect x="7" y="1" width="8" height="8" rx="1.4" fill="none" stroke="currentColor"/></svg>';return `<span class="dt-confidence ${level}" role="img" aria-label="${confidenceLabel[level]||'混合线索'}${count?'，'+count+'格，共三格':''}">${shape}<span>${text}</span></span>`}
  function suggestionCutoff(){
   const date=new Date();
   return day>today()?0:day===today()?date.getHours()*60+date.getMinutes():1440;
@@ -344,13 +434,14 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
  function suggestionsFor(start,end,{group=false,batch=false}={}){
   const known=JSON.stringify(getState().projects.map(p=>[p.id,p.name,p.group]));
   const nowEnd=suggestionCutoff(),dismissed=stored().dismissed||[];
-  const rulesKey=JSON.stringify([suggestionRules,nowEnd,blocks,dismissed]);
+  const context={...contextLimits,excluded:Object.fromEntries([...excludedProjects(getState()),...personalProjects].map(id=>[id,true]))};
+  const rulesKey=JSON.stringify([suggestionRules,context,nowEnd,blocks,dismissed]);
   if(!suggestionCache||suggestionCache.evidence!==evidence||suggestionCache.day!==day||suggestionCache.gap!==fileGap||suggestionCache.known!==known||suggestionCache.rules!==rulesKey){
-   const g=guides(),visionDetails=new Map();
+   const g=guides(),visionDetails=new Map(),reviewSignals=new Map();
    const projectNames=Object.fromEntries(getState().projects.map(p=>[p.id,p.name]));
-   const slots=suggestTimeSlots({...g,visionDetails,projectLabel:label,projectIds:Object.keys(projectNames),projectNames,
-    gapMinutes:fileGap,rules:suggestionRules,blocks,dismissed,nowEnd});
-   suggestionCache={evidence,day,visionDetails,gap:fileGap,known,rules:rulesKey,slots};
+   const slots=suggestTimeSlots({...g,visionDetails,reviewSignals,projectLabel:label,projectIds:Object.keys(projectNames),projectNames,
+    gapMinutes:fileGap,rules:suggestionRules,context,blocks,dismissed,nowEnd});
+   suggestionCache={evidence,day,visionDetails,reviewSignals,gap:fileGap,known,rules:rulesKey,slots};
   }
   return availableSuggestions(batch?suggestionCache.slots.filter(s=>bulkEligible(s,suggestionRules)):suggestionCache.slots,blocks,{start,end,nowEnd,dismissed,includeDismissed:group,group,gapMinutes:fileGap});
  }
@@ -680,7 +771,9 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
    return `<div class="dt-project-run" data-evidence="${esc(detail)}" style="--pieces:${run.items.length};left:${pct(run.start-start)};width:${pct(run.end-run.start)}">${buttons}</div>`;
   }).join('');
  }
- function renderList(){const list=root.querySelector('#dt-block-list');if(!list)return;root.querySelector('#dt-count').textContent=blocks.length?`${blocks.length} 段${blocks.some(b=>!b.projectId)?' · 有待分配':''}`:'拖出第一段时间';root.querySelector('#dt-selected-total').textContent=duration(minutes(blocks)*60);const info=projectInfo(),ids=[...info.keys()].filter(id=>{const p=info.get(id);return p.base!==0||p.next!==0});list.innerHTML=ids.map(id=>{const p=info.get(id),xs=blocks.filter(b=>b.projectId===id),start=(fullDay||blocks.some(b=>b.start<480))?0:480,span=1440-start;return `<section class="dt-project-group" style="--project-color:${esc(color(id))}"><header><span>${groupBadge(project(id))}<span class="dt-project-name">${esc(project(id)?.name||'待分配')}</span></span><strong>${p.total==null?'待配置':compact(p.total*60)}</strong></header>${xs.length?`<div class="dt-project-rail" aria-label="${esc(label(id))} 当天时间段"><div class="dt-rail-baseline"></div>${projectRail(xs,start,span,id)}</div><div class="dt-rail-labels"><span>${fmt(start)}</span><span>${start===0?'12:00':'16:00'}</span><span>24:00</span></div>`:''}${xs.map(b=>`<div class="dt-block-row ${b.id===selectedID?'focused':''}" data-row="${esc(b.id)}" ${b.id!==selectedID?'hidden':''} style="--project-color:${esc(color(b.projectId))}"><span class="dt-row-dot"></span><div class="dt-row-times"><select data-field="start" aria-label="开始时间">${options(b.start)}</select><span>–</span><select data-field="end" aria-label="结束时间">${options(b.end,true)}</select></div><strong>${duration((b.end-b.start)*60)}</strong><div class="dt-row-project">${projectPicker(b.projectId,'dt-project-'+b.id,'时间段所属项目')}<button class="quiet dt-unassign" data-unassign aria-label="改为待分配" title="改为待分配" ${!b.projectId?'hidden':''}>×</button></div><small class="dt-block-state">${b.projectId?changedBlock(b)?'保存中':'已计入':'待分配'}</small><button type="button" class="quiet dt-delete" data-delete aria-label="删除 ${fmt(b.start)} 时间段">×</button></div>`).join('')}</section>`}).join('')||'<p class="dt-empty-selections">在左侧划定时间，再分配给项目。</p>';list.querySelectorAll('[data-segment]').forEach(el=>el.onclick=()=>{hideGuideTip();selectSegment(el.dataset.segment,true)});
+ function renderList(){const list=root.querySelector('#dt-block-list');if(!list)return;const queue=root.querySelector('#dt-queue'),amount=reviewQueue(suggestionsFor(0,1440,{batch:true})).minutes;
+ queue.hidden=!amount;queue.textContent='待核对 '+amount+' 分钟 ›';queue.onclick=openQueue;
+ root.querySelector('#dt-count').hidden=!!amount;root.querySelector('#dt-count').textContent=blocks.length?`${blocks.length} 段${blocks.some(b=>!b.projectId)?' · 有待分配':''}`:'拖出第一段时间';root.querySelector('#dt-selected-total').textContent=duration(minutes(blocks)*60);const info=projectInfo(),ids=[...info.keys()].filter(id=>{const p=info.get(id);return p.base!==0||p.next!==0});list.innerHTML=ids.map(id=>{const p=info.get(id),xs=blocks.filter(b=>b.projectId===id),start=(fullDay||blocks.some(b=>b.start<480))?0:480,span=1440-start;return `<section class="dt-project-group" style="--project-color:${esc(color(id))}"><header><span>${groupBadge(project(id))}<span class="dt-project-name">${esc(project(id)?.name||'待分配')}</span></span><strong>${p.total==null?'待配置':compact(p.total*60)}</strong></header>${xs.length?`<div class="dt-project-rail" aria-label="${esc(label(id))} 当天时间段"><div class="dt-rail-baseline"></div>${projectRail(xs,start,span,id)}</div><div class="dt-rail-labels"><span>${fmt(start)}</span><span>${start===0?'12:00':'16:00'}</span><span>24:00</span></div>`:''}${xs.map(b=>`<div class="dt-block-row ${b.id===selectedID?'focused':''}" data-row="${esc(b.id)}" ${b.id!==selectedID?'hidden':''} style="--project-color:${esc(color(b.projectId))}"><span class="dt-row-dot"></span><div class="dt-row-times"><select data-field="start" aria-label="开始时间">${options(b.start)}</select><span>–</span><select data-field="end" aria-label="结束时间">${options(b.end,true)}</select></div><strong>${duration((b.end-b.start)*60)}</strong><div class="dt-row-project">${projectPicker(b.projectId,'dt-project-'+b.id,'时间段所属项目')}<button class="quiet dt-unassign" data-unassign aria-label="改为待分配" title="改为待分配" ${!b.projectId?'hidden':''}>×</button></div><small class="dt-block-state">${b.projectId?changedBlock(b)?'保存中':'已计入':'待分配'}</small><button type="button" class="quiet dt-delete" data-delete aria-label="删除 ${fmt(b.start)} 时间段">×</button></div>`).join('')}</section>`}).join('')||'<p class="dt-empty-selections">在左侧划定时间，再分配给项目。</p>';list.querySelectorAll('[data-segment]').forEach(el=>el.onclick=()=>{hideGuideTip();selectSegment(el.dataset.segment,true)});
   list.querySelectorAll('[data-row]').forEach(row=>{const b=blocks.find(b=>b.id===row.dataset.row);row.onpointerdown=e=>{if(e.target.closest('button,select,input,summary'))return;selectedID=b.id;paintBlocks();row.classList.add('focused');for(const other of list.querySelectorAll('[data-row]'))if(other!==row)other.classList.remove('focused')};row.querySelectorAll('[data-field]').forEach(el=>el.onchange=()=>{const next={...b,[el.dataset.field]:Number(el.value)};if(!valid(next)){toast('时间段不能重叠，且结束时间要晚于开始时间',true);renderList();return}Object.assign(b,next);selectedID=b.id;mutated()});const select=row.querySelector('select[id]');mountDayPicker(select,info);select.onchange=()=>{b.projectId=select.value;defaultProject=select.value;selectedID=b.id;mutated();const def=root.querySelector('#dt-default-project');if(def){def.value=defaultProject;def._projectCaption?.();root.querySelector('#dt-clear-default').hidden=!defaultProject}};row.querySelector('[data-unassign]').onclick=()=>{b.projectId='';mutated()};row.querySelector('[data-delete]').onclick=()=>{blocks=blocks.filter(x=>x.id!==b.id);mutated()};});renderTotals();root.querySelector('#dt-persist-note').textContent=blocks.some(b=>!b.projectId)?'待分配的选区也会保存；选择项目后自动计入。':''}
  function totals(xs){const m=new Map();for(const b of assigned(xs))m.set(b.projectId,(m.get(b.projectId)||0)+b.end-b.start);return m}
  const compact=seconds=>duration(seconds).replaceAll(' ','').replace('分钟','分');
@@ -721,7 +814,12 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   try{const res=await fetch('/api/state');if(!res.ok)throw Error('建议状态读取失败');applyEnvelope(await res.json());adopt();await refresh();render()}catch(e){toast(e.message,true)}
  });
  async function flush(){if(reviewingSuggestion)return false;if(saving&&!await saving)return false;if(dirty)return persist();return true}
- async function changeDay(value,{atNow=false,range=null}={}){if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||drag)return false;if(!await flush()||onSelectedDateChange&&!await flushMain())return false;day=value;pendingNowJump=atNow;if(atNow&&new Date().getHours()<8)fullDay=true;onSelectedDateChange?.(value);selectedID='';scrollTop=null;reminderRange=range;if(range){if(range.start<480)fullDay=true;showSuggestions=true;restoredScrollMinute=Math.max(0,range.start-30);visibleHours=Math.min(24,Math.max(visibleHours,Math.ceil((range.end-range.start+60)/60)))}adopt();render();if(range)requestAnimationFrame(()=>root.querySelector('.dt-suggestion.reminder-target')?.focus({preventScroll:true}));return true}
+ async function changeDay(value,{atNow=false,range=null,queue=false}={}){if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||drag)return false;if(!await flush()||onSelectedDateChange&&!await flushMain())return false;
+ const review=document.querySelector('dialog.qr[open]');
+ if(review?.inert)return false;
+ review?.close();
+ if(queue)try{await refresh()}catch{toast('暂时无法更新线索，显示上次结果',true)}
+ day=value;pendingNowJump=atNow;if(atNow&&new Date().getHours()<8)fullDay=true;onSelectedDateChange?.(value);selectedID='';scrollTop=null;reminderRange=range;if(range){if(range.start<480)fullDay=true;showSuggestions=true;restoredScrollMinute=Math.max(0,range.start-30);visibleHours=Math.min(24,Math.max(visibleHours,Math.ceil((range.end-range.start+60)/60)))}adopt();render();if(queue)openQueue();if(range)requestAnimationFrame(()=>root.querySelector('.dt-suggestion.reminder-target')?.focus({preventScroll:true}));return true}
  let tip=null;
  function tooltip(e,b,bad,quarter,anchor){
   if(!tip){tip=document.createElement('div');tip.className='dt-drag-tip';tip.setAttribute('role','tooltip');document.body.append(tip)}
@@ -784,5 +882,5 @@ function activityRuns(g,range,scale,deviceName=''){const {runs}=applicationRuns(
   lane.onpointermove=e=>{if(drag)update(e)};lane.onpointerup=e=>{if(!drag)return;update(e);const d=drag;cancelDrag();if(d.bad){toast(`与 ${label(d.bad.projectId)} 的已有选区重叠，请调整边界`,true);return}if(!valid(d.next))return;if(d.original&&d.next[d.edge]===d.original[d.edge]){selectSegment(d.original.id);return}if(d.original)Object.assign(blocks.find(b=>b.id===d.original.id),d.next);else blocks.push(d.next);selectedID=d.next.id;mutated();if(!d.original||d.next[d.edge]!==d.original[d.edge])sweepBlock(d.next,e)};lane.onpointercancel=cancelDrag;lane.onlostpointercapture=()=>{if(drag)cancelDrag()};
  }
  document.addEventListener('keydown',e=>{if(e.key==='Escape')hideEvidence();if(e.key==='Escape'&&drag){e.preventDefault();cancelDrag()}if(active&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();persist()}});window.addEventListener('blur',()=>{cancelDrag();if(tip)tip.hidden=true});root.addEventListener('scroll',()=>{if(!drag&&tip)tip.hidden=true},true);
- return {openDate:changeDay,getView(){return {date:day,fullDay,visibleHours,showSuggestions,showNoteChanges,defaultProject,...(windowsClients?.getView()||{}),scrollMinute:Math.min(1440,viewMinute)}},cancelSelection(){if(!active)return;hideEvidence();if(activityRange.cancelSelection())return;if(drag){cancelDrag();return}selectedID='';paintBlocks();renderList();document.activeElement?.blur()},setRules(c){displayGap=c.displayGapMinutes??10;fileGap=c.fileGapMinutes||15;suggestionRules=c.suggestionRules||{}},refresh,render,flush,async setActive(value){active=value;if(!active){clearTimeout(nowTimer);hideEvidence();if(tip)tip.hidden=true;activityRange.hide();cancelDrag();return flush()}const selectedDate=getSelectedDate?.();if(selectedDate&&selectedDate!==day){day=selectedDate;selectedID='';scrollTop=null}if(!dirty&&!saving)adopt();render();return true},async stateChanged(){if(dirty||saving||drag||activityRange.isDragging())return;adopt();if(active){await refresh();render()}},isBusy:()=>!!drag||!!framePopup||activityRange.isDragging()||dirty||!!saving};
+ return {openDate:changeDay,getView(){return {date:day,fullDay,visibleHours,showSuggestions,showNoteChanges,defaultProject,...(windowsClients?.getView()||{}),scrollMinute:Math.min(1440,viewMinute)}},cancelSelection(){if(!active)return;hideEvidence();if(activityRange.cancelSelection())return;if(drag){cancelDrag();return}selectedID='';paintBlocks();renderList();document.activeElement?.blur()},setRules(c){contextLimits={minutes:c.contextMinutes,bridge:c.contextBridge};displayGap=c.displayGapMinutes??10;fileGap=c.fileGapMinutes||15;suggestionRules=c.suggestionRules||{}},refresh,render,flush,async setActive(value){active=value;if(!active){document.querySelector('dialog.qr[open]')?.close();clearTimeout(nowTimer);hideEvidence();if(tip)tip.hidden=true;activityRange.hide();cancelDrag();return flush()}const selectedDate=getSelectedDate?.();if(selectedDate&&selectedDate!==day){day=selectedDate;selectedID='';scrollTop=null}if(!dirty&&!saving)adopt();render();return true},async stateChanged(){if(dirty||saving||drag||activityRange.isDragging())return;adopt();if(active){await refresh();render()}},isBusy:()=>!!drag||!!framePopup||!!document.querySelector('dialog.qr[open]')||activityRange.isDragging()||dirty||!!saving};
 }

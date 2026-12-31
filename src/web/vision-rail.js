@@ -85,10 +85,12 @@ export function visionRuns(quarters){
  return runs;
 }
 
-export function visionRail(activities,range,scale,{esc,fmt,project,color,appColor}){
+export function visionRail(activities,range,scale,{esc,fmt,project,color,appColor,unmatched=[]}){
  const name=id=>id?project(id)?.name||'项目已移除':'识别到不同项目';
  const quarters=visionQuarters(activities,range);
- if(!quarters.length)return '';
+ // Keep misses outside the project runs, durations and left-hand ruler.
+ const misses=[...new Set(unmatched)].filter(t=>Number.isInteger(t)&&t>=range.start&&t<range.end).sort((a,b)=>a-b);
+ if(!quarters.length&&!misses.length)return '';
  const colors=new Map();
  for(const app of [...new Set(quarters.flatMap(q=>q.samples.map(s=>s.app)))].filter(Boolean).sort()){
   const base=appColor?.(app)||'var(--green)';
@@ -109,14 +111,22 @@ export function visionRail(activities,range,scale,{esc,fmt,project,color,appColo
    <div><strong>${label}</strong>${meta}${r.id===''?'<small>无法确定归属</small>':''}</div></div>${tracks}
   </div>`;
  }).join('');
- const buttons=quarters.map(q=>{
+ const byStart=new Map(quarters.map(q=>[q.start,{...q,misses:[]}]));
+ const dots=misses.filter(t=>!byStart.get(t-t%15)?.minutes[t%15].size).map(t=>`<span class="dt-unmatched" hidden aria-hidden="true" data-minute="${t}" data-y="${(t-range.start)*scale}"></span>`).join('');
+ for(const minute of misses){
+  const start=Math.floor(minute/15)*15;
+  if(!byStart.has(start))byStart.set(start,{start,ticks:[],rows:[],misses:[]});
+  byStart.get(start).misses.push(minute);
+ }
+ const buttons=[...byStart.values()].sort((a,b)=>a.start-b.start).map(q=>{
   const time=fmt(q.start)+'–'+fmt(q.start+15);
   const step=scale>=5?1:scale>=1.4?5:15;
   const points=[...new Set(q.ticks.map(at=>Math.floor(at/step)*step+step/2))];
   const ticks=points.map(at=>`<i data-y="${(q.start-range.start+at)*scale}" style="top:${at/15*100}%"></i>`).join('');
-  return `<button type="button" class="dt-match-tick" style="top:${(q.start-range.start)*scale}px;height:${15*scale}px" aria-label="${time} 项目线索，${esc(q.rows.map(r=>name(r.id)).join('、'))}">${ticks}</button>`;
+  const description=[q.rows.length?'项目线索，'+q.rows.map(r=>name(r.id)).join('、'):'',q.misses.length?q.misses.map(t=>fmt(t)).join('、')+' 已识别，未匹配项目':''].filter(Boolean).join('。');
+  return `<button type="button" class="dt-match-tick" data-misses="${q.misses.length||''}" style="top:${(q.start-range.start)*scale}px;height:${15*scale}px" aria-label="${time} ${esc(description)}">${ticks}</button>`;
  });
- return `<div class="dt-match-rail" data-scale="${scale}" role="group" aria-label="项目线索时间刻度">${buttons.join('')}<div class="dt-match-panel dt-match-tip" hidden aria-label="窗口识别与手记线索">${runs}</div></div>`;
+ return `<div class="dt-match-rail" data-scale="${scale}" role="group" aria-label="项目线索时间刻度">${buttons.join('')}<div class="dt-match-panel dt-match-tip" hidden aria-label="窗口识别与手记线索">${runs}${dots}</div></div>`;
 }
 
 // Captions can cover a neighbouring line, but never another caption. Keep
@@ -152,7 +162,8 @@ export function wireVisionRail(root,onOpen){
  const rail=root.querySelector('.dt-match-rail');
  if(!rail||rail.closePreview)return;
  const marks=[...rail.querySelectorAll('.dt-match-tick i')].map(mark=>({mark,y:Number(mark.dataset.y)}));
- if(!marks.length)return;
+ const misses=[...rail.querySelectorAll('.dt-unmatched')].map(el=>({el,y:Number(el.dataset.y)}));
+ if(!marks.length&&!misses.length)return;
  const panel=rail.querySelector('.dt-match-panel');
  const scroller=rail.closest('.dt-scroll');
  const ticks=[...rail.querySelectorAll('.dt-match-tick')];
@@ -163,7 +174,7 @@ export function wireVisionRail(root,onOpen){
  const zoom=Math.max(1,8.4/Number(rail.dataset.scale));
  const marker=grid.querySelector('.dt-match-range')||document.createElement('div');
  marker.className='dt-match-range';grid.append(marker);
- const rows=[...panel.children].map(el=>({el,start:Number(el.dataset.start),end:Number(el.dataset.end)}));
+ const rows=[...panel.querySelectorAll('.dt-match-row')].map(el=>({el,start:Number(el.dataset.start),end:Number(el.dataset.end)}));
  const cursor=document.createElement('div');
  cursor.className='dt-match-cursor';
  cursor.setAttribute('aria-hidden','true');
@@ -195,7 +206,7 @@ export function wireVisionRail(root,onOpen){
    line.style.setProperty('--preview-left',left+'px');
    line.style.setProperty('--preview-right',(left+panel.offsetWidth)+'px');
   }
-  const focus=period?period.start:pointerY-rr.top;
+  const focus=period?period.start:(pointerY==null?parseFloat(current.style.top)+parseFloat(current.style.height)/2:pointerY-rr.top);
   const end=period?period.end:focus;
   // Both scales meet at the same instant. Keep the line on one grid layer
   // so fractional layout and scroll offsets cannot split its two halves.
@@ -205,6 +216,15 @@ export function wireVisionRail(root,onOpen){
   cursor.style.top=at+'px';
   readout.style.top=at+'px';
   readout.textContent=String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');
+  // Match the project dot's center on the expanded scale without taking a label row.
+  for(const {el,y} of misses){
+   const delta=(y-at)*zoom,center=origin+delta+1;
+   const hidden=Math.abs(delta)>180||center<0||center>=h;
+   if(el.hidden!==hidden)el.hidden=hidden;
+   if(hidden)continue;
+   el.style.top=center+'px';
+   el.style.opacity=Math.max(.1,.42-Math.abs(delta)/480);
+  }
   const leftTop=origin+(focus-at)*zoom,leftBottom=origin+(end-at)*zoom;
   panel.style.setProperty('--focus-top',leftTop+'px');
   panel.style.setProperty('--focus-height',(leftBottom-leftTop)+'px');
@@ -251,7 +271,7 @@ export function wireVisionRail(root,onOpen){
   }
   for(const {label,y,size} of visible.filter(x=>!x.active).sort((a,b)=>Math.abs(a.y-origin)-Math.abs(b.y-origin))){
    const height=label.offsetHeight,start=y-7;
-   const clear=start>=0&&start+height<=h&&!occupied.some(([a,b])=>start<b+4&&start+height>a-4);
+   const clear=start>=0&&start+height<=h&&!occupied.some(([a,b])=>start<b+1&&start+height>a-1);
    label.style.top=(start-y)+'px';
    label.style.opacity=clear?Math.max(.12,.84-Math.abs(start-origin)/220):0;
    if(clear)occupied.push([start,start+height]);
@@ -260,15 +280,17 @@ export function wireVisionRail(root,onOpen){
  function show(tick,y=parseFloat(tick.style.top)+parseFloat(tick.style.height)/2){
   clearTimeout(timer);
   const matches=rows.filter(r=>r.start<=y&&y<r.end);
-  if(!matches.length){
+  if(!matches.length&&!tick.dataset.misses){
    if(!current)return;
    panel.querySelectorAll('.is-current').forEach(el=>el.classList.remove('is-current'));
    period=null;place();return;
   }
   // Multiple apps can overlap. Paint their union once, behind all labels.
-  period={start:Math.min(...matches.map(r=>r.start)),end:Math.max(...matches.map(r=>r.end))};
-  if(!current)onOpen?.();
-  if(legend)legend.textContent='识别时段';
+  period=matches.length?{start:Math.min(...matches.map(r=>r.start)),end:Math.max(...matches.map(r=>r.end))}:null;
+  if(!current){
+   onOpen?.();
+   if(legend)legend.textContent='识别时段';
+  }
   if(current!==tick)current?.classList.remove('is-evidence-active');
   current=tick;
   for(const r of rows)r.el.classList.toggle('is-current',matches.includes(r));
@@ -281,12 +303,18 @@ export function wireVisionRail(root,onOpen){
   const y=pointerY-rail.getBoundingClientRect().top;
   const tick=ticks.find(t=>y>=parseFloat(t.style.top)&&y<parseFloat(t.style.top)+parseFloat(t.style.height));
   const nearby=tick?marks.filter(m=>m.mark.parentElement===tick):marks;
+  if(!nearby.length){
+   for(const mark of previous)mark.style.removeProperty('--proximity');
+   previous=[];
+   if(tick)return show(tick,y);
+   return close();
+  }
   const nearest=nearby.reduce((a,b)=>Math.abs(a.y-y)<=Math.abs(b.y-y)?a:b);
   if(!tick&&Math.abs(nearest.y-y)>5)return close();
   for(const mark of previous)mark.style.removeProperty('--proximity');
   previous=[];
   for(const item of marks){
-   const distance=Math.abs(item.y-nearest.y);
+   const distance=Math.abs(item.y-(tick?.dataset.misses?y:nearest.y));
    if(distance>40)continue;
    item.mark.style.setProperty('--proximity',Math.exp(-distance*distance/300));
    previous.push(item.mark);

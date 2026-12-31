@@ -1,3 +1,4 @@
+import {featureEditor} from './vision-features.js';
 import {setupToday} from './vision-today.js';
 import {setupVisionTest} from './vision-test.js';
 import {mountProjectList,projectLabel} from './projects.js';
@@ -5,9 +6,10 @@ const issues={overflow:'候选项目超过 60 项，已暂停',auth:'密钥或�
 export function setupVision({projects,esc,toast}){
  const panel=document.querySelector('#vision-panel'),find=s=>panel.querySelector(s);
  const details=find('#vision-options'),form=find('form'),field=name=>form.elements.namedItem(name);
+ const features=featureEditor(panel,projects,esc,toast);
  const list=find('#vision-projects'),picker=find('#vision-picker'),all=find('#vision-all');
  let selected=new Set(),data,busy=false,timer;
- const candidates=()=>projects().filter(p=>selected.has(p.id)||(field('unfinished').checked&&!p.completed));
+ const candidates=()=>projects().filter(p=>selected.has(p.id)||p.id===field("leisure").value||p.id===field("daily").value||(field('unfinished').checked&&!p.completed));
  const interval=field('interval'),seconds=field('intervalSeconds');
  function toggleInterval(){
   seconds.disabled=find('#vision-custom-interval').hidden=interval.value!=='custom';
@@ -20,12 +22,46 @@ export function setupVision({projects,esc,toast}){
  }
  interval.onchange=toggleInterval;
  field('unfinished').onchange=caption;
+ const promptPanel=find('#vision-prompt'),editor=field('instructions'),payload=find('#vision-payload');
+ let previewVersion=0,previewTimer,view='prompt';
+ function preview(){
+  clearTimeout(previewTimer);
+  const version=++previewVersion;
+  if(!data)return;
+  promptPanel.querySelector('summary small').textContent=editor.value.trim()&&editor.value.trim()!==data.defaultInstructions?'已自定义':'默认规则';
+  if(!promptPanel.open)return;
+  payload.textContent='正在生成…';
+  previewTimer=setTimeout(async()=>{
+   try{
+    const draft=configuration(false);
+    const response=await fetch('/api/auto/vision/settings?preview=1',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(draft)});
+    const result=await response.json();
+    if(version!==previewVersion)return;
+    if(!response.ok)throw Error(result.error||'无法生成预览');
+    payload.textContent=view==='body'?JSON.stringify(result.payload,null,2):result.payload.messages[0].content;
+   }catch(error){if(version===previewVersion)payload.textContent=error.message}
+  },160)
+ }
+ promptPanel.ontoggle=preview;
+ editor.oninput=preview;
+ find('[data-prompt-reset]').onclick=()=>{editor.value=data.defaultInstructions;preview()};
+ for(const b of form.querySelectorAll('[data-prompt-view]'))b.onclick=()=>{
+  view=b.dataset.promptView;
+  for(const other of form.querySelectorAll('[data-prompt-view]'))other.setAttribute('aria-pressed',String(other===b));
+  preview()
+ };
+ form.addEventListener('featureschanged',preview);
+ form.addEventListener('change',e=>{if(e.target!==field('key'))preview()});
+ for(const key of ['leisure','daily'])field(key).onchange=caption;
  setupToday(find,projects,()=>sync(null,true));
  function caption(){
   const names=projects().filter(p=>selected.has(p.id)).map(p=>p.name);
   picker.querySelector('summary span').textContent=names.length?'固定 · '+names.join('、'):'选择固定项目';
   picker.querySelector('summary small').textContent=names.length+' / '+projects().length;
+  const personal=[field('leisure').value,field('daily').value].filter(Boolean);
+  find('#vision-personal summary small').textContent=personal.length?personal.length+' 项已指定':'未设置';
   const count=candidates().length;
+  preview();
   find('#vision-count').textContent=count>60?'超出 60 项上限，暂停识别':'合计 '+count+' 项';
   find('#vision-rule-note').hidden=!field('unfinished').checked
  }
@@ -95,6 +131,13 @@ export function setupVision({projects,esc,toast}){
  function show(result){
   data=result;
   const c=data.config;
+  editor.value=c.instructions||data.defaultInstructions||'';
+  for(const key of ['leisure','daily']){
+   const select=field(key);
+   select.innerHTML='<option value="">不识别此类活动</option>'+projects().map(p=>`<option value="${esc(p.id)}">${esc(projectLabel(p))}${p.completed?'（已完成）':''}</option>`).join('');
+   select.value=projects().some(p=>p.id===c[key])?c[key]:'';
+  }
+  features.load(result);
   field('unfinished').checked=!!c.unfinished;
   field('maxWidth').value=c.maxWidth||1440;
   field('quality').value=c.quality||78;
@@ -154,13 +197,17 @@ export function setupVision({projects,esc,toast}){
    if(payload)toast(result.config.enabled?'已保存识别规则':'已保存，窗口识别关闭')
   }catch(e){find('#vision-status').textContent=e.message;if(!quiet)toast(e.message,true)}finally{busy=false;find("#vision-save").disabled=find("#vision-enable").disabled=false}
  }
+ function configuration(enabled){
+  const interval=field('interval').value==='custom'?Number(field('intervalSeconds').value):Number(field('interval').value);
+  return {...features.config(),instructions:editor.value.trim()===data.defaultInstructions?'':editor.value.trim(),leisure:field('leisure').value,daily:field('daily').value,enabled,settleSeconds:+field('settleSeconds').value,maxWidth:+field("maxWidth").value,quality:+field("quality").value,unfinished:field('unfinished').checked,keepToday:field('keepToday').checked,apps:[...allowed],blocked:[...blocked],exclude:exclude(),endpoint:custom()?field('endpoint').value.trim():'',limit:+field('limit').value,projects:[...selected],model:custom()?field('modelID').value.trim():field('model').value,interval,budget:+field('budget').value};
+ }
  function save(enabled){
   if(!form.reportValidity())return;
-  const interval=field('interval').value==='custom'?Number(field('intervalSeconds').value):Number(field('interval').value);
-  const config={enabled,settleSeconds:+field('settleSeconds').value,maxWidth:+field("maxWidth").value,quality:+field("quality").value,unfinished:field('unfinished').checked,keepToday:field('keepToday').checked,apps:[...allowed],blocked:[...blocked],exclude:exclude(),endpoint:custom()?field('endpoint').value.trim():'',limit:+field('limit').value,projects:[...selected],model:custom()?field('modelID').value.trim():field('model').value,interval,budget:+field('budget').value};
+  const config=configuration(enabled);
+  if(config.daily&&config.daily===config.leisure){find('#vision-personal').open=true;return toast('娱乐和日常请选择不同项目',true)}
   if(enabled&&exclude()&&!field('consent').checked)return toast('请确认排除模式的截图范围',true);
   if(enabled&&candidates().length>60)return toast('候选项目合计不能超过 60 项',true);
-  if(enabled&&((!config.unfinished&&!config.projects.length)||(!exclude()&&!config.apps.length)))return toast('请先选择允许识别的应用和项目',true);
+  if(enabled&&((!config.unfinished&&!config.projects.length&&!config.leisure&&!config.daily)||(!exclude()&&!config.apps.length)))return toast('请先选择允许识别的应用和项目',true);
   const key=field('key').value.trim();field('key').value='';
   sync({config,key})
  }

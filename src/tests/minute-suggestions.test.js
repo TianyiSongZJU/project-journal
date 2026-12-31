@@ -148,3 +148,54 @@ test('mixed minute keeps its own candidates and never absorbs adjacent minutes',
  assert.equal(bulkEligible({...slots[1],dismissed:true}),false);
  assert.equal(reviewRows(slots).length,2);
 });
+
+const bridgeSample=(pattern,app='Browser',start=540)=>usage([...pattern].map(x=>x===' '?0:60),{
+ start,end:start+15,app,boundaryMask:32767,unmatchedMask:1,
+ visionClues:[0,5,10].map(offset=>{
+  const minutes=Array.from(pattern.slice(offset,offset+5),(project,at)=>({project,at,count:1})).filter(m=>projectIds.includes(m.project));
+  return {minutes,count:minutes.length};
+ })
+});
+test('context has a bounded lifetime, no propagation, and stops at idle or a personal project',()=>{
+ const context={minutes:2,bridge:10,excluded:{b:true}},rules={context:true},opt={rules,context};
+ assert.deepEqual(shape(infer([bridgeSample('a------')],opt)),[[540,543,'a']]);
+ assert.deepEqual(shape(infer([bridgeSample('a---b---a')],opt)),[[540,543,'a'],[544,545,'b'],[548,549,'a']]);
+ assert.deepEqual(shape(infer([bridgeSample('a- --a')],opt)),[[540,542,'a'],[545,546,'a']]);
+ assert.deepEqual(shape(infer([bridgeSample('a----a')],{...opt,idle:[{start:540,deviceId:'one',mask:2}]})),[[540,541,'a'],[545,546,'a']]);
+ assert.deepEqual(shape(infer([bridgeSample('a----a')],{...opt,dismissed:[{start:541,end:542,projectId:'a'}]})),[[540,541,'a'],[545,546,'a']]);
+ assert.equal(infer([bridgeSample('a----a')],opt).find(b=>b.start===541).confidence,'strong');
+ assert.deepEqual(infer([bridgeSample('a----')],{...opt,rules:{context:true,vision:false}}),[]);
+});
+test('file anchors need corroboration and context is scoped to the observed device and sampled apps',()=>{
+ const rules={context:true},files=[file(540)],opt={rules,files};
+ assert(!infer([bridgeSample('-----')],opt).some(b=>b.end>541));
+ const slots=infer([bridgeSample('-----a')],opt);
+ assert.equal(slots.find(b=>b.start===541)?.confidence,'medium');
+ const a=bridgeSample('a'),b=bridgeSample(' ---','Viewer');
+ assert.equal(infer([a,b],{rules})[0].end,544);
+ for(const input of [{...b,deviceId:'two'},{...b,unmatchedMask:0}])assert.equal(infer([a,input],{rules})[0].end,541);
+ assert.equal(infer([a,b],{rules:{context:true,crossApp:false}})[0].end,541);
+});
+
+test('a personal match on the last minute of an app run also stops interpolation',()=>{
+ const a={...bridgeSample('a--a'),boundaryMask:0};
+ const personal=bridgeSample('   b','Video');
+ personal.seconds=personal.minuteSeconds[3]=20;
+ a.minuteSeconds[3]=40;a.seconds-=20;
+ const context={excluded:{b:true}};
+ assert.deepEqual(shape(infer([a,personal],{context})),[[540,541,'a']]);
+ const rows=infer([a,personal],{rules:{context:true},context});
+ assert.deepEqual(shape(rows),[[540,543,'a']]);
+ assert.equal(rows[0].confidence,'medium');
+});
+test('context can cross a quarter, but cannot invent seconds or extend through leisure',()=>{
+ const opt={rules:{context:true},context:{excluded:{b:true},bridge:15,minutes:5}};
+ const left=bridgeSample('             a-'),right=bridgeSample('--a-b--','Browser',555);
+ const rows=infer([left,right],opt);
+ assert.deepEqual(shape(rows),[[553,554,'a'],[554,555,'a'],[555,557,'a'],[557,559,'a'],[559,560,'b']]);
+ const end=infer([left,right],{...opt,nowEnd:555});
+ assert.equal(end.at(-1).confidence,'medium');
+ assert.equal(rows[1].confidence,'strong');
+ const short=bridgeSample('a---');short.seconds=150;short.minuteSeconds.splice(1,3,30,30,30);
+ assert.equal(infer([short],opt).reduce((sum,b)=>sum+b.end-b.start,0),2);
+});

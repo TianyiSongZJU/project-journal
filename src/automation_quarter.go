@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -13,7 +15,68 @@ import (
 // Undo, re-opening a window and a second host cannot run a finished tick again.
 type quarterClock struct {
 	sync.Mutex
-	next time.Time
+	next      time.Time
+	dirty     bool
+	retryLoad bool
+}
+
+// Only the first unfinished quarter is local state. No project, activity,
+// or journal history is copied here. Store changes and undo never rewind it.
+type quarterProgress struct {
+	Next     time.Time `json:"next"`
+	Settings string    `json:"settings"`
+}
+
+func (a *AutoCollector) quarterPath() string {
+	return filepath.Join(a.home, "自动记录进度-"+shortHash(a.store.dir)+".json")
+}
+
+// Called at startup or with the quarter lock held. A transient read error
+// must never replace a cursor we may still need.
+func (a *AutoCollector) resumeQuarters(now time.Time) error {
+	q := &a.quarters
+	q.reset(now)
+	q.retryLoad = false
+	if !automaticEnabled(a.config) {
+		return nil
+	}
+	data, err := os.ReadFile(a.quarterPath())
+	if err == nil {
+		var saved quarterProgress
+		if json.Unmarshal(data, &saved) == nil && saved.Settings == a.configRev && !saved.Next.IsZero() {
+			next := saved.Next.In(now.Location())
+			if next.Minute()%15 == 0 && next.Equal(next.Truncate(time.Minute)) && !next.After(q.next) {
+				q.next = next
+				return nil
+			}
+		}
+	} else if os.IsNotExist(err) {
+		// The old version had no cursor. Recover only quarters still in
+		// their grace period, never replay possibly undone older decisions.
+		if info, e := os.Stat(filepath.Join(a.home, "自动记录设置.json")); e == nil {
+			q.reset(info.ModTime().In(now.Location()))
+			ready := now.Add(-quarterDelay(a.config))
+			first := ready.Truncate(time.Minute).Add(-time.Duration(ready.Minute()%15) * time.Minute)
+			if q.next.Before(first) {
+				q.next = first
+			}
+		}
+	} else {
+		q.retryLoad = true
+		return err
+	}
+	return a.persistQuarterLocked()
+}
+
+// Write after a completed decision, never on dispatch. A failed checkpoint
+// must not hide a successful journal save or let the next tick run ahead.
+func (a *AutoCollector) persistQuarterLocked() error {
+	data, err := json.Marshal(quarterProgress{Next: a.quarters.next, Settings: a.configRev})
+	if err == nil {
+		err = atomicWrite(a.quarterPath(), data)
+	}
+	a.quarters.dirty = err != nil
+	return err
 }
 
 func automaticEnabled(c AutoConfig) bool {
@@ -55,6 +118,13 @@ func quarterDelay(c AutoConfig) time.Duration {
 	if enabled("vision") || enabled("crossApp") {
 		ahead = 5
 	}
+	if c.SuggestionRules["context"] && enabled("vision") {
+		bridge := c.ContextBridge
+		if bridge == 0 {
+			bridge = 15
+		}
+		ahead = max(ahead, bridge)
+	}
 	settle := c.IdleMinutes + 1
 	if enabled("files") {
 		if enabled("fileBack") {
@@ -72,11 +142,9 @@ func (a *AutoCollector) dueLocked(now time.Time, c AutoConfig, cr string) (quart
 	if !automaticEnabled(c) || q.next.IsZero() {
 		return quarterWindow{}, false
 	}
-	// Keep the previous evening's final quarter through its idle grace period.
+	// A restart can leave an older day unfinished. Only the evidence check
+	// below can skip empty quarters.
 	ready := now.Add(-quarterDelay(c))
-	if q.next.Before(ready.AddDate(0, 0, -1)) {
-		q.next = time.Date(ready.Year(), ready.Month(), ready.Day(), 0, 0, 0, 0, ready.Location())
-	}
 	if ready.Before(q.next.Add(15 * time.Minute)) {
 		return quarterWindow{}, false
 	}
@@ -86,6 +154,18 @@ func (a *AutoCollector) dueLocked(now time.Time, c AutoConfig, cr string) (quart
 
 func (a *AutoCollector) prepareQuarter(now time.Time, native bool) (map[string]any, error) {
 	a.quarters.Lock()
+	if a.quarters.retryLoad {
+		if err := a.resumeQuarters(now); err != nil {
+			a.quarters.Unlock()
+			return nil, err
+		}
+	}
+	if a.quarters.dirty {
+		if err := a.persistQuarterLocked(); err != nil {
+			a.quarters.Unlock()
+			return nil, err
+		}
+	}
 	c, cr := a.configSnapshot()
 	window, due := a.dueLocked(now, c, cr)
 	a.quarters.Unlock()
@@ -121,6 +201,7 @@ func (a *AutoCollector) prepareQuarter(now time.Time, native bool) (map[string]a
 				}
 				a.quarters.next = a.quarters.next.Add(15 * time.Minute)
 			}
+			return nil, a.persistQuarterLocked()
 		}
 		return nil, nil
 	}
@@ -140,7 +221,7 @@ func (a *AutoCollector) prepareQuarter(now time.Time, native bool) (map[string]a
 	if now.Format("2006-01-02") == window.Date {
 		nowEnd = now.Hour()*60 + now.Minute()
 	}
-	job := map[string]any{"date": window.Date, "start": window.Start, "end": window.End, "nowEnd": nowEnd, "revision": rev, "configRevision": cr, "day": st.TimelineDays[window.Date], "evidence": list, "rules": c.SuggestionRules, "projectNames": names, "projectIds": ids, "gapMinutes": c.FileGapMinutes}
+	job := map[string]any{"date": window.Date, "start": window.Start, "end": window.End, "nowEnd": nowEnd, "revision": rev, "configRevision": cr, "day": st.TimelineDays[window.Date], "evidence": list, "rules": c.SuggestionRules, "context": a.contextOptions(st, c), "projectNames": names, "projectIds": ids, "gapMinutes": c.FileGapMinutes}
 	if native {
 		job["engine"] = suggestionEngine
 	}
@@ -170,13 +251,15 @@ func (a *AutoCollector) finishQuarter(now time.Time, result quarterResult) (*Env
 	if rev != result.Revision {
 		return nil, errConflict
 	}
-	advance := func() { a.quarters.next = a.quarters.next.Add(15 * time.Minute) }
+	advance := func() error {
+		a.quarters.next = a.quarters.next.Add(15 * time.Minute)
+		return a.persistQuarterLocked()
+	}
 	d := st.TimelineDays[w.Date]
 	assigned := slices.DeleteFunc(slices.Clone(d.Blocks), func(b TimelineBlock) bool { return b.ProjectID == "" })
 	// Never implicitly confirm an outstanding manual draft.
 	if len(result.Additions) == 0 || !slices.Equal(assigned, d.Applied) {
-		advance()
-		return nil, nil
+		return nil, advance()
 	}
 	blocks := slices.Clone(d.Blocks)
 	for _, b := range result.Additions {
